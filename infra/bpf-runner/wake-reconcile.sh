@@ -51,7 +51,8 @@ if ! timeout "$COMMAND_TIMEOUT_SECONDS" multipass exec "$VM_NAME" -- true >/dev/
 fi
 
 if ! service_exists="$(timeout "$COMMAND_TIMEOUT_SECONDS" multipass exec "$VM_NAME" -- \
-  bash -lc "systemctl list-unit-files --no-legend '$RUNNER_SERVICE' | grep -q '^$RUNNER_SERVICE ' && echo yes || echo no")"; then
+  bash -lc "units=\$(systemctl list-unit-files --no-legend '$RUNNER_SERVICE') || exit 1
+    if printf '%s\\n' \"\$units\" | grep -q '^$RUNNER_SERVICE '; then echo yes; else echo no; fi")"; then
   log "could not inspect runner service state"
   exit 1
 fi

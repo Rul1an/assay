@@ -219,6 +219,42 @@ class StateTests(MaintenanceFixture):
 
 
 class ControllerTests(MaintenanceFixture):
+    def test_wake_service_inspection_preserves_failure_and_absence(self):
+        # Execute the real inspection shell text against a fake systemctl. No guest.
+        (self.bin / 'systemctl').write_text(
+            '#!/bin/sh\n'
+            'case "$INSPECTION" in\n'
+            ' failed) exit 7;;\n'
+            ' failed-with-output) echo "actions.runner.Rul1an-assay.assay-bpf-runner.service enabled"; exit 7;;\n'
+            ' present) echo "actions.runner.Rul1an-assay.assay-bpf-runner.service enabled";;\n'
+            ' absent) exit 0;;\n'
+            ' *) exit 92;;\nesac\n')
+        (self.bin / 'systemctl').chmod(0o700)
+        (self.bin / 'multipass').write_text('#!' + sys.executable + '\n' + '''
+import json, os, subprocess, sys
+with open(os.environ['WITNESS'], 'a') as out:
+    out.write(json.dumps(sys.argv[1:]) + '\\n')
+if sys.argv[1] == 'list':
+    print(json.dumps({'list': [{'name': 'assay-bpf-runner', 'state': 'Running'}]}))
+elif any('list-unit-files' in arg for arg in sys.argv):
+    # Login-shell startup is outside this fixture; preserve its controlled PATH.
+    raise SystemExit(subprocess.run(['/bin/bash', '-c', sys.argv[-1]]).returncode)
+''')
+        for mode in ('failed', 'failed-with-output', 'present', 'absent'):
+            with self.subTest(mode=mode):
+                self.witness.unlink(missing_ok=True)
+                result = subprocess.run(self.invoke('wake'), env=dict(self.env, INSPECTION=mode),
+                                        capture_output=True, text=True, timeout=10)
+                calls = self.witness.read_text()
+                if mode.startswith('failed'):
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn('could not inspect runner service state', result.stdout)
+                    self.assertNotIn('svc.sh install', calls)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual('svc.sh install' in calls, mode == 'absent')
+                self.assertIsNone(self.read()['in_flight'])
+
     def test_direct_cron_install_records_the_health_script_path(self):
         capture = Path(self.tmp.name) / 'crontab.txt'
         stub = self.bin / 'crontab'
@@ -268,7 +304,13 @@ class ControllerTests(MaintenanceFixture):
         self.witness = Path(self.tmp.name) / 'calls'
         code = """import json, os, sys, time
 with open(os.environ['WITNESS'],'a') as out:
- out.write(json.dumps({'args':sys.argv[1:],'pid':os.getpid(),'pgid':os.getpgrp()})+'\\n')
+ record=json.dumps({'args':sys.argv[1:],'pid':os.getpid(),'pgid':os.getpgrp()})+'\\n'
+ if os.environ.get('WITNESS_DELAY'):
+  time.sleep(float(os.environ['WITNESS_DELAY']))
+  out.write(record[:10]); out.flush()
+  time.sleep(float(os.environ['WITNESS_DELAY']))
+  out.write(record[10:])
+ else: out.write(record)
 if os.environ.get('HANG'): time.sleep(float(os.environ['HANG']))
 if sys.argv[1] == 'info': print('State: Running')
 if sys.argv[1] == 'list': print(json.dumps({'list':[{'name':'assay-bpf-runner','state':'Running'}]}))
@@ -314,14 +356,21 @@ if any('list-unit-files' in a for a in sys.argv): print('yes')
         self.assertEqual(self.witness.read_bytes(),before)
 
     def test_owner_kill_keeps_marker_and_prevents_reentry(self):
-        process=subprocess.Popen(self.invoke('wake'),env=dict(self.env,HANG='30'),
+        process=subprocess.Popen(self.invoke('wake'),env=dict(self.env,HANG='30',WITNESS_DELAY='.2'),
                                  stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         pgid=None
         try:
             deadline=time.monotonic()+5
-            while not self.witness.exists() and time.monotonic()<deadline:time.sleep(.01)
-            self.assertTrue(self.witness.exists())
-            pgid=json.loads(self.witness.read_text().splitlines()[0])['pgid']
+            while time.monotonic()<deadline:
+                try:
+                    lines=self.witness.read_text().splitlines(keepends=True)
+                    if lines and lines[0].endswith('\n'):
+                        pgid=json.loads(lines[0])['pgid']
+                        break
+                except (FileNotFoundError,json.JSONDecodeError):
+                    pass
+                time.sleep(.01)
+            self.assertIsNotNone(pgid, 'complete witness record must arrive before owner kill')
             self.assertNotEqual(pgid,os.getpgrp())
             self.assertIsNotNone(self.read()['in_flight'])
             process.kill()
@@ -333,7 +382,9 @@ if any('list-unit-files' in a for a in sys.argv): print('yes')
             if pgid is not None:
                 try:os.killpg(pgid,signal.SIGKILL)
                 except ProcessLookupError:pass
-            if process.poll() is None:process.kill()
+            # If no complete witness arrived, let the live supervisor clean its
+            # child group rather than orphaning an unrecorded group with SIGKILL.
+            if process.poll() is None:process.terminate()
             process.communicate(timeout=3)
 
     def test_owner_termination_retains_marker(self):
