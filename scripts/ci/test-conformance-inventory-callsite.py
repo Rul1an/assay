@@ -35,6 +35,7 @@ from test_completion_scope import (  # noqa: E402
     TRUSTED_PREFIX_WRITERS,
     _active_run_lines,
     assert_hard_run_command,
+    named_job,
     named_step,
 )
 
@@ -54,13 +55,6 @@ HOST_STEP = "Verify required CI aggregator scheduling"
 HOST_SCHEDULE_COMMANDS = (
     "set -euo pipefail",
     "python3 scripts/ci/check-conformance-inventory-callsite.py --required-aggregator-schedule",
-)
-CI_JOB_IF_BLOCK = (
-    "  ci:\n"
-    "    name: CI\n"
-    "    runs-on: ubuntu-24.04\n"
-    "    timeout-minutes: 10\n"
-    "    if: always()\n"
 )
 
 # Independent oracle. Do not import the completion-scope run-script tuple.
@@ -446,18 +440,12 @@ def bash_env_before_hardening(text: str) -> str:
 
 
 def mutate_ci_job_if(text: str, value: str | None) -> str:
-    if CI_JOB_IF_BLOCK not in text:
-        raise AssertionError("canonical ci job if: always() block missing")
-    if value is None:
-        replacement = (
-            "  ci:\n"
-            "    name: CI\n"
-            "    runs-on: ubuntu-24.04\n"
-            "    timeout-minutes: 10\n"
-        )
-    else:
-        replacement = CI_JOB_IF_BLOCK.replace("    if: always()\n", f"    if: {value}\n")
-    mutated = text.replace(CI_JOB_IF_BLOCK, replacement, 1)
+    job = named_job(text, FINALE_JOB)
+    needle = "    if: always()\n"
+    if job.splitlines(keepends=True).count(needle) != 1:
+        raise AssertionError("canonical ci job if: always() line missing or repeated")
+    replacement = job.replace(needle, "" if value is None else f"    if: {value}\n", 1)
+    mutated = text.replace(job, replacement, 1)
     if mutated == text:
         raise AssertionError(f"ci job if mutation {value!r} was a no-op")
     return mutated
