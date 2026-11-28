@@ -22,6 +22,10 @@
 # ==============================================================================
 set -euo pipefail
 
+# Keep nested deadlines in the outer maintenance owner's process group.
+# shellcheck source=infra/bpf-runner/controller-timeout.sh
+source "$(dirname "${BASH_SOURCE[0]}")/controller-timeout.sh"
+
 # Configuration
 VM_NAME="${VM_NAME:-assay-bpf-runner}"
 REPO="${REPO:-Rul1an/assay}"
@@ -1316,5 +1320,8 @@ esac
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-    main "$@"
+    case "${1:-}" in
+        --help|-h) main "$@" ;;
+        *) exec python3 "$(dirname "${BASH_SOURCE[0]}")/maintenance.py" controller health "$@" ;;
+    esac
 fi

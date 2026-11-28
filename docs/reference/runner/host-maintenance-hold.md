@@ -1,8 +1,8 @@
 # Shared host maintenance hold (#3032)
 
-Status: proposed source design, not implemented or installed. Revised after
-Claude and independent read-only review, 2026-11-28. Source base:
-`700deb4741f3edca9cf7cd4d1af60dc79676cb7c` (#3686).
+Status: source implementation candidate; not installed or operationally accepted. Revised after
+Claude and independent read-only design review, 2026-11-28. Implementation base:
+`b1733f297d44ee7b43a92ce4fc715501492304d9` (#3688).
 
 ## Intent and alternatives
 
@@ -39,7 +39,7 @@ generation token, mode `ready` or `hold`, reason, hold UTC expiry, and optional
 `in_flight` with a distinct run token, controller name and start time. A retained
 `in_flight` means blocked when no live owner holds the lock. Do not infer liveness
 from a persisted PID or reclaim by age. Missing state refuses admission; explicit
-installation initializes ready state with the old controllers disabled.
+installation initializes a hold with the old controllers disabled.
 
 All reads/transitions occur under the same lock. Controllers attempt it without
 waiting; operators wait for a finite configured interval. Busy is a refusal,
@@ -133,3 +133,56 @@ These are source properties, not measurements of the installed VM or a completed
 maintenance implementation. Existing helpers use postponed annotations; no Python
 3.9 incompatibility is inferred from their annotations. Install-time interpreter
 acceptance must be measured with the actual selected interpreter.
+
+## Source use and installation boundary
+
+The fixed entry points are `infra/bpf-runner/health_check.sh` and
+`infra/bpf-runner/wake-reconcile.sh`. Direct invocation delegates to
+`maintenance.py`; it launches the selected controller's sourced `main` under the
+shared supervisor. There is no environment variable or run-token option that
+bypasses admission. Sourcing shell functions remains the existing test seam and
+is not a security boundary against the host owner. Queue-only health modes also
+use admission, keeping one direct entry path. `--help` does not read guest state.
+
+Host-only operator interface (no VM is started by these commands):
+
+```bash
+python3 infra/bpf-runner/maintenance.py status
+python3 infra/bpf-runner/maintenance.py --wait-seconds 10 pause --ttl 3600 --reason maintenance
+python3 infra/bpf-runner/maintenance.py renew GENERATION_FROM_PAUSE --ttl 3600
+python3 infra/bpf-runner/maintenance.py resume GENERATION_FROM_PAUSE
+```
+
+Commands print JSON. Pause/renew accept a positive TTL up to seven days; lock wait
+is 0–60 seconds. Busy exits 75; invalid/held/uncertain state refuses execution
+with 78. A controller's ordinary exit status is preserved, including 124/125;
+termination kind and group absence are logged separately. A retained marker is
+never cleared by ordinary operator commands. Status reports `blocked` for it,
+without claiming whether guest work still exists.
+
+Both controllers use the same `controller-timeout.sh` function for GNU
+`timeout --foreground`. Eight existing health `multipass exec` sites and host
+network calls have only the outer deadline; this change adds no per-call limit
+to those sites. The outer default is 900 seconds, configurable to at most 3600
+with `ASSAY_RUNNER_DEADLINE_SECONDS`; cleanup observation defaults to 5 seconds,
+at most 30 with `ASSAY_RUNNER_CLEANUP_SECONDS`. Kernel/filesystem stalls, escaped
+processes and daemon-side work remain outside that bound.
+
+Installation is separate: disable both old schedulers and establish quiescence,
+then copy the controllers, `maintenance.py`, `controller-timeout.sh`,
+`scripts/precommit/run-with-timeout.py` and `scripts/ci/lib/process_group.py`
+with their repository-relative layout. Use one explicit tool PATH/interpreter
+for both schedulers; verify the actual Python, GNU `timeout --foreground` and
+Multipass dependencies during that maintenance window. Do not symlink these files
+to a mutable checkout. Record copied hashes and the selected interpreter.
+
+Only then initialize the absent state, explicitly acknowledging the disabled
+controllers, for example `maintenance.py init --controllers-disabled --mode hold
+--ttl 3600 --reason installation`. Initialization refuses any existing state.
+The `--controllers-disabled` flag records operator acknowledgment; it does not
+inspect or disable schedulers itself.
+Recovery first retains the prior state/logs under disabled schedulers and verifies
+quiescence before moving the old state aside; it never deletes/replaces the lock
+inode. Then initialize a hold, verify the installed pause/refusal/resume sequence,
+and only enable the controllers after acceptance. This source PR performs none
+of those host operations. #3032 stays open for that acceptance.
