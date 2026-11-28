@@ -608,7 +608,7 @@ fi
 CRONTAB_LIST_STATUS=0
 CRONTAB_LIST_ERROR=""
 
-CRON_SCRIPT_PATH=$(realpath "$0")
+CRON_SCRIPT_PATH=$(realpath "$SCRIPT")
 CANONICAL_CRON=$(cat "${CRONTAB_CAPTURE}")
 
 # Pre-marker entries belong to the installer independently of the token-file

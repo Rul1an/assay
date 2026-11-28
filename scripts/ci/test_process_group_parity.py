@@ -33,6 +33,7 @@ COPIES = (
     ROOT / "scripts/ci/claude_plugin_install_workflow.py",
 )
 IMPORTERS = (
+    ROOT / "scripts/precommit/run-with-timeout.py",
     ROOT / "scripts/ci/verify-release.sh",
     ROOT / "scripts/ci/test-verify-release.sh",
     ROOT / "scripts/ci/test-s1b-coverage-gate.sh",

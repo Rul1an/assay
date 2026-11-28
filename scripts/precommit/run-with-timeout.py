@@ -48,6 +48,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 sys.dont_write_bytecode = True
 
@@ -141,37 +142,70 @@ def main(argv: list[str]) -> int:
         # Already recorded here, during startup: there is nothing to stop yet, so do not start it.
         # A signal recorded after this check and before Popen is handled by the loop below.
         return 128 + received[0]
+    return run_command(argv[1:], deadline_seconds, grace, parent, received).exit_code
+
+
+class Completion(NamedTuple):
+    kind: str
+    child_status: int | None
+    group_absent: bool
+    exit_code: int
+
+
+def run_command(command: list[str], deadline_seconds: float, grace: float,
+                parent: int, received: list[int], *, require_absence: bool = False,
+                env: dict[str, str] | None = None, pass_fds: tuple[int, ...] = ()) -> Completion:
+    """Shared supervisor; optional stronger completion evidence for the host owner.
+
+    CLI callers retain their existing exit behavior. The owner opts into ESRCH
+    observation and consumes kind + child status, never guesses from 124/125.
+    The caller installs signal handlers and owns any durable admission marker.
+    """
+    if os.getppid() != parent:
+        return Completion("parent_lost", None, False, LOST_PARENT)
+    if received:
+        return Completion("interrupted", None, False, 128 + received[0])
     try:
-        process = subprocess.Popen(argv[1:], start_new_session=True)
+        process = subprocess.Popen(command, start_new_session=True, env=env, pass_fds=pass_fds)
     except FileNotFoundError:
-        print(f"run-with-timeout: command not found: {argv[1]}", file=sys.stderr)
-        return 127
+        print(f"run-with-timeout: command not found: {command[0]}", file=sys.stderr)
+        return Completion("not_started", None, False, 127)
     except OSError as error:
-        print(f"run-with-timeout: cannot run {argv[1]}: {error}", file=sys.stderr)
-        return 126
+        print(f"run-with-timeout: cannot run {command[0]}: {error}", file=sys.stderr)
+        return Completion("not_started", None, False, 126)
+
+    def complete(kind: str, code: int, clean: bool) -> Completion:
+        absent = group_absent(process.pid, grace) if require_absence and clean else False
+        if not clean or (require_absence and not absent):
+            return Completion("cleanup_failed", process.returncode, absent, CLEANUP_FAILED)
+        return Completion(kind, process.returncode, absent, code)
 
     end = time.monotonic() + deadline_seconds
     while True:
         status = process.poll()
         if status is not None:
             # Anything still in the command's group is the command's, and must not outlive it.
-            if not send(process, signal.SIGKILL):
+            clean = send(process, signal.SIGKILL)
+            if not clean:
                 print("run-with-timeout: processes the command left in its group may still be running",
                       file=sys.stderr)
-                return CLEANUP_FAILED
-            return 128 - status if status < 0 else status
+            # A received signal remains an interruption even if the child exited concurrently.
+            kind = "interrupted" if received else "completed" if status >= 0 else "signalled"
+            return complete(kind, 128 - status if status < 0 else status, clean)
         if received:
-            return 128 + received[0] if stop(process, grace) else CLEANUP_FAILED
+            return complete("interrupted", 128 + received[0], stop(process, grace))
         if os.getppid() != parent:
-            return LOST_PARENT if stop(process, grace) else CLEANUP_FAILED
+            return complete("parent_lost", LOST_PARENT, stop(process, grace))
         if time.monotonic() >= end:
             print(f"run-with-timeout: deadline of {deadline_seconds:g}s reached; stopping the "
                   f"command's process group (SIGTERM, then SIGKILL)", file=sys.stderr, flush=True)
-            return 124 if stop(process, grace) else CLEANUP_FAILED
+            return complete("deadline", 124, stop(process, grace))
         time.sleep(POLL_SECONDS)
 
 
-signal_process_group = runpy.run_path(str(LIB))["signal_process_group"]
+_group = runpy.run_path(str(LIB))
+signal_process_group = _group["signal_process_group"]
+group_absent = _group["group_absent"]
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

@@ -47,3 +47,25 @@ def signal_process_group(
             if time.monotonic() >= deadline:
                 raise
             time.sleep(0.01)
+
+
+def group_absent(pgid: int, wait_seconds: float) -> bool:
+    """Bounded absence observation after cleanup; only ESRCH proves absence.
+
+    Unlike signaling, this query never treats delivery as completion. Reuse the
+    signaling rule for EPERM drain; only a subsequent ESRCH proves absence.
+    The caller must already have reaped its leader and used signal_process_group
+    for cleanup. Escaped processes and daemon-side work are outside this claim.
+    """
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            signal_process_group(pgid, 0, drain_seconds=max(0, deadline - time.monotonic()))
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
