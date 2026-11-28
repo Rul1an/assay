@@ -1075,7 +1075,7 @@ cron_line_is_managed() {
 # Install cron job
 install_cron() {
     local script_path
-    script_path=$(realpath "$0")
+    script_path=$(realpath "${BASH_SOURCE[0]}")
     local env_prefix="PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin "
     local escaped_script_path
     local escaped_log_file

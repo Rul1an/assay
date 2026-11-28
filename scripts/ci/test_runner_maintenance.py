@@ -219,6 +219,25 @@ class StateTests(MaintenanceFixture):
 
 
 class ControllerTests(MaintenanceFixture):
+    def test_direct_cron_install_records_the_health_script_path(self):
+        capture = Path(self.tmp.name) / 'crontab.txt'
+        stub = self.bin / 'crontab'
+        stub.write_text('#!' + sys.executable + '\n'
+                        'import os,sys\nfrom pathlib import Path\n'
+                        'if sys.argv[1:] == ["-l"]: raise SystemExit(0)\n'
+                        'if sys.argv[1:] != ["-"]: raise SystemExit(91)\n'
+                        'Path(os.environ["CRON_CAPTURE"]).write_text(sys.stdin.read())\n')
+        stub.chmod(0o700)
+        result = subprocess.run(['/bin/bash', str(HEALTH), '--install-cron'],
+                                cwd=self.tmp.name, env=dict(self.env, CRON_CAPTURE=str(capture)),
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(capture.exists())
+        self.assertIn(str(HEALTH.resolve()), capture.read_text())
+        self.assertNotIn('assay-controller', capture.read_text())
+        self.assertFalse(self.witness.exists(), 'cron-only route must not touch the VM')
+        self.assertIsNone(self.read()['in_flight'])
+
     def test_fixed_controller_argument_contract(self):
         allowed = [[], ['--status'], ['--recover'], ['--clean-cache'], ['--clear-cache'],
                    ['--heal-cache'], ['--cancel-stale'], ['--cancel-superseded'],
