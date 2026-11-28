@@ -88,7 +88,12 @@ class CompletionTests(unittest.TestCase):
 
 class CompositionTests(unittest.TestCase):
     def test_health_timeout_keeps_outer_group(self):
-        script = ROOT / 'infra/bpf-runner/health_check.sh'
+        self.check_group(ROOT / 'infra/bpf-runner/health_check.sh')
+
+    def test_wake_timeout_keeps_outer_group(self):
+        self.check_group(ROOT / 'infra/bpf-runner/wake-reconcile.sh')
+
+    def check_group(self, script):
         command = ['bash', '-c', 'source "$1"; timeout 2 "$2" -c "import os; print(os.getpgrp())"; rc=$?; exit "$rc"',
                    'test-composition', str(script), sys.executable]
         process = subprocess.Popen(command, start_new_session=True, stdout=subprocess.PIPE,

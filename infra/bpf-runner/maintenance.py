@@ -35,6 +35,14 @@ def token() -> str:
     return uuid.uuid4().hex
 
 
+def sync_state(fd):
+    os.fsync(fd)
+    if sys.platform == 'darwin':
+        if not hasattr(fcntl, 'F_FULLFSYNC'):
+            raise OSError('Darwin state persistence requires F_FULLFSYNC')
+        fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+
+
 def positive(value, maximum):
     if type(value) not in (int, float) or not 0 < value <= maximum or not math.isfinite(value):
         raise ValueError(f'expected positive number at most {maximum}')
@@ -154,9 +162,9 @@ class Store:
             with os.fdopen(fd, 'wb') as out:
                 out.write(raw)
                 out.flush()
-                os.fsync(out.fileno())
+                sync_state(out.fileno())
             os.replace(name, 'state.json', src_dir_fd=self.directory, dst_dir_fd=self.directory)
-            os.fsync(self.directory)
+            sync_state(self.directory)
         finally:
             try:
                 os.unlink(name, dir_fd=self.directory)

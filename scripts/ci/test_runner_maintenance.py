@@ -60,6 +60,27 @@ class MaintenanceFixture(unittest.TestCase):
 
 
 class StateTests(MaintenanceFixture):
+    def test_darwin_full_sync_failure_never_acknowledges_or_launches(self):
+        with self.module.Store(self.path) as store:
+            before = self.read()
+            with mock.patch.object(self.module.sys, 'platform', 'darwin'), \
+                 mock.patch.object(self.module.fcntl, 'F_FULLFSYNC', 51, create=True), \
+                 mock.patch.object(self.module.fcntl, 'fcntl', side_effect=OSError('flush failed')):
+                with self.assertRaises(OSError):
+                    store.pause('maintenance', 60)
+                with self.assertRaises(OSError):
+                    store.admit('wake')
+            self.assertEqual(self.read(), before)
+
+    def test_darwin_syncs_file_and_directory_before_acknowledging(self):
+        with self.module.Store(self.path) as store:
+            with mock.patch.object(self.module.sys, 'platform', 'darwin'), \
+                 mock.patch.object(self.module.fcntl, 'F_FULLFSYNC', 51, create=True), \
+                 mock.patch.object(self.module.fcntl, 'fcntl') as flush:
+                store.pause('maintenance', 60)
+            self.assertEqual(flush.call_count, 2)
+            self.assertEqual(flush.call_args_list[-1], mock.call(store.directory, 51))
+
     def test_huge_numeric_expiry_refuses_without_traceback(self):
         state = self.read()
         state.update(mode='hold', expires_at=10 ** 1000)
@@ -198,6 +219,28 @@ class StateTests(MaintenanceFixture):
 
 
 class ControllerTests(MaintenanceFixture):
+    def test_fixed_controller_argument_contract(self):
+        allowed = [[], ['--status'], ['--recover'], ['--clean-cache'], ['--clear-cache'],
+                   ['--heal-cache'], ['--cancel-stale'], ['--cancel-superseded'],
+                   ['--prioritize-prs'], ['--optimize-queue'], ['--install-cron']]
+        with self.module.Store(self.path) as store:
+            result = self.module.SUPERVISOR['Completion']('completed', 0, True, 0)
+            with mock.patch.dict(self.module.SUPERVISOR,
+                                 run_command=mock.Mock(return_value=result)):
+                for args in allowed:
+                    with self.subTest(args=args):
+                        self.module.controller(store, 'health', args)
+                        command = self.module.SUPERVISOR['run_command'].call_args.args[0]
+                        self.assertEqual(command[5:], args)
+                for name, args in [('health', ['--unknown']), ('health', ['--status', 'extra']),
+                                   ('wake', ['--status']), ('unknown', [])]:
+                    with self.subTest(name=name, args=args):
+                        before = self.module.SUPERVISOR['run_command'].call_count
+                        with self.assertRaises(ValueError):
+                            self.module.controller(store, name, args)
+                        self.assertEqual(self.module.SUPERVISOR['run_command'].call_count, before)
+                        self.assertIsNone(self.read()['in_flight'])
+
     # Real fixed entry points, real flock and supervisor; fake external tools only.
     def setUp(self):
         super().setUp()

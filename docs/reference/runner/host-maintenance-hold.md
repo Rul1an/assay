@@ -45,6 +45,9 @@ All reads/transitions occur under the same lock. Controllers attempt it without
 waiting; operators wait for a finite configured interval. Busy is a refusal,
 not success. Same-directory atomic writes fsync the new file and directory before
 acknowledgment or launch. Failure to persist means no acknowledgment and no launch.
+On Darwin, each fsync is followed by `F_FULLFSYNC`; an unavailable or failed full
+flush refuses the operation. This requests the platform's persistence barrier,
+not a measured guarantee against every hardware or power failure.
 Expiry uses the host wall clock; manual clock changes can alter hold duration and
 are explicitly outside its guarantee.
 
@@ -128,6 +131,7 @@ Leaves #3032 open; it does not reopen closed #2985 or claim to fix its past inci
 - [Python flock interface](https://docs.python.org/3/library/fcntl.html#fcntl.flock).
 - [GNU timeout creates its own process group](https://github.com/coreutils/coreutils/blob/v9.5/src/timeout.c#L483-L488).
 - [Multipass exec may start an instance](https://github.com/canonical/multipass/blob/v1.17.2/src/client/cli/cmd/exec.cpp#L112-L117).
+- [Apple fsync and F_FULLFSYNC semantics](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html).
 
 These are source properties, not measurements of the installed VM or a completed
 maintenance implementation. Existing helpers use postponed annotations; no Python
@@ -167,6 +171,10 @@ to those sites. The outer default is 900 seconds, configurable to at most 3600
 with `ASSAY_RUNNER_DEADLINE_SECONDS`; cleanup observation defaults to 5 seconds,
 at most 30 with `ASSAY_RUNNER_CLEANUP_SECONDS`. Kernel/filesystem stalls, escaped
 processes and daemon-side work remain outside that bound.
+The 900-second default deliberately caps the entire invocation: a slow recovery
+can exceed it even while making progress, since its individual limits sum to more
+than 900 seconds. That retains the marker and requires explicit recovery. The
+installation acceptance must choose a suitable bound within the stated maximum.
 
 Installation is separate: disable both old schedulers and establish quiescence,
 then copy the controllers, `maintenance.py`, `controller-timeout.sh`,
