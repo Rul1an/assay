@@ -1823,6 +1823,11 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           bash scripts/ci/test-editor-release-hook-precommit-consumer.sh
 
+      # PyYAML is supplied by the pre-commit installation above. No live release calls.
+      - name: Verify release publication state contract
+        shell: bash
+        run: python3 scripts/ci/test_release_publication.py
+
       # Uses the pre-commit the step above installed. Stub cargo and rustup: these prove what a push
       # shows and when clippy starts, not that anything compiles for Linux or lints clean.
       - name: Pre-push hook consumers (Linux check coverage, clippy scope)
