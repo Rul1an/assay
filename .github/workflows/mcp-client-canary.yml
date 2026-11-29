@@ -93,6 +93,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Test the pin-extraction example
+        shell: bash
         run: node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs
 
       - name: Build assay

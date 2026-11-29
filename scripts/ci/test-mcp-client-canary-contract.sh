@@ -42,6 +42,14 @@ end
 install = exactly_one(steps, 'npm ci --ignore-scripts --no-audit --no-fund')
 fail!('npm ci must run in scripts/ci/mcp-client-canary') unless install['working-directory'] == 'scripts/ci/mcp-client-canary'
 pin_test = exactly_one(steps, 'node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs')
+# Bind this new route's executable shape. Explicit bash takes precedence over job/workflow
+# defaults; an echo shell must not turn the exact command text into a passing no-op.
+expected_pin_test = {
+  'name' => 'Test the pin-extraction example',
+  'shell' => 'bash',
+  'run' => 'node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs',
+}
+fail!('pin example tests must use the explicit bash step without overrides') unless pin_test == expected_pin_test
 fail!('pin example tests must follow dependency installation') unless steps.index(pin_test) > steps.index(install)
 build = exactly_one(steps, 'cargo build --locked -p assay-cli --bin assay')
 canary = exactly_one(steps, 'node scripts/ci/mcp-client-canary/canary.mjs --binary head --binary release')
@@ -140,10 +148,33 @@ expect_fail 'release version not from the recipe' "$(mutate fixed-version 'versi
 expect_fail 'attestations permission dropped' "$(mutate no-attestations '      attestations: read
 ' '')"
 pin_test_run='node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs'
+expect_fail 'pin example test made inert by its shell' "$(mutate pin-shell '      - name: Test the pin-extraction example
+        shell: bash
+' '      - name: Test the pin-extraction example
+        shell: echo {0}
+')"
+expect_fail 'pin example test inherits an unknown shell' "$(mutate pin-no-shell '      - name: Test the pin-extraction example
+        shell: bash
+' '      - name: Test the pin-extraction example
+')"
 expect_fail 'pin example test omitted' "$(mutate pin-omit "run: ${pin_test_run}" "run: echo skipped")"
 expect_fail 'pin example test failure swallowed' "$(mutate pin-swallow "run: ${pin_test_run}" "run: ${pin_test_run} || true")"
 expect_fail 'pin example test skipped' "$(mutate pin-skip '      - name: Test the pin-extraction example
 ' '      - name: Test the pin-extraction example
         if: false
 ')"
-echo "mcp-client-canary contract: ok (18 mutations caught)"
+# Positive controls: the explicit shell remains authoritative when defaults differ.
+# These controls concern the pin-test step, not execution of other workflow steps.
+validate "$(mutate workflow-default-shell 'permissions:
+  contents: read' 'defaults:
+  run:
+    shell: echo {0}
+permissions:
+  contents: read')" "${DEPENDABOT}" "${FIXTURE}"
+validate "$(mutate job-default-shell '    timeout-minutes: 45
+' '    timeout-minutes: 45
+    defaults:
+      run:
+        shell: echo {0}
+')" "${DEPENDABOT}" "${FIXTURE}"
+echo "mcp-client-canary contract: ok (20 mutations caught, 2 shell-precedence controls passed)"
