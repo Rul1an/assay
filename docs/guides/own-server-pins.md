@@ -5,6 +5,14 @@ Use this after configuring your server behind `assay mcp wrap`, as in the
 it does not establish that the server is trustworthy or that a tool did what it
 claimed. Choose the server and its installed version before accepting a pin.
 
+Unlike the standalone Filesystem recipe, this optional example needs an Assay
+source checkout. If you do not have one:
+
+```sh
+git clone --depth 1 https://github.com/Rul1an/assay.git assay-pin-source
+cd assay-pin-source
+```
+
 The [small SDK example](print-tool-pin.mjs) lists tools, saves the received
 definitions and prints a policy fragment for **one named tool**. It makes no
 `tools/call` requests. Starting a server can still have side effects: use a trial
@@ -17,7 +25,9 @@ Filesystem's `--confine-roots` or Memory's `MEMORY_FILE_PATH`).
    server's `command`, `args` and, if needed, `env` and `cwd`. Use absolute paths
    to executables, policies, logs and data. This example reads these fields
    literally; it does not expand shell variables or editor-specific config
-   syntax. Supply required environment values explicitly in `env`.
+   syntax. Supply required environment values explicitly in `env`. Give discovery
+   its own new decision-log path: initializing the session creates that log,
+   even without tool calls. Do not reuse the real session's log path.
 2. Use a discovery policy with the intended `tools.allow` list and **without
    `tool_pins`**. Keep normal enforcement enabled. Choose an explicit wrap
    `--label`, and use that same label in the pinned run. Discovery lists the
@@ -41,21 +51,25 @@ Filesystem's `--confine-roots` or Memory's `MEMORY_FILE_PATH`).
    `memory-demo`, and allowed tool is `read_graph`:
 
    ```sh
-   node print-tool-pin.mjs /absolute/path/to/memory-mcp.json memory memory-demo read_graph observed-tools.json
+   node print-tool-pin.mjs /absolute/path/to/memory-mcp.json memory memory-demo read_graph observed-tools.json > candidate-pin.yaml
    ```
 
-   On success stdout contains a `tool_pins:` YAML fragment with `server_id`,
+   On success `candidate-pin.yaml` contains a `tool_pins:` YAML fragment with `server_id`,
    `tool_name`, `schema_hash` and `meta_hash`. The example uses legacy negotiation
    and follows pagination, with a 30-second request deadline and at most 64
    pages. It closes the client before printing a pin. Missing identities, a
    wrong label, duplicate matching tools, invalid hashes or an incomplete list
-   are errors, not empty pins. An existing output file is never overwritten.
+   are errors, not empty pins. Stop on an error; do not copy an empty candidate.
+   An existing observation file is never overwritten. Server messages go to
+   stderr, separately from the YAML.
 5. Inspect `observed-tools.json`, particularly the selected tool's schema and
    description. These are parsed response objects, **not original wire bytes or
    authenticated evidence**. Retain them with the server version, label and
    dependency lockfile. Do not publish them without inspecting their contents.
-   Only after inspection, copy the printed fragment into your policy. Do not
-   change the tool allowlist to make a pin match.
+   Only after inspection, copy the fragment into your policy. For additional
+   tools, add their entries under the existing `tool_pins` mapping rather than
+   adding another `tool_pins` header. Do not change the tool allowlist to make
+   a pin match.
 6. Start a **fresh** wrapped session with that policy and a new decision-log
    path (`--decision-log-new` rejects reuse). Try an allowed and a forbidden
    call, then inspect the decisions as in the editor recipe. An allowed row

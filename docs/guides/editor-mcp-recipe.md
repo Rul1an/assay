@@ -229,7 +229,7 @@ The decision records permission to forward. To check its tool-definition digest
 later, retain the observed tool list and the server label alongside the log.
 Wrap adds `tool_identity` to entries in the tool list; its `server_id` comes
 from `--label`. Its `schema_hash` and `meta_hash` supply the pin values.
-For another server, use the [tested pin-extraction example](own-server-pins.md)
+For another server, use the [pin-extraction example](own-server-pins.md)
 to list definitions without tool calls, inspect them, and start a fresh pinned session.
 The pin above binds the schema and description of
 `list_directory` for the package versions installed above. Keep the generated `package-lock.json`
