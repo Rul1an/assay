@@ -154,7 +154,7 @@ assay ci --config ci-eval.yaml --trace-file traces/ci.jsonl --junit junit.xml --
 |-----------|-------------|----------------|
 | A.1 init output | `assay init` en `assay init --ci` in lege dir | Gegenereerde bestanden, template-versie (v1 vs v2 action) |
 | A.2 0→CI | Volg "0 → CI gate" stappen hierboven of gebruik examples/baseline-gate | Of er een minimale Node/Python-voorbeeldrepo ontbreekt |
-| B.1 JUnit | Run met `assay ci --junit junit.xml`, open junit.xml; in CI: smoke-install workflow | Failure vs system-out, annotations in GitHub |
+| B.1 JUnit | Run met `assay ci --junit junit.xml`, open junit.xml; in CI: download het `assay-junit`-artifact van smoke-install | Failure vs system-out in het JUnit-bestand; geen GitHub-annotaties vanuit deze workflow |
 | B.2 SARIF | Run met failing trace, upload SARIF, open Security tab | Findings komen overeen met failures |
 | B.3 PR comment | PR met findings vs zonder findings | Comment alleen bij findings |
 | B.4 Exit codes | Misconfig, missing trace, fail, warn | Exit 2/1/0 en duidelijke boodschap |

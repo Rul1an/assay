@@ -264,10 +264,10 @@ flowchart TB
 
 | Aspect | Beschrijving |
 |--------|---------------|
-| **Doel** | E2E: build from source, migrate --check, assay ci met contract-config; JUnit-artifact en test reporter. |
+| **Doel** | E2E: build from source, migrate --check, assay ci met contract-config; JUnit-artifact. |
 | **Triggers** | pull_request, push main, workflow_dispatch. |
-| **Jobs** | **assay:** checkout, Rust, cargo install assay-cli, migrate --check, assay ci (pass.yaml), upload JUnit, dorny/test-reporter. |
-| **Assessment** | Eenvoudige smoke voor install + contract; JUnit + reporter voor UI-feedback. |
+| **Jobs** | **assay:** checkout, Rust, cargo install assay-cli, migrate --check, assay ci (pass.yaml), upload JUnit. |
+| **Assessment** | Alleen contents:read; de strikte test bepaalt de jobuitkomst. Het JUnit-artifact blijft beschikbaar, ook bij een testfout; geen aparte JUnit-check of annotaties. |
 
 ---
 

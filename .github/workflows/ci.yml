@@ -1791,6 +1791,10 @@ jobs:
         shell: bash
         run: bash scripts/ci/test-sarif-report-contract.sh
 
+      - name: Verify Smoke Install contract
+        shell: bash
+        run: bash scripts/ci/test-smoke-install-contract.sh
+
       - name: Runner maintenance admission (synthetic, no VM)
         shell: bash
         run: |
