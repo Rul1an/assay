@@ -17,7 +17,8 @@ recorded deployment choices, not universal defaults.
 
 Acceptance covered hold/refusal/renew/resume, shared configuration and hashes,
 normal controller completion and a scheduled wake tick. It did not test host
-restart, power loss, stopped-VM recovery, guest drain or destructive health modes.
+restart, power loss, stopped-VM recovery, daemon crash, guest drain or destructive
+health modes. Guest timers, AEE and database work were outside acceptance.
 The procedure and source contracts below retain those limits.
 
 ## Intent and alternatives

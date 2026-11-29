@@ -119,7 +119,7 @@ destructive modes or permit them to overlap active work.
 | `VM_NAME` | assay-bpf-runner | Multipass VM name |
 | `RUNNER_NAME` | assay-bpf-runner | GitHub runner name |
 | `RUNNER_DIR` | /opt/actions-runner | Runner installation path |
-| `GH_TOKEN_FILE` | unset | Optional token file for non-interactive cron auth |
+| `GH_TOKEN_FILE` | unset | Optional token file for unattended authentication; configure through the installed environment |
 
 ### Scheduler installation
 
@@ -160,7 +160,8 @@ The health check performs these queue optimizations:
 ### Manual Queue Operations
 
 ```bash
-# View queue status
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
+# Guest status (may start the VM; subject to maintenance admission)
 "$health_entry" --status
 
 # Cancel all stale jobs
@@ -208,6 +209,7 @@ Error: Can't find 'action.yml', 'action.yaml' or 'Dockerfile' under
 
 **Manual Fix:**
 ```bash
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
 # Force clear cache
 "$health_entry" --clear-cache
 
@@ -244,6 +246,7 @@ Error: Can't find 'action.yml', 'action.yaml' or 'Dockerfile' under
 ### Manual Recovery
 
 ```bash
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
 # Full recovery
 "$health_entry" --recover
 
@@ -317,7 +320,7 @@ When manually invoked in the recorded deployment, the health controller can:
 
 ### Runner Not Picking Up Jobs
 
-1. Check status: `"$health_entry" --status`
+1. Check guest status: `"$health_entry" --status` (may start the VM; subject to maintenance admission)
 2. Verify custom labels match workflow: `bpf-lsm,assay-bpf-runner`
    GitHub also adds read-only labels such as `self-hosted`, `Linux`, and the current architecture.
 3. Check runner is online in GitHub Settings > Actions > Runners
@@ -330,7 +333,7 @@ When manually invoked in the recorded deployment, the health controller can:
 
 ### Jobs Stuck in Queue
 
-1. Check runner status: `"$health_entry" --status`
+1. Check guest status: `"$health_entry" --status` (may start the VM; subject to maintenance admission)
 2. Cancel stale jobs: `"$health_entry" --cancel-stale`
 3. Check if runner is busy: Only 1 job at a time on self-hosted
 

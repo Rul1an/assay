@@ -9,9 +9,10 @@ Setup and maintenance for the GitHub Actions self-hosted runner used by Kernel M
 - **Host controllers:** follow the [maintenance-hold installation boundary](../../docs/reference/runner/host-maintenance-hold.md#source-use-and-installation-boundary) before enabling a scheduler. Use the installed launchers, which select one environment and state directory.
 - **Recorded deployment (2026-11-28):** wake-reconcile runs every five minutes; health checks are manual and no health cron is installed. This is the bounded acceptance in [#3032](https://github.com/Rul1an/assay/issues/3032#issuecomment-7247012580), not a promise that either setup script installs these host controllers.
 
-## Health Check & Auto-Recovery
+## Health checks and manual recovery
 
-The `health_check.sh` script monitors the runner and auto-recovers from common failures.
+When invoked, the health controller checks the runner and attempts recovery from
+common failures. It is manual in the recorded deployment.
 Recovery re-registers the runner, which stops its service; it therefore refuses while the
 GitHub API reports the runner busy, while a `Runner.Worker` process exists in the guest, or
 when that guest probe fails or times out. `require_guest_quiescence` refuses unless the guest
