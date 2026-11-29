@@ -1774,6 +1774,10 @@ jobs:
           python3 scripts/ci/test-conformance-inventory-callsite.py
           python3 scripts/ci/test_aee_seal_mutation_ci_route.py
 
+      - name: Verify SARIF report contract
+        shell: bash
+        run: bash scripts/ci/test-sarif-report-contract.sh
+
       - name: Verify this gate waits on every gating job
         shell: bash
         run: |

@@ -4,10 +4,18 @@
 # condition is pinned below; GitHub's SARIF schema validation is not simulated.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ruby -ryaml -rjson -ropen3 -rtmpdir -rfileutils - "$ROOT" "${1:-}" <<'RUBY'
-root, override = ARGV
+ruby -ryaml -rjson -ropen3 -rtmpdir -rfileutils - "$ROOT" "${1:-}" "${2:-}" <<'RUBY'
+root, override, ci_override = ARGV
 path = override.empty? ? "#{root}/.github/workflows/assay-security.yml" : override
-doc = YAML.safe_load_file(path, aliases: false)
+load_workflow = ->(file) {
+  YAML.parse_file(file).each do |node|
+    next unless node.is_a?(Psych::Nodes::Mapping)
+    keys = node.children.each_slice(2).map { |key, _| key.value }
+    abort "FAIL: duplicate workflow key in #{file}" unless keys.uniq.size == keys.size
+  end
+  YAML.safe_load_file(file, aliases: false)
+}
+doc = load_workflow.call(path)
 steps = doc.fetch('jobs').fetch('security-check').fetch('steps')
 find = ->(name) {
   matches = steps.select { |s| s['name'] == name }
@@ -25,6 +33,7 @@ clean = "{\n  \"version\": \"2.1.0\", \"runs\": [{\"tool\": {\"driver\": {\"name
 finding = clean.sub('"results": []', '"results": [{"ruleId":"SYNTHETIC","message":{"text":"café"}}]')
 cases = [
   ['clean', clean, 0, true, 0],
+  ['warning', finding, 0, true, 0],
   ['finding', finding, 1, true, 1],
   ['config-error-with-report', finding, 2, true, 1],
   ['missing-on-success', nil, 0, false, 1],
@@ -34,6 +43,9 @@ cases = [
   ['truncated-on-error', '{"version":', 2, false, 1],
   ['wrong-envelope', '[]', 0, false, 1],
   ['empty-runs', '{"version":"2.1.0","runs":[]}', 0, false, 1],
+  ['missing-results', clean.sub(', "results": []', ''), 0, false, 1],
+  ['missing-driver', clean.sub('"driver"', '"other"'), 0, false, 1],
+  ['invalid-version', clean.sub('2.1.0', '1.0.0'), 0, false, 1],
   ['stale-report', nil, 0, false, 1],
 ]
 cases.each do |name, bytes, rc, ready, gate_rc|
@@ -78,7 +90,10 @@ end
 # Missing/skipped step outputs and the distinction between outcome and conclusion.
 [['', ''], ['skipped', 'true'], ['cancelled', 'true'], ['failure', 'true'], ['success', '']].each do |outcome, ready|
   Dir.mktmpdir('sarif-gate-') do |dir|
-    _, _, result = Open3.capture3({'VALIDATE_OUTCOME' => outcome, 'REPORT_READY' => ready, 'BASH_ENV' => nil},
+    File.write("#{dir}/assay", "#!/usr/bin/env bash\nexit 0\n")
+    File.chmod(0o700, "#{dir}/assay")
+    _, _, result = Open3.capture3({'PATH' => "#{dir}:#{ENV.fetch('PATH')}",
+                                  'VALIDATE_OUTCOME' => outcome, 'REPORT_READY' => ready, 'BASH_ENV' => nil, 'ENV' => nil},
                                   'bash', '-eo', 'pipefail', '-c', gate.fetch('run'), chdir: dir)
     check.call(!result.success?, "gate accepted outcome=#{outcome.inspect}, report_ready=#{ready.inspect}")
   end
@@ -99,6 +114,15 @@ check.call(gate.keys.sort == %w[env if name run shell].sort && gate['if'] == 'al
              'REPORT_READY' => '${{ steps.validate.outputs.report_ready }}'
            }, 'gate must consume actual outcome and report output without swallowing failures')
 check.call(steps.index(validate) < steps.index(upload) && steps.index(upload) < steps.index(gate), 'step order changed')
+
+# Pin the effective invocation in the existing required CI aggregate. Its job-level
+# coverage is checked separately by check-ci-gate-coverage.py; no new YAML engine.
+ci_path = ci_override.empty? ? "#{root}/.github/workflows/ci.yml" : ci_override
+ci = load_workflow.call(ci_path)
+contract = ci.fetch('jobs').fetch('ci').fetch('steps').select { |s| s['name'] == 'Verify SARIF report contract' }
+check.call(contract == [{'name' => 'Verify SARIF report contract', 'shell' => 'bash',
+                         'run' => 'bash scripts/ci/test-sarif-report-contract.sh'}],
+           'required CI must execute the SARIF contract without skips or swallowed failures')
 
 unless failures.empty?
   warn failures.map { |f| "FAIL: #{f}" }.join("\n")
