@@ -225,11 +225,13 @@ jobs:
           # self-hosted BPF jobs when the runner is offline.
           EBPF_PATTERNS="^\.github/workflows/kernel-matrix\.yml$|^crates/assay-ebpf/|^crates/assay-monitor/|^crates/assay-evidence/|^scripts/verify_lsm_docker\.sh$|^scripts/ci/(apt_ports_failover|lsm_deny_smoke)\.sh$"
 
+          # Scope includes both sides of renames, regardless of Git rename settings.
           changed_files="$(mktemp)"
           trap 'rm -f "$changed_files"' EXIT
           if [[ "${EVENT_NAME}" == "push" && ( -z "${BASE}" || "${BASE}" =~ ^0+$ ) ]]; then
+            # Root commits and merges must not look like empty changes.
             echo "Comparing first push commit ${HEAD}"
-            if ! git diff-tree --no-commit-id --name-only -r "${HEAD}" > "$changed_files"; then
+            if ! git diff-tree --no-renames --root -m --no-commit-id --name-only -r "${HEAD}" > "$changed_files"; then
               echo "::error::Unable to diff first push commit ${HEAD}"
               exit 1
             fi
@@ -239,7 +241,7 @@ jobs:
               exit 1
             fi
             echo "Comparing ${BASE}..${HEAD}"
-            if ! git diff --name-only "${BASE}" "${HEAD}" > "$changed_files"; then
+            if ! git diff --no-renames --name-only "${BASE}" "${HEAD}" > "$changed_files"; then
               echo "::error::Unable to diff ${BASE}..${HEAD}"
               exit 1
             fi
