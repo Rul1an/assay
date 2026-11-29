@@ -144,29 +144,42 @@ and metadata errors stop the job. Publication jobs for the same version run seri
 The GitHub CLI creates a draft, uploads the preflighted files and then publishes.
 The existing tag is required; this step never creates or moves a tag.
 
-A rerun never uploads to, deletes assets from, or edits an existing release,
-including a draft. It fails visibly instead of claiming that newly rebuilt files
-are the original release: provenance and attestations can differ between runs.
+On a rerun, the `Create GitHub Release` step never uploads to, deletes assets
+from, or edits an existing release, including a draft. It fails visibly instead
+of claiming that newly rebuilt files are the original release: provenance and
+attestations can differ between runs. The downstream MCP Registry result step
+still deliberately updates its status marker in the release notes.
 
-- **Already published:** verify the original release and rerun only the failed
-  downstream jobs from the original workflow run. Do not rerun all jobs to repair
-  a package or registry failure. This check is a refusal to overwrite, not a
-  verification that the existing release is complete or authentic. If the published
-  product is incomplete or wrong, prepare a new patch release; do not replace its
-  assets or move its tag.
+- **Already published, release job succeeded:** verify the original release and
+  rerun only the failed downstream jobs from the original workflow run. Do not
+  rerun all jobs to repair a package or registry failure. This check is a refusal
+  to overwrite, not verification that the existing release is complete or
+  authentic. If the published product is incomplete or wrong, prepare a new
+  patch release; do not replace its assets or move its tag.
 - **Publication returned an error, but the release is already public:** a lost
   API response can leave this state. Rerunning failed jobs re-enters publication
-  and remains blocked. Audit the original release with `scripts/ci/verify-release.sh`
-  and reconcile the remaining channels explicitly. Automatic install-pin promotion
-  still requires a successful tag-push release run; this guard does not waive that
-  requirement or mark the failed run green. Use a new patch release when the product
-  is incomplete or inconsistent.
-- **Existing draft:** retain and inspect the failed run and draft assets. An operator
-  can finish that draft using the original, fully verified asset set, or explicitly
-  remove the unpublished draft and rerun the release workflow. Do not mix assets
-  from different builds. The workflow performs neither recovery automatically.
-- **Lookup or creation failed:** resolve the reported error before retrying. A race
-  in which another run creates the release also fails; there is no upload fallback.
+  and remains blocked; channel jobs depending on the failed release job remain
+  skipped. Audit the exact version with
+  `VERSION=X.Y.Z TAG=vX.Y.Z bash scripts/ci/verify-release.sh` (replace both
+  placeholders; `VERSION` has no `v` prefix). Complete delivery through a new
+  patch release, not manual channel publication. Automatic install-pin promotion
+  still requires a successful tag-push release run; this guard neither waives
+  that requirement nor marks the failed run green.
+- **Existing draft:** retain the failed run and inspect its draft assets. For
+  explicit operator recovery, use the repository's paginated releases API to
+  confirm the intended tag, `draft == true` and the unique release ID. Immediately
+  before removal, recheck that same ID is still an unpublished draft for that tag.
+  Delete only that confirmed draft with
+  `gh api --method DELETE repos/OWNER/REPO/releases/ID`, preserving the tag.
+  Never use `--cleanup-tag` or delete by an ambiguous tag match. Then rerun the
+  failed jobs with `gh run rerun RUN_ID --repo OWNER/REPO --failed`; if build
+  artifacts have expired, dispatch a fresh workflow for the same existing tag.
+  The new run creates and publishes its own complete asset set. Do not finish
+  the old draft manually or mix assets from different builds. This deletion is
+  an explicit operator action, not something the workflow performs automatically.
+- **Lookup or creation failed:** resolve the reported error before retrying. A
+  race in which another run creates the release also fails; there is no upload
+  fallback.
 
 This workflow guard does not make GitHub releases immutable against manual or
 other external changes. Repository-level immutable releases are a separate setting.
