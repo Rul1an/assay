@@ -21,8 +21,11 @@ flowchart TB
     end
 
     subgraph Local["Local Machine"]
-        HealthCheck[health_check.sh]
-        Cron[Cron Job]
+        Manual[Operator]
+        HealthCheck[Installed health launcher]
+        Schedule[Wake LaunchAgent]
+        Wake[Installed wake launcher]
+        Hold[Shared maintenance admission]
     end
 
     subgraph Multipass["Multipass VM"]
@@ -33,17 +36,26 @@ flowchart TB
 
     Workflow --> Queue
     Queue --> Runner
-    Cron --> HealthCheck
-    HealthCheck --> Runner
-    HealthCheck --> Cache
+    Manual --> HealthCheck
+    Schedule --> Wake
+    HealthCheck --> Hold
+    Wake --> Hold
+    Hold --> Runner
+    Hold --> Cache
     Runner --> Service
 ```
+
+The host deployment [accepted on 2026-11-28](https://github.com/Rul1an/assay/issues/3032#issuecomment-7247012580)
+schedules wake-reconcile only. Health recovery is manual; there is no health cron.
+The admission hold applies to both controllers, not to GitHub jobs or guest timers.
+See the [installation and acceptance boundary](../reference/runner/host-maintenance-hold.md#source-use-and-installation-boundary)
+before configuring another host. This diagram describes that recorded deployment.
 
 ### Location
 
 | Component | Path |
 |-----------|------|
-| Health check script | `infra/bpf-runner/health_check.sh` |
+| Health controller source | `infra/bpf-runner/health_check.sh` (use the installed launcher for host operations) |
 | Setup script | `infra/bpf-runner/setup_local_multipass.sh` |
 | Register script | `infra/bpf-runner/register_local.sh` |
 | VM name | `assay-bpf-runner` |
@@ -52,7 +64,8 @@ flowchart TB
 
 ### Health Check Features
 
-The health check script (`health_check.sh`) provides self-healing capabilities:
+The health controller provides the following actions when invoked. This feature
+list does not mean they run on a schedule on the accepted host:
 
 | Feature | Trigger | Action |
 |---------|---------|--------|
@@ -66,27 +79,36 @@ The health check script (`health_check.sh`) provides self-healing capabilities:
 
 ### Health Check Commands
 
-```bash
-# Full health check (runs all maintenance)
-./health_check.sh
+Use the installed health launcher with the same environment and state directory as
+wake-reconcile. The path below is from the accepted host; it is not a raw source
+file or a path created by the VM setup scripts.
 
-# Show status
-./health_check.sh --status
+```bash
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
+# Full health check (runs all maintenance)
+"$health_entry"
+
+# Guest status (may start the VM; subject to maintenance admission)
+"$health_entry" --status
 
 # Manual recovery
-./health_check.sh --recover
+"$health_entry" --recover
 
 # Queue management
-./health_check.sh --cancel-stale        # Cancel jobs >4h old
-./health_check.sh --cancel-superseded   # Cancel duplicate runs
-./health_check.sh --prioritize-prs      # Cancel push runs for PRs
-./health_check.sh --optimize-queue      # All queue optimizations
+"$health_entry" --cancel-stale        # Cancel jobs >4h old
+"$health_entry" --cancel-superseded   # Cancel duplicate runs
+"$health_entry" --prioritize-prs      # Cancel push runs for PRs
+"$health_entry" --optimize-queue      # All queue optimizations
 
 # Cache management
-./health_check.sh --clean-cache         # Remove stale entries
-./health_check.sh --clear-cache         # Force clear all cache
-./health_check.sh --heal-cache          # Detect + fix + rerun
+"$health_entry" --clean-cache         # Remove stale entries
+"$health_entry" --clear-cache         # Force clear all cache
+"$health_entry" --heal-cache          # Detect + fix + rerun
 ```
+
+Commands later on this page use the same `health_entry` set above. Recovery,
+queue and cache actions mutate state; the acceptance record does not certify
+destructive modes or permit them to overlap active work.
 
 ### Environment Variables
 
@@ -97,25 +119,21 @@ The health check script (`health_check.sh`) provides self-healing capabilities:
 | `VM_NAME` | assay-bpf-runner | Multipass VM name |
 | `RUNNER_NAME` | assay-bpf-runner | GitHub runner name |
 | `RUNNER_DIR` | /opt/actions-runner | Runner installation path |
-| `GH_TOKEN_FILE` | unset | Optional token file for non-interactive cron auth |
+| `GH_TOKEN_FILE` | unset | Optional token file for unattended authentication; configure through the installed environment |
 
-### Cron Setup
+### Scheduler installation
 
-The health check runs every 5 minutes:
+Do not use `health --install-cron` or the raw script's `--install-cron` on the
+accepted host, including from its read-only release copy. That command stores the
+invoked script's resolved path and writes a raw-source cron entry; it does not
+preserve the installed launcher's shared environment and state directory.
 
-```bash
-# Install cron job
-./health_check.sh --install-cron
-```
-
-For reliable unattended recovery on macOS cron, set `GH_TOKEN_FILE=/path/to/token`
-before installing the cron entry so the script can authenticate without an
-interactive `gh auth` session.
-
-This adds:
-```cron
-*/5 * * * * /path/to/health_check.sh >> /tmp/assay-runner-health.log 2>&1
-```
+The [#3032 acceptance record](https://github.com/Rul1an/assay/issues/3032#issuecomment-7247012580)
+keeps health cron absent and wake-reconcile on its existing five-minute LaunchAgent
+schedule. A different or additional scheduler needs the
+[installation procedure and bounded acceptance](../reference/runner/host-maintenance-hold.md#source-use-and-installation-boundary),
+including one explicit tool PATH/interpreter and state directory for both controllers.
+Do not copy a cron line from a source checkout or re-enable legacy controllers.
 
 ## CI Optimization: Kernel Matrix Skip
 
@@ -142,20 +160,21 @@ The health check performs these queue optimizations:
 ### Manual Queue Operations
 
 ```bash
-# View queue status
-./health_check.sh --status
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
+# Guest status (may start the VM; subject to maintenance admission)
+"$health_entry" --status
 
 # Cancel all stale jobs
-./health_check.sh --cancel-stale
+"$health_entry" --cancel-stale
 
 # Cancel superseded (duplicate) runs
-./health_check.sh --cancel-superseded
+"$health_entry" --cancel-superseded
 
 # Prioritize PR runs
-./health_check.sh --prioritize-prs
+"$health_entry" --prioritize-prs
 
 # All optimizations at once
-./health_check.sh --optimize-queue
+"$health_entry" --optimize-queue
 ```
 
 ### Using GitHub CLI
@@ -190,11 +209,12 @@ Error: Can't find 'action.yml', 'action.yaml' or 'Dockerfile' under
 
 **Manual Fix:**
 ```bash
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
 # Force clear cache
-./health_check.sh --clear-cache
+"$health_entry" --clear-cache
 
 # Or detect + fix + rerun
-./health_check.sh --heal-cache
+"$health_entry" --heal-cache
 ```
 
 ### Cache Locations
@@ -226,8 +246,9 @@ Error: Can't find 'action.yml', 'action.yaml' or 'Dockerfile' under
 ### Manual Recovery
 
 ```bash
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
 # Full recovery
-./health_check.sh --recover
+"$health_entry" --recover
 
 # Or step by step in VM:
 multipass shell assay-bpf-runner
@@ -267,8 +288,9 @@ sudo ./svc.sh start
 ### Status Dashboard
 
 ```bash
-# Quick status
-./health_check.sh --status
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
+# Guest status; may start the VM, subject to maintenance admission
+"$health_entry" --status
 
 # Output includes:
 # - VM state (Running/Stopped)
@@ -282,37 +304,37 @@ sudo ./svc.sh start
 
 | Log | Location | Purpose |
 |-----|----------|---------|
-| Health check | `/tmp/assay-runner-health.log` | Cron job output |
+| Health check | `/tmp/runner-health-check.log` (default `LOG_FILE`) | Controller log; inspect installed configuration for overrides |
 | Runner | `/opt/actions-runner/_diag/` | Runner diagnostics |
 | Service | `journalctl -u actions.runner.*` | Systemd logs |
 
 ### Alerts
 
-The health check automatically:
-- Recovers offline runners
-- Clears corrupted caches
-- Cancels stale jobs
-- Reruns failed jobs due to cache issues
+When manually invoked in the recorded deployment, the health controller can:
+- Recover offline runners
+- Clear corrupted caches
+- Cancel stale jobs
+- Rerun failed jobs due to cache issues
 
 ## Troubleshooting
 
 ### Runner Not Picking Up Jobs
 
-1. Check status: `./health_check.sh --status`
+1. Check guest status: `"$health_entry" --status` (may start the VM; subject to maintenance admission)
 2. Verify custom labels match workflow: `bpf-lsm,assay-bpf-runner`
    GitHub also adds read-only labels such as `self-hosted`, `Linux`, and the current architecture.
 3. Check runner is online in GitHub Settings > Actions > Runners
-4. Run recovery: `./health_check.sh --recover`
+4. Run recovery: `"$health_entry" --recover`
 
 ### "Can't find action.yml" Errors
 
-1. Clear cache: `./health_check.sh --clear-cache`
-2. Rerun failed jobs: `./health_check.sh --heal-cache`
+1. Clear cache: `"$health_entry" --clear-cache`
+2. Rerun failed jobs: `"$health_entry" --heal-cache`
 
 ### Jobs Stuck in Queue
 
-1. Check runner status: `./health_check.sh --status`
-2. Cancel stale jobs: `./health_check.sh --cancel-stale`
+1. Check guest status: `"$health_entry" --status` (may start the VM; subject to maintenance admission)
+2. Cancel stale jobs: `"$health_entry" --cancel-stale`
 3. Check if runner is busy: Only 1 job at a time on self-hosted
 
 ### Clock Drift Issues
