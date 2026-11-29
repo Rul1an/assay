@@ -1828,6 +1828,10 @@ jobs:
         shell: bash
         run: python3 scripts/ci/test_release_publication.py
 
+      - name: Verify kernel change scope
+        shell: bash
+        run: python3 scripts/ci/test_kernel_change_scope.py
+
       # Uses the pre-commit the step above installed. Stub cargo and rustup: these prove what a push
       # shows and when clippy starts, not that anything compiles for Linux or lints clean.
       - name: Pre-push hook consumers (Linux check coverage, clippy scope)
