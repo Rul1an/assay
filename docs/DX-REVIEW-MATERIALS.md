@@ -81,9 +81,9 @@ assay ci --config ci-eval.yaml --trace-file traces/ci.jsonl --junit junit.xml --
 - **CLI:** `assay ci --config <config> --trace-file <trace> --junit <path>` schrijft JUnit XML.
 - **Formaat:** [crates/assay-core/src/report/junit.rs](https://github.com/Rul1an/assay/blob/main/crates/assay-core/src/report/junit.rs) — suite name, testcase per test, `<failure>` bij Fail/Error, `<system-out>` voor Warn/Flaky details (ADR-003).
 - **CI:** In eigen workflows kan JUnit geüpload worden (bijv. `actions/junit-report` of `reporter: java-junit` in summary). De stap die `assay ci` aanroept schrijft JUnit naar het pad uit `--junit`; upload dat artifact daarna in je workflow.
-- **Voorbeeld (bestaand):** [.github/workflows/smoke-install.yml](https://github.com/Rul1an/assay/blob/main/.github/workflows/smoke-install.yml) — "Run Assay suite (strict + JUnit)", "Upload JUnit report artifact", "Report (JUnit)" met `reporter: java-junit`.
+- **Voorbeeld (bestaand):** [.github/workflows/smoke-install.yml](https://github.com/Rul1an/assay/blob/main/.github/workflows/smoke-install.yml) — "Run Assay suite (strict + JUnit)" en "Upload JUnit report artifact"; download het `assay-junit`-artifact om het rapport te bekijken.
 
-**Review:** Run lokaal met `assay ci --junit junit.xml`, open `junit.xml` en controleer of failed tests als `<failure>` en Warn/Flaky in `<system-out>` staan; in een branch met deze workflow zie je test-annotations in de GitHub UI.
+**Review:** Run lokaal met `assay ci --junit junit.xml`, open `junit.xml` en controleer of failed tests als `<failure>` en Warn/Flaky in `<system-out>` staan; download in CI het `assay-junit`-artifact en controleer hetzelfde bestand. Deze workflow publiceert geen test-annotaties.
 
 ### B.2 SARIF — findings in GitHub Security tab
 
@@ -154,7 +154,7 @@ assay ci --config ci-eval.yaml --trace-file traces/ci.jsonl --junit junit.xml --
 |-----------|-------------|----------------|
 | A.1 init output | `assay init` en `assay init --ci` in lege dir | Gegenereerde bestanden, template-versie (v1 vs v2 action) |
 | A.2 0→CI | Volg "0 → CI gate" stappen hierboven of gebruik examples/baseline-gate | Of er een minimale Node/Python-voorbeeldrepo ontbreekt |
-| B.1 JUnit | Run met `assay ci --junit junit.xml`, open junit.xml; in CI: smoke-install workflow | Failure vs system-out, annotations in GitHub |
+| B.1 JUnit | Run met `assay ci --junit junit.xml`, open junit.xml; in CI: download het `assay-junit`-artifact van smoke-install | Failure vs system-out in het JUnit-bestand; geen GitHub-annotaties vanuit deze workflow |
 | B.2 SARIF | Run met failing trace, upload SARIF, open Security tab | Findings komen overeen met failures |
 | B.3 PR comment | PR met findings vs zonder findings | Comment alleen bij findings |
 | B.4 Exit codes | Misconfig, missing trace, fail, warn | Exit 2/1/0 en duidelijke boodschap |

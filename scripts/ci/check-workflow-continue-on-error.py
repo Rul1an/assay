@@ -97,9 +97,6 @@ ALLOWED_STEP_LEVEL: dict[tuple[str, str], str] = {
         "Scheduled advisory scan. A scanner outage must not page anyone; findings are read from "
         "the uploaded report."
     ),
-    ("smoke-install.yml", "Publish test report"): (
-        "Reporting step after the smoke assertions have already decided the job."
-    ),
 }
 
 BOOL_RE = re.compile(r"^(?P<indent>\s*)continue-on-error:\s*(?P<value>\S+)\s*(?:#.*)?$")
