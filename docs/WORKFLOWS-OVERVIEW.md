@@ -17,7 +17,7 @@ Dit document geeft een uitgebreid overzicht van alle GitHub Actions-workflows in
 | **Publish Docs** | `docs.yml` | push (main, paths: docs/**, mkdocs.yml), workflow_dispatch | deploy | MkDocs → GitHub Pages. |
 | **Release** | `release.yml` | push (tags v*), workflow_dispatch (version input) | build, release, verify-lsm-blocking, publish-crates, wheels, publish-pypi | Cross-platform binaries (Linux x86/aarch64, macOS x86/aarch64, Windows x86_64), LSM verify, crates.io + Python wheels + PyPI. |
 | **MCP Security** | `assay-security.yml` | push/pull_request (paths: assay.yaml, policy.yaml, examples/**, **/*.mcp.json), workflow_dispatch | security-check | Validate demo config → SARIF → GitHub Security tab; gate op text output. |
-| **Smoke Install** | `smoke-install.yml` | pull_request, push (main), workflow_dispatch | assay | E2E: install from source, migrate --check, assay ci (contract pass.yaml), JUnit artifact + test reporter. |
+| **Smoke Install** | `smoke-install.yml` | pull_request, push (main), workflow_dispatch | assay | E2E: install from source, migrate --check, assay ci (contract pass.yaml), JUnit-artifact. |
 | **Parity Tests** | `parity.yml` | push (main, paths: assay-core, assay-metrics, assay-mcp-server), pull_request, workflow_dispatch | parity | Batch vs streaming parity (assay run vs MCP server); latency benchmark. |
 | **Kernel Matrix CI** | `kernel-matrix.yml` | pull_request (paths: eBPF/CLI/evidence/sim/monitor/scripts/Cargo.toml e.a.), push (main, debug/**), workflow_dispatch | lint, build-artifacts, matrix-test | Pre-commit lint, build eBPF+CLI op Ubuntu ARM, een deny-smoketest en drie monitortests op de gebootte runnerkernel. |
 | **Action v2 Test** | `action-v2-test.yml` | workflow_dispatch, push (main, paths: assay-action/**, tests/fixtures/evidence/**, .github/workflows/action-v2-test.yml) | test-no-bundles, test-with-bundle | Test assay-action: zonder bundles (soft exit), met bundle (outputs verified/findings). |
@@ -267,7 +267,7 @@ flowchart TB
 | **Doel** | E2E: build from source, migrate --check, assay ci met contract-config; JUnit-artifact. |
 | **Triggers** | pull_request, push main, workflow_dispatch. |
 | **Jobs** | **assay:** checkout, Rust, cargo install assay-cli, migrate --check, assay ci (pass.yaml), upload JUnit. |
-| **Assessment** | Alleen contents:read; de strikte test bepaalt de jobuitkomst. Het JUnit-artifact blijft beschikbaar, ook bij een testfout; geen aparte JUnit-check of annotaties. |
+| **Assessment** | Alleen contents:read; de strikte test bepaalt de jobuitkomst. De uploadstap draait met `always()` en bewaart het gemaakte JUnit-bestand ook bij een testfout; geen aparte JUnit-check of annotaties. |
 
 ---
 
