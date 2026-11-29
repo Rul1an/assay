@@ -72,17 +72,35 @@ runner service after its current work finishes, keep it stopped during cleanup,
 and resume it and the controllers only after maintenance is complete. These
 commands remove shared caches and must not overlap a job.
 
+For the `/opt/actions-runner` installation used by these setup scripts, stop the
+registered service from the host after current work finishes:
+
+```bash
+multipass exec assay-bpf-runner -- sudo bash -c 'cd /opt/actions-runner && ./svc.sh stop'
+```
+
+Confirm it stopped before continuing. If the runner was installed elsewhere, use
+its actual installation directory. These are the runner's standard
+[service-management commands](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/configure-the-application).
+
 1. **From the host (Multipass VM name `assay-bpf-runner`):**
    ```bash
    multipass exec assay-bpf-runner -- sudo bash -s < infra/bpf-runner/free_disk.sh
    ```
-   Then re-run the failed workflow. If the error was at "Prepare workflow directory", the runner needs space to create the job dir and download actions; after freeing, the next run can proceed.
+   If the error was at "Prepare workflow directory", the runner needs space to create the job dir and download actions. Re-run the failed workflow only after completing maintenance and resuming the service below.
 
 2. **If still full:** Under the same hold, with the service stopped and no active builds, wipe the runner work directory:
    ```bash
    multipass exec assay-bpf-runner -- sudo rm -rf /opt/actions-runner/_work/*
    ```
 3. **New VMs:** In `setup_local_multipass.sh` the default is `VM_DISK="30G"`. Increase to e.g. `40G` if you still hit "No space left" after cleanup.
+
+After cleanup and any obsolete-cron removal are complete, start the registered
+service, then resume the controllers using the hold's generation token:
+
+```bash
+multipass exec assay-bpf-runner -- sudo bash -c 'cd /opt/actions-runner && ./svc.sh start'
+```
 
 **Automatic cleanup (within runner jobs):**
 
