@@ -1,0 +1,70 @@
+# Obtain a pin for your own stdio MCP server
+
+Use this after configuring your server behind `assay mcp wrap`, as in the
+[editor recipe](editor-mcp-recipe.md). A pin binds the definition you inspected;
+it does not establish that the server is trustworthy or that a tool did what it
+claimed. Choose the server and its installed version before accepting a pin.
+
+The [small SDK example](print-tool-pin.mjs) lists tools, saves the received
+definitions and prints a policy fragment for **one named tool**. It makes no
+`tools/call` requests. Starting a server can still have side effects: use a trial
+data directory and the same restrictions as the real run (for example,
+Filesystem's `--confine-roots` or Memory's `MEMORY_FILE_PATH`).
+
+## Discover, inspect, then pin
+
+1. Prepare a trial MCP JSON config containing `mcpServers`, with the wrapped
+   server's `command`, `args` and, if needed, `env` and `cwd`. Use absolute paths
+   to executables, policies, logs and data. This example reads these fields
+   literally; it does not expand shell variables or editor-specific config
+   syntax. Supply required environment values explicitly in `env`.
+2. Use a discovery policy with the intended `tools.allow` list and **without
+   `tool_pins`**. Keep normal enforcement enabled. Choose an explicit wrap
+   `--label`, and use that same label in the pinned run. Discovery lists the
+   server's definitions, including tools your policy does not allow calling.
+3. From a checkout of Assay, copy the example and its tested dependency lock into
+   a fresh directory. This installs the reader's dependencies; it does not
+   install or update your own server. Use Node 24 and npm:
+
+   ```sh
+   ASSAY_SOURCE="$(pwd -P)" # run from the Assay checkout root
+   pin_trial="$(mktemp -d)"
+   cp "$ASSAY_SOURCE/docs/guides/print-tool-pin.mjs" "$pin_trial/"
+   cp "$ASSAY_SOURCE/scripts/ci/mcp-client-canary/package.json" "$pin_trial/"
+   cp "$ASSAY_SOURCE/scripts/ci/mcp-client-canary/package-lock.json" "$pin_trial/"
+   cd "$pin_trial"
+   npm ci --ignore-scripts --no-audit --no-fund
+   ```
+
+4. Run it with your config, its server key, the wrap label, the exact tool name,
+   and a new output path. For a Memory config whose key is `memory`, label is
+   `memory-demo`, and allowed tool is `read_graph`:
+
+   ```sh
+   node print-tool-pin.mjs /absolute/path/to/memory-mcp.json memory memory-demo read_graph observed-tools.json
+   ```
+
+   On success stdout contains a `tool_pins:` YAML fragment with `server_id`,
+   `tool_name`, `schema_hash` and `meta_hash`. The example uses legacy negotiation
+   and follows pagination, with a 30-second request deadline and at most 64
+   pages. It closes the client before printing a pin. Missing identities, a
+   wrong label, duplicate matching tools, invalid hashes or an incomplete list
+   are errors, not empty pins. An existing output file is never overwritten.
+5. Inspect `observed-tools.json`, particularly the selected tool's schema and
+   description. These are parsed response objects, **not original wire bytes or
+   authenticated evidence**. Retain them with the server version, label and
+   dependency lockfile. Do not publish them without inspecting their contents.
+   Only after inspection, copy the printed fragment into your policy. Do not
+   change the tool allowlist to make a pin match.
+6. Start a **fresh** wrapped session with that policy and a new decision-log
+   path (`--decision-log-new` rejects reuse). Try an allowed and a forbidden
+   call, then inspect the decisions as in the editor recipe. An allowed row
+   with `E_TOOL_UNCONSTRAINED` means no argument schema constrained that call;
+   it does not mean the tool-definition pin was ignored. Argument validation
+   and definition pinning are separate checks.
+
+If the example reports missing `tool_identity`, check that the config starts
+Assay's wrap command rather than the server directly. The standard SDK
+`listTools()` result omits this extension; the example uses the public
+`request()` overload with an explicit result schema to retain it. This is a
+stdio discovery example, not a client for remote servers or a scanner.

@@ -16,6 +16,8 @@ on:
       - "scripts/ci/mcp-client-canary/**"
       - "scripts/ci/test-mcp-client-canary-contract.sh"
       - "docs/guides/editor-mcp-recipe.md"
+      - "docs/guides/print-tool-pin.mjs"
+      - "docs/guides/own-server-pins.md"
       - "crates/assay-core/src/mcp/**"
       - "crates/assay-cli/src/**"
       - "Cargo.lock"
@@ -27,6 +29,8 @@ on:
       - "scripts/ci/mcp-client-canary/**"
       - "scripts/ci/test-mcp-client-canary-contract.sh"
       - "docs/guides/editor-mcp-recipe.md"
+      - "docs/guides/print-tool-pin.mjs"
+      - "docs/guides/own-server-pins.md"
       - "crates/assay-core/src/mcp/**"
       - "crates/assay-cli/src/**"
       - "Cargo.lock"
@@ -87,6 +91,9 @@ jobs:
       - name: Install the pinned MCP packages
         working-directory: scripts/ci/mcp-client-canary
         run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test the pin-extraction example
+        run: node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs
 
       - name: Build assay
         run: cargo build --locked -p assay-cli --bin assay

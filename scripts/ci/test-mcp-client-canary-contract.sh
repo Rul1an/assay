@@ -41,6 +41,8 @@ def exactly_one(steps, run)
 end
 install = exactly_one(steps, 'npm ci --ignore-scripts --no-audit --no-fund')
 fail!('npm ci must run in scripts/ci/mcp-client-canary') unless install['working-directory'] == 'scripts/ci/mcp-client-canary'
+pin_test = exactly_one(steps, 'node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs')
+fail!('pin example tests must follow dependency installation') unless steps.index(pin_test) > steps.index(install)
 build = exactly_one(steps, 'cargo build --locked -p assay-cli --bin assay')
 canary = exactly_one(steps, 'node scripts/ci/mcp-client-canary/canary.mjs --binary head --binary release')
 fail!('the canary must be the last step') unless steps.last.equal?(canary)
@@ -63,7 +65,7 @@ fail!('build, release install and canary must run in that order') unless order =
 on = wf['on'] || wf[true]
 fail!('the canary needs a schedule') unless on.is_a?(Hash) && on['schedule'].is_a?(Array) && !on['schedule'].empty?
 pr_paths = on.dig('pull_request', 'paths') || []
-['scripts/ci/mcp-client-canary/**', 'crates/assay-core/src/mcp/**', 'docs/guides/editor-mcp-recipe.md'].each do |p|
+['scripts/ci/mcp-client-canary/**', 'crates/assay-core/src/mcp/**', 'docs/guides/editor-mcp-recipe.md', 'docs/guides/print-tool-pin.mjs', 'docs/guides/own-server-pins.md'].each do |p|
   fail!("pull_request paths must include #{p}") unless pr_paths.include?(p)
 end
 updates = Psych.safe_load_file(dependabot_path, aliases: false).fetch('updates')
@@ -137,4 +139,11 @@ expect_fail 'installer failure swallowed' "$(mutate installer-true "${installer_
 expect_fail 'release version not from the recipe' "$(mutate fixed-version 'version="$(node scripts/ci/mcp-client-canary/canary.mjs --recipe-release)"' 'version="8.0.1"')"
 expect_fail 'attestations permission dropped' "$(mutate no-attestations '      attestations: read
 ' '')"
-echo "mcp-client-canary contract: ok (15 mutations caught)"
+pin_test_run='node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs'
+expect_fail 'pin example test omitted' "$(mutate pin-omit "run: ${pin_test_run}" "run: echo skipped")"
+expect_fail 'pin example test failure swallowed' "$(mutate pin-swallow "run: ${pin_test_run}" "run: ${pin_test_run} || true")"
+expect_fail 'pin example test skipped' "$(mutate pin-skip '      - name: Test the pin-extraction example
+' '      - name: Test the pin-extraction example
+        if: false
+')"
+echo "mcp-client-canary contract: ok (18 mutations caught)"
