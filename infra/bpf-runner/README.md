@@ -64,34 +64,40 @@ If the **Monitor on the booted runner kernel** job fails with `Error: No space l
 
 **Fix: free space on the VM**
 
+Before either cleanup below, establish an active [maintenance hold](../../docs/reference/runner/host-maintenance-hold.md)
+using the installed controller's state directory, prevent new jobs from reaching
+the runner, and verify that no `Runner.Worker` or other build is active. The hold
+alone does not drain a Worker or block GitHub jobs or guest cron tasks. Stop the
+runner service after its current work finishes, keep it stopped during cleanup,
+and resume it and the controllers only after maintenance is complete. These
+commands remove shared caches and must not overlap a job.
+
 1. **From the host (Multipass VM name `assay-bpf-runner`):**
    ```bash
    multipass exec assay-bpf-runner -- sudo bash -s < infra/bpf-runner/free_disk.sh
    ```
    Then re-run the failed workflow. If the error was at "Prepare workflow directory", the runner needs space to create the job dir and download actions; after freeing, the next run can proceed.
 
-2. **If still full:** Wipe the runner work directory (any in-flight job will fail; next run can start clean):
+2. **If still full:** Under the same hold, with the service stopped and no active builds, wipe the runner work directory:
    ```bash
    multipass exec assay-bpf-runner -- sudo rm -rf /opt/actions-runner/_work/*
-   ```
-   Optionally stop/start the runner service (if you have SSH or exec access):
-   ```bash
-   multipass exec assay-bpf-runner -- sudo su - github-runner -c "cd /opt/actions-runner && sudo ./svc.sh stop"
-   multipass exec assay-bpf-runner -- sudo rm -rf /opt/actions-runner/_work/*
-   multipass exec assay-bpf-runner -- sudo su - github-runner -c "cd /opt/actions-runner && sudo ./svc.sh start"
    ```
 3. **New VMs:** In `setup_local_multipass.sh` the default is `VM_DISK="30G"`. Increase to e.g. `40G` if you still hit "No space left" after cleanup.
 
-**Automatic cleanup (always before matrix + hourly on VM):**
+**Automatic cleanup (within runner jobs):**
 
 - **Workflow:** A job `Free disk (before matrix)` runs on the self-hosted runner before each Kernel Matrix job and frees Docker/APT/runner caches. So every run starts with a cleanup.
-- **Hourly cron on VM:** New setups (`./setup.sh` or `./setup_local_multipass.sh`) install a root cron that runs `free_disk.sh` every hour. For an **existing** Multipass VM, install the cron once from the host:
-  ```bash
-  multipass exec assay-bpf-runner -- sudo mkdir -p /opt/actions-runner/scripts
-  multipass exec assay-bpf-runner -- sudo tee /opt/actions-runner/scripts/free_disk.sh < infra/bpf-runner/free_disk.sh
-  multipass exec assay-bpf-runner -- sudo chmod +x /opt/actions-runner/scripts/free_disk.sh
-  multipass exec assay-bpf-runner -- sudo bash -c '(crontab -l 2>/dev/null | grep -q free_disk) || (crontab -l 2>/dev/null; echo "0 * * * * /opt/actions-runner/scripts/free_disk.sh >> /var/log/assay-free_disk.log 2>&1") | crontab -'
-  ```
+- **Delegated proof:** `runner-spike-delegated.yml` also cleans up within the job.
+  Both workflows serialize self-hosted work using `assay-bpf-runner-host`.
+- **New setups:** `./setup.sh` and `./setup_local_multipass.sh` copy `free_disk.sh`
+  for manual recovery but do not install a cleanup cron. An hourly task could
+  remove `_work/_temp`, `_tool` or `_actions` while a job is using them.
+- **Existing VMs:** Re-running setup does not remove old cron entries. During a
+  maintenance hold, inspect root's and the provisioning user's crontabs and remove
+  only the obsolete `free_disk.sh` entry, preserving other entries. Older direct
+  setup installed it as root; Multipass setup used the default guest user. Do not
+  add an independent cleanup cron. These source changes do not establish the
+  installed VM's cron state.
 
 ## Assay CLI freshness on the VM
 
