@@ -1787,6 +1787,10 @@ jobs:
           set -euo pipefail
           python3 scripts/ci/check-review-record-workflow.py
 
+      - name: Verify SARIF report contract
+        shell: bash
+        run: bash scripts/ci/test-sarif-report-contract.sh
+
       - name: Runner maintenance admission (synthetic, no VM)
         shell: bash
         run: |

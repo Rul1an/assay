@@ -83,7 +83,8 @@ ALLOWED_STEP_LEVEL: dict[tuple[str, str], str] = {
         "A first run has no prior artifact to download; absence is expected, not a failure."
     ),
     ("assay-security.yml", "Validate (SARIF)"): (
-        "SARIF upload is reporting, not gating. The security verdict is the scan's own exit code."
+        "Preserve a failed validation's report for upload. The always-running Validate (gate) "
+        "requires this invocation's successful outcome and a valid report envelope."
     ),
     ("ci.yml", "Upload verification logs"): (
         "Diagnostics for a run that has already reached its verdict. Losing the upload must not "

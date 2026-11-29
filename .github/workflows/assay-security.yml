@@ -46,30 +46,62 @@ jobs:
           rm install-assay.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # Generate SARIF even if validate fails, so it shows up in GitHub Security tab.
+      # Keep the original report even when validation fails; never fabricate a clean report.
       - name: Validate (SARIF)
         id: validate
         shell: bash
         run: |
           set -euo pipefail
-          if ! assay validate --config examples/demo/assay-safe.yaml --format sarif --output results.sarif; then
-            # If validate fails, create a minimal valid SARIF so upload doesn't fail
-            cat > results.sarif << 'SARIF_EOF'
-          {"version":"2.1.0","$schema":"https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json","runs":[{"tool":{"driver":{"name":"assay"}},"results":[]}]}
-          SARIF_EOF
-            exit 1
-          fi
+          rm -f results.sarif
+          rc=0
+          assay validate --config examples/demo/assay-safe.yaml --format sarif --output results.sarif || rc=$?
+          # Check the envelope without rewriting bytes. The uploader still validates the full schema.
+          python3 - <<'PY'
+          import json
+          import sys
+
+          try:
+              with open("results.sarif", encoding="utf-8") as report:
+                  data = json.load(report)
+              if not isinstance(data, dict) or data.get("version") != "2.1.0":
+                  raise ValueError("expected a SARIF 2.1.0 object")
+              runs = data.get("runs")
+              if not isinstance(runs, list) or not runs:
+                  raise ValueError("expected a non-empty runs array")
+              for run in runs:
+                  if not isinstance(run, dict) or not isinstance(run.get("results"), list):
+                      raise ValueError("expected a results array for every run")
+                  name = run["tool"]["driver"]["name"]
+                  if not isinstance(name, str) or not name:
+                      raise ValueError("expected a non-empty tool driver name")
+          except (OSError, ValueError, KeyError, TypeError) as error:
+              print(f"::error::SARIF report missing or malformed: {error}", file=sys.stderr)
+              sys.exit(1)
+          PY
+          echo "report_ready=true" >> "$GITHUB_OUTPUT"
+          exit "$rc"
         continue-on-error: true
 
       - name: Upload SARIF to GitHub Security
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        if: always() && hashFiles('results.sarif') != ''
+        if: always() && steps.validate.outputs.report_ready == 'true'
         with:
           sarif_file: results.sarif
 
-      # Final gate: fail the workflow if there are issues.
+      # Judge the same invocation, including failure before it produced a report.
       - name: Validate (gate)
+        if: always()
         shell: bash
+        env:
+          VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
+          REPORT_READY: ${{ steps.validate.outputs.report_ready }}
         run: |
           set -euo pipefail
-          assay validate --config examples/demo/assay-safe.yaml --format text
+          if [[ "$REPORT_READY" != true ]]; then
+            echo "::error::SARIF report missing or malformed; validation cannot pass." >&2
+            exit 1
+          fi
+          if [[ "$VALIDATE_OUTCOME" != success ]]; then
+            echo "::error::Assay validation did not succeed (outcome=$VALIDATE_OUTCOME)." >&2
+            exit 1
+          fi
