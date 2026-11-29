@@ -44,18 +44,22 @@ class RunnerDownload(unittest.TestCase):
             dest = root / "installed"
             dest.mkdir()
             fixture = root / "fixture.tar.gz"
-            expected_hash = archive(fixture, version)
+            arm_fixture = root / "fixture-arm64.tar.gz"
+            hashes = {"X64": archive(fixture, version),
+                      "ARM64": archive(arm_fixture, version, "# arm64 fixture\n")}
             if corruption:
                 archive(fixture, version, "# bytes not authorized by the checksum\n")
+                archive(arm_fixture, version, "# arm64 bytes not authorized\n")
             # Synthetic pins are injected only into copies, never the source tree.
             for source in (ROOT / "infra/bpf-runner").glob("*.sh"):
                 data = source.read_text()
                 data = re.sub(r'ACTIONS_RUNNER_VERSION="[^"]+"',
                               f'ACTIONS_RUNNER_VERSION="{VERSION}"', data)
                 data = re.sub(r'ACTIONS_RUNNER_SHA256_LINUX_(ARM64|X64)="[^"]+"',
-                              lambda m: f'ACTIONS_RUNNER_SHA256_LINUX_{m[1]}="{expected_hash}"', data)
+                              lambda m: f'ACTIONS_RUNNER_SHA256_LINUX_{m[1]}="{hashes[m[1]]}"', data)
                 (scripts / source.name).write_text(data)
             env = dict(os.environ, TEST_ARCH=arch, TEST_FIXTURE=str(fixture),
+                       TEST_ARM_FIXTURE=str(arm_fixture),
                        TEST_EVENTS=str(root / "events"), TEST_DEST=str(dest),
                        TEST_CURL_FAIL="1" if curl_fail else "0")
             # External commands are the boundary; checksum and extraction remain real.
@@ -74,7 +78,10 @@ curl() {
         printf '%s\n' '{"tag_name":"v0.0.42"}'
         return
     fi
-    cp "$TEST_FIXTURE" "$output"
+    case "$url" in
+        *linux-arm64-*) cp "$TEST_ARM_FIXTURE" "$output" ;;
+        *) cp "$TEST_FIXTURE" "$output" ;;
+    esac
     [ "$TEST_CURL_FAIL" = 0 ]
 }
 dpkg() { printf '%s\n' "$TEST_ARCH"; }
@@ -117,6 +124,14 @@ chown() { :; }
             events = (root / "events").read_text().splitlines() if (root / "events").exists() else []
             extracted = (dest / "config.sh").exists()
             return result, events, extracted
+
+    def test_version_and_checksums_have_one_source(self):
+        for variable in ("ACTIONS_RUNNER_VERSION", "ACTIONS_RUNNER_SHA256_LINUX_ARM64",
+                         "ACTIONS_RUNNER_SHA256_LINUX_X64"):
+            with self.subTest(variable=variable):
+                declarations = [path.name for path in (ROOT / "infra/bpf-runner").glob("*.sh")
+                                if re.search(rf"^{variable}=", path.read_text(), re.MULTILINE)]
+                self.assertEqual(declarations, ["actions-runner.sh"])
 
     def test_both_routes_use_the_shared_pin_for_each_supported_architecture(self):
         for route in ("local", "cloud"):
