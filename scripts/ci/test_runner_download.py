@@ -21,11 +21,11 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION = "0.0.42"
 
 
-def archive(path, version=VERSION, extra=""):
+def archive(path, version=VERSION, extra="", listener_exit=0):
     with tarfile.open(path, "w:gz") as tar:
         for name, data in {
             "config.sh": "#!/bin/sh\nexit 0\n" + extra,
-            "bin/Runner.Listener": f"#!/bin/sh\nprintf '%s\\n' '{version}'\n",
+            "bin/Runner.Listener": f"#!/bin/sh\nprintf '%s\\n' '{version}'\nexit {listener_exit}\n",
         }.items():
             content = data.encode()
             member = tarfile.TarInfo(name)
@@ -36,7 +36,7 @@ def archive(path, version=VERSION, extra=""):
 
 
 class RunnerDownload(unittest.TestCase):
-    def exercise(self, route, arch="amd64", corruption=False, version=VERSION, curl_fail=False):
+    def exercise(self, route, arch="amd64", corruption=False, version=VERSION, curl_fail=False, listener_exit=0):
         with tempfile.TemporaryDirectory(prefix="runner-download-") as td:
             root = Path(td)
             scripts = root / "infra/bpf-runner"
@@ -45,18 +45,23 @@ class RunnerDownload(unittest.TestCase):
             dest.mkdir()
             fixture = root / "fixture.tar.gz"
             arm_fixture = root / "fixture-arm64.tar.gz"
-            hashes = {"X64": archive(fixture, version),
-                      "ARM64": archive(arm_fixture, version, "# arm64 fixture\n")}
+            hashes = {"X64": archive(fixture, version, listener_exit=listener_exit),
+                      "ARM64": archive(arm_fixture, version, "# arm64 fixture\n", listener_exit)}
             if corruption:
                 archive(fixture, version, "# bytes not authorized by the checksum\n")
                 archive(arm_fixture, version, "# arm64 bytes not authorized\n")
             # Synthetic pins are injected only into copies, never the source tree.
             for source in (ROOT / "infra/bpf-runner").glob("*.sh"):
                 data = source.read_text()
-                data = re.sub(r'ACTIONS_RUNNER_VERSION="[^"]+"',
-                              f'ACTIONS_RUNNER_VERSION="{VERSION}"', data)
-                data = re.sub(r'ACTIONS_RUNNER_SHA256_LINUX_(ARM64|X64)="[^"]+"',
-                              lambda m: f'ACTIONS_RUNNER_SHA256_LINUX_{m[1]}="{hashes[m[1]]}"', data)
+                if source.name == "actions-runner.sh":
+                    for variable, value in {
+                        "ACTIONS_RUNNER_VERSION": VERSION,
+                        "ACTIONS_RUNNER_SHA256_LINUX_X64": hashes["X64"],
+                        "ACTIONS_RUNNER_SHA256_LINUX_ARM64": hashes["ARM64"],
+                    }.items():
+                        data, count = re.subn(rf'^{variable}="[^"\n]+"$',
+                                              f'{variable}="{value}"', data, flags=re.MULTILINE)
+                        self.assertEqual(count, 1, f"missing/duplicate fixture pin: {variable}")
                 (scripts / source.name).write_text(data)
             env = dict(os.environ, TEST_ARCH=arch, TEST_FIXTURE=str(fixture),
                        TEST_ARM_FIXTURE=str(arm_fixture),
@@ -118,12 +123,33 @@ chown() { :; }
                           'RUNNER_USER=synthetic REPO_URL=https://example.invalid/repo GITHUB_TOKEN=synthetic\n'
                           'if [ ! -f "$RUNNER_DIR/.runner" ]; then' + block)
             entry = scripts / "probe.sh"
-            entry.write_text("set -euo pipefail\n" + script)
+            entry.write_text(script)
             result = subprocess.run(["bash", str(entry)], env=env, capture_output=True,
                                     text=True, timeout=10)
             events = (root / "events").read_text().splitlines() if (root / "events").exists() else []
             extracted = (dest / "config.sh").exists()
             return result, events, extracted
+
+    @staticmethod
+    def expected_url():
+        return (f"https://github.com/actions/runner/releases/download/v{VERSION}/"
+                f"actions-runner-linux-x64-{VERSION}.tar.gz")
+
+    def test_version_whitespace_remains_accepted(self):
+        for route in ("local", "cloud"):
+            with self.subTest(route=route):
+                result, events, extracted = self.exercise(route, version=VERSION + " \r")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(events, [self.expected_url()])
+                self.assertTrue(extracted)
+
+    def test_failed_listener_is_not_accepted_even_if_its_stdout_matches(self):
+        for route in ("local", "cloud"):
+            with self.subTest(route=route):
+                result, events, _ = self.exercise(route, listener_exit=9)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("actions-runner-version-check-failed", result.stderr)
+                self.assertEqual(events, [self.expected_url()])
 
     def test_version_and_checksums_have_one_source(self):
         for variable in ("ACTIONS_RUNNER_VERSION", "ACTIONS_RUNNER_SHA256_LINUX_ARM64",
@@ -147,7 +173,8 @@ chown() { :; }
     def test_wrong_archive_bytes_never_reach_extraction(self):
         for route in ("local", "cloud"):
             with self.subTest(route=route):
-                result, _, extracted = self.exercise(route, corruption=True)
+                result, events, extracted = self.exercise(route, corruption=True)
+                self.assertEqual(events, [self.expected_url()])
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("actions-runner-checksum-mismatch", result.stderr)
                 self.assertFalse(extracted)
@@ -155,14 +182,17 @@ chown() { :; }
     def test_download_failure_never_reaches_extraction(self):
         for route in ("local", "cloud"):
             with self.subTest(route=route):
-                result, _, extracted = self.exercise(route, curl_fail=True)
+                result, events, extracted = self.exercise(route, curl_fail=True)
+                self.assertEqual(events, [self.expected_url()])
+                self.assertIn("actions-runner-download-failed", result.stderr)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(extracted)
 
     def test_wrong_extracted_binary_version_is_rejected(self):
         for route in ("local", "cloud"):
             with self.subTest(route=route):
-                result, _, _ = self.exercise(route, version="0.0.41")
+                result, events, _ = self.exercise(route, version="0.0.41")
+                self.assertEqual(events, [self.expected_url()])
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("actions-runner-version-mismatch", result.stderr)
 

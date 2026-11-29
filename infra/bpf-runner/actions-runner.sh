@@ -17,14 +17,21 @@ install_actions_runner() (
     url="https://github.com/actions/runner/releases/download/v${ACTIONS_RUNNER_VERSION}/${archive}"
     echo "Pinned actions-runner version: ${ACTIONS_RUNNER_VERSION} ($architecture)"
     cd "$destination" || return 1
-    curl -fL -o "$archive" "$url" || return 1
+    if ! curl -fL -o "$archive" "$url"; then
+        echo "ERROR: actions-runner-download-failed" >&2
+        return 1
+    fi
     if ! printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c -; then
         echo "ERROR: actions-runner-checksum-mismatch: expected $checksum" >&2
         return 1
     fi
     tar xzf "$archive" || return 1
     rm "$archive" || return 1
-    installed="$(./bin/Runner.Listener --version)" || return 1
+    if ! installed="$(./bin/Runner.Listener --version 2>/dev/null)"; then
+        echo "ERROR: actions-runner-version-check-failed" >&2
+        return 1
+    fi
+    installed="$(printf '%s' "$installed" | tr -d '[:space:]')"
     if [ "$installed" != "$ACTIONS_RUNNER_VERSION" ]; then
         echo "ERROR: actions-runner-version-mismatch: expected $ACTIONS_RUNNER_VERSION, got ${installed:-<empty>}" >&2
         return 1
