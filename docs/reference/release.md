@@ -136,6 +136,41 @@ This document outlines the canonical checklist for releasing new versions of Ass
     plus Windows x86_64 and macOS arm64 published-archive openings. A failure
     turns the release workflow red but cannot unpublish assets.
 
+### Recovering an interrupted GitHub publication
+
+`Create GitHub Release` only creates a release when the GitHub API confirms that
+none exists for the tag, including drafts, across all pages. Authentication, API
+and metadata errors stop the job. Publication jobs for the same version run serially.
+The GitHub CLI creates a draft, uploads the preflighted files and then publishes.
+The existing tag is required; this step never creates or moves a tag.
+
+A rerun never uploads to, deletes assets from, or edits an existing release,
+including a draft. It fails visibly instead of claiming that newly rebuilt files
+are the original release: provenance and attestations can differ between runs.
+
+- **Already published:** verify the original release and rerun only the failed
+  downstream jobs from the original workflow run. Do not rerun all jobs to repair
+  a package or registry failure. This check is a refusal to overwrite, not a
+  verification that the existing release is complete or authentic. If the published
+  product is incomplete or wrong, prepare a new patch release; do not replace its
+  assets or move its tag.
+- **Publication returned an error, but the release is already public:** a lost
+  API response can leave this state. Rerunning failed jobs re-enters publication
+  and remains blocked. Audit the original release with `scripts/ci/verify-release.sh`
+  and reconcile the remaining channels explicitly. Automatic install-pin promotion
+  still requires a successful tag-push release run; this guard does not waive that
+  requirement or mark the failed run green. Use a new patch release when the product
+  is incomplete or inconsistent.
+- **Existing draft:** retain and inspect the failed run and draft assets. An operator
+  can finish that draft using the original, fully verified asset set, or explicitly
+  remove the unpublished draft and rerun the release workflow. Do not mix assets
+  from different builds. The workflow performs neither recovery automatically.
+- **Lookup or creation failed:** resolve the reported error before retrying. A race
+  in which another run creates the release also fails; there is no upload fallback.
+
+This workflow guard does not make GitHub releases immutable against manual or
+other external changes. Repository-level immutable releases are a separate setting.
+
 ### Published binary installability
 
 `installer` means `scripts/install.sh` installs the component for that target.

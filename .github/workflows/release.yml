@@ -401,6 +401,9 @@ jobs:
   # Create GitHub Release
   # ============================================================
   release:
+    concurrency:
+      group: release-publication-${{ needs.release-contract.outputs.version }}
+      cancel-in-progress: false
     name: Create Release
     needs: [release-contract, build, build-mcp-server-linux]
     timeout-minutes: 60
@@ -727,40 +730,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.release-contract.outputs.version }}
         shell: bash
-        run: |
-          set -euo pipefail
-          assets=()
-          while IFS= read -r -d '' asset; do
-            assets+=("$asset")
-          done < <(find release -maxdepth 1 -type f -print0 | sort -z)
-          if [[ ${#assets[@]} -eq 0 ]]; then
-            echo "::error::No release assets found in release/."
-            exit 1
-          fi
-          prerelease_flag=()
-          if [[ "$VERSION" == *-rc* || "$VERSION" == *-beta* ]]; then
-            prerelease_flag+=(--prerelease)
-          fi
-          # Idempotent publish. A prior partial run can leave an empty release
-          # for this tag, and `gh release create` then fails with "a release
-          # with the same tag name already exists", stranding the built assets
-          # (this is what happened to v3.33.0). If the release already exists,
-          # attach the assets with --clobber and refresh its notes/title
-          # instead of failing; otherwise create it fresh.
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            echo "Release $VERSION already exists; uploading assets (--clobber) and refreshing metadata."
-            gh release upload "$VERSION" "${assets[@]}" --clobber
-            gh release edit "$VERSION" \
-              --title "Assay $VERSION" \
-              --notes-file release_notes.md \
-              "${prerelease_flag[@]}"
-          else
-            gh release create "$VERSION" "${assets[@]}" \
-              --title "Assay $VERSION" \
-              --target "$GITHUB_SHA" \
-              --notes-file release_notes.md \
-              "${prerelease_flag[@]}"
-          fi
+        run: python3 scripts/ci/publish-github-release.py
 
   # ============================================================
   # Publish a multi-arch GHCR image of the already-built
