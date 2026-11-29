@@ -20,7 +20,7 @@ Phase 2B capability-diff planning slice.
 - [Runner artifact golden shapes](golden/index.md)
 - [Runner acceptance fixture v0 contract](fixtures-v0.md)
 - [Runner CI lane contract](ci-lanes.md)
-- [Host maintenance hold design (proposed, not installed)](host-maintenance-hold.md)
+- [Host maintenance hold contract and dated installation acceptance](host-maintenance-hold.md)
 - [Runner Dependabot lane flow](dependabot-lane-flow.md)
 - [Runner capability-diff Phase 2B plan](capability-diff-plan.md)
 - [Runner capability-diff v0 contract](capability-diff-v0.md)

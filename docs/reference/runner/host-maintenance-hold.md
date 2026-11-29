@@ -1,8 +1,24 @@
 # Shared host maintenance hold (#3032)
 
-Status: source implementation candidate; not installed or operationally accepted. Revised after
-Claude and independent read-only design review, 2026-11-28. Implementation base:
-`b1733f297d44ee7b43a92ce4fc715501492304d9` (#3688).
+Status: source implementation merged; installed with bounded operational acceptance
+on one host on 2026-11-28. [Acceptance record](https://github.com/Rul1an/assay/issues/3032#issuecomment-7247012580):
+merge `6a0559dcef9cdbded0fd7329a78cdf2f84029f00` (#3689), reviewed head
+`780391853c5f5cb0ce25079c131f994f2c1d9d7e`. #3032 is closed. This is a dated
+installation record, not a live health check or acceptance of other hosts.
+
+The installed controllers use a versioned, read-only source copy and shared launchers.
+Wake-reconcile retains its five-minute LaunchAgent schedule; health checks are manual
+and health cron remains absent. The accepted state directory is
+`$HOME/.local/share/assay-bpf-runner/maintenance`, because the default directory was
+not writable on that host. Use its installed operator entry,
+`$HOME/.local/bin/assay-runner-maintenance`, and its local
+`$HOME/.local/libexec/assay-bpf-runner/MAINTENANCE.md` procedure. These paths are
+recorded deployment choices, not universal defaults.
+
+Acceptance covered hold/refusal/renew/resume, shared configuration and hashes,
+normal controller completion and a scheduled wake tick. It did not test host
+restart, power loss, stopped-VM recovery, guest drain or destructive health modes.
+The procedure and source contracts below retain those limits.
 
 ## Intent and alternatives
 
@@ -11,7 +27,8 @@ operator pause. Use one Python standard-library owner with a persistent
 `fcntl.flock` and a small durable state file. Independent mkdir/lockf locks cannot
 establish one barrier; manual unloading remains an interim procedure, not the
 proposed recorded hold. A daemon, database, queue or runner platform is unnecessary.
-Codex recommends the shared owner; this note is not deployment approval.
+The implementation uses the shared owner; this note is not deployment approval
+for another host or a changed installation.
 
 A pause acknowledgment covers subsequent controller mutations until expiry or
 resume. It does not stop a VM, drain a Worker, block guest timers, cancel work
@@ -124,7 +141,8 @@ state transitions with Linux and macOS synthetic verification and independent
 exact-head review. Installation, interpreter/dependency verification and actual
 pause/resume acceptance are a separate controlled step. No mixed lockf/Python
 interop, disk-floor redesign or guest drain is required for this source slice.
-Leaves #3032 open; it does not reopen closed #2985 or claim to fix its past incidents.
+These were the source-delivery criteria. The dated acceptance above closes #3032
+for the recorded host; it does not reopen #2985 or claim to fix its past incidents.
 
 ## Sources checked on 2026-11-28
 
@@ -133,8 +151,8 @@ Leaves #3032 open; it does not reopen closed #2985 or claim to fix its past inci
 - [Multipass exec may start an instance](https://github.com/canonical/multipass/blob/v1.17.2/src/client/cli/cmd/exec.cpp#L112-L117).
 - [Apple fsync and F_FULLFSYNC semantics](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html).
 
-These are source properties, not measurements of the installed VM or a completed
-maintenance implementation. Existing helpers use postponed annotations; no Python
+These references establish source properties, not measurements of an installed
+VM; installation evidence is linked in the status above. Existing helpers use postponed annotations; no Python
 3.9 incompatibility is inferred from their annotations. Install-time interpreter
 acceptance must be measured with the actual selected interpreter.
 
@@ -148,7 +166,11 @@ bypasses admission. Sourcing shell functions remains the existing test seam and
 is not a security boundary against the host owner. Queue-only health modes also
 use admission, keeping one direct entry path. `--help` does not read guest state.
 
-Host-only operator interface (no VM is started by these commands):
+Source-level operator interface (no VM is started by these commands). For the
+accepted host, use `"$HOME/.local/bin/assay-runner-maintenance"` in place of
+`python3 infra/bpf-runner/maintenance.py`: the launcher selects its installed
+interpreter and non-default state directory. Do not operate a different state
+file by calling the raw source with defaults.
 
 ```bash
 python3 infra/bpf-runner/maintenance.py status
@@ -192,5 +214,12 @@ inspect or disable schedulers itself.
 Recovery first retains the prior state/logs under disabled schedulers and verifies
 quiescence before moving the old state aside; it never deletes/replaces the lock
 inode. Then initialize a hold, verify the installed pause/refusal/resume sequence,
-and only enable the controllers after acceptance. This source PR performs none
-of those host operations. #3032 stays open for that acceptance.
+and only enable the controllers after acceptance. These remain installation
+requirements for another host or a replacement deployment; the dated #3032 record
+above documents their bounded acceptance on one host.
+
+Do not use the health controller's `--install-cron` on that installed deployment.
+It resolves the raw script path and writes that into cron, even when called through
+a launcher or from a read-only release copy. The resulting entry does not preserve
+the launcher's shared environment. Keep the accepted manual-health/wake-only
+schedule until a separately reviewed installation and acceptance changes it.

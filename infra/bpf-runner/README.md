@@ -6,8 +6,8 @@ Setup and maintenance for the GitHub Actions self-hosted runner used by Kernel M
 
 - **New VM (Mac):** `./setup_local_multipass.sh` then register the runner (see script output).
 - **Cloud/VM:** `./setup.sh` (requires `GITHUB_TOKEN`, `RUNNER_NAME`, `REPO_URL`).
-- **Auto-recovery:** `./health_check.sh --install-cron` (monitors every 5 minutes).
-- **Unattended auth:** set `GH_TOKEN_FILE=/path/to/token` before `--install-cron` if cron should recover runners non-interactively.
+- **Host controllers:** follow the [maintenance-hold installation boundary](../../docs/reference/runner/host-maintenance-hold.md#source-use-and-installation-boundary) before enabling a scheduler. Use the installed launchers, which select one environment and state directory.
+- **Recorded deployment (2026-11-28):** wake-reconcile runs every five minutes; health checks are manual and no health cron is installed. This is the bounded acceptance in [#3032](https://github.com/Rul1an/assay/issues/3032#issuecomment-7247012580), not a promise that either setup script installs these host controllers.
 
 ## Health Check & Auto-Recovery
 
@@ -15,26 +15,35 @@ The `health_check.sh` script monitors the runner and auto-recovers from common f
 Recovery re-registers the runner, which stops its service; it therefore refuses while the
 GitHub API reports the runner busy, while a `Runner.Worker` process exists in the guest, or
 when that guest probe fails or times out. `require_guest_quiescence` refuses unless the guest
-probe returns exactly 1, so a hung `Runner.Worker` or a broken `multipass exec` pins the cron
-and `--recover` into indefinite refusal. Manual remediation:
+probe returns exactly 1, so a hung `Runner.Worker` or a broken `multipass exec` keeps
+recovery refused. Manual remediation:
 `multipass exec assay-bpf-runner -- sudo systemctl status 'actions.runner*'` ;
 `pgrep -a Runner.Worker` ; then restart the unit or the VM by hand. The "offline with queued
 jobs" trigger counts only waiting jobs that require the `assay-bpf-runner` label, not every
 queued run in the repository (#2985). `--recover` is subject to the same refusals.
 
+Use the installed health launcher, not a source copy in a checkout. The path below
+is the one recorded for the accepted host; other installations must use their own
+launcher and shared configuration.
+
 ```bash
-# Check status
-./health_check.sh --status
+health_entry="$HOME/.local/libexec/assay-bpf-runner/health_check.sh"
+
+# Guest status (may start a stopped VM; subject to maintenance admission)
+"$health_entry" --status
 
 # Manual health check
-./health_check.sh
+"$health_entry"
 
-# Force recovery
-./health_check.sh --recover
-
-# Install cron job (every 5 minutes)
-./health_check.sh --install-cron
+# Recovery (subject to the busy/Worker refusals above)
+"$health_entry" --recover
 ```
+
+Do not run `health --install-cron` or a raw `health_check.sh --install-cron`
+on this installed configuration, even from its read-only release directory.
+The source installer records the raw script's path, not the launcher's shared
+environment and state selection. Adding a health schedule requires separate
+installation and acceptance; it is not a quick-start step.
 
 **What it monitors:**
 - VM running state (starts if stopped)
@@ -145,7 +154,7 @@ multipass exec assay-bpf-runner -- sudo /usr/local/sbin/update-assay-latest
 | `setup_local_multipass.sh` | Create/start Multipass VM (Mac). |
 | `setup.sh` | Full runner setup on Ubuntu (cloud or existing VM). |
 | `register_local.sh` | Register/update runner using a token. |
-| `health_check.sh` | Health monitoring and auto-recovery (install via `--install-cron`). |
+| `health_check.sh` | Health monitoring and recovery source; invoke through the installed shared-environment launcher. |
 | `free_disk.sh` | Free disk on the runner VM (run when you see "No space left on device"). |
 | `update_assay_latest.sh` | Install/update the latest released Assay CLI on the runner VM. |
 | `assay-update.service` / `assay-update.timer` | systemd unit and hourly timer for Assay CLI freshness. |
