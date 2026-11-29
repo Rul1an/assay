@@ -163,8 +163,9 @@ still deliberately updates its status marker in the release notes.
   `VERSION=X.Y.Z TAG=vX.Y.Z bash scripts/ci/verify-release.sh` (replace both
   placeholders; `VERSION` has no `v` prefix). Complete delivery through a new
   patch release, not manual channel publication. Automatic install-pin promotion
-  still requires a successful tag-push release run; this guard neither waives
-  that requirement nor marks the failed run green.
+  still requires a completed tag-push release run with its required publication
+  and verification jobs successful; this guard neither waives those requirements
+  nor marks the failed run green.
 - **Existing draft:** retain the failed run and inspect its draft assets. For
   explicit operator recovery, use the repository's paginated releases API to
   confirm the intended tag, `draft == true` and the unique release ID. Immediately
@@ -173,7 +174,8 @@ still deliberately updates its status marker in the release notes.
   `gh api --method DELETE repos/OWNER/REPO/releases/ID`, preserving the tag.
   Never use `--cleanup-tag` or delete by an ambiguous tag match. Then rerun the
   failed jobs with `gh run rerun RUN_ID --repo OWNER/REPO --failed`; if build
-  artifacts have expired, dispatch a fresh workflow for the same existing tag.
+  artifacts have expired, dispatch a fresh workflow with that existing tag as
+  both the workflow ref and the `version` input.
   The new run creates and publishes its own complete asset set. Do not finish
   the old draft manually or mix assets from different builds. This deletion is
   an explicit operator action, not something the workflow performs automatically.
