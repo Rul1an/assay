@@ -12,8 +12,8 @@ Dit document geeft een uitgebreid overzicht van alle GitHub Actions-workflows in
 |----------|---------|----------|------|------|
 | **CI** | `ci.yml` | push (main, debug/**), pull_request (paths-ignore docs), workflow_dispatch | clippy, distribution-boundary, perf, test, ebpf-smoke-ubuntu, ebpf-smoke-self-hosted | Kern-CI: lint, boundary check, Criterion benches, tests (matrix ubuntu/macos/windows), eBPF smoke (Ubuntu + self-hosted). |
 | **Example CI Gate** | `baseline-gate-demo.yml` | pull_request (paths: examples/baseline-gate/**, workflow) | gate | Demo: baseline-gate PR — cache .eval/.assay, build release, replay traces, baseline check; cache-hit in summary. |
-| **Perf (main baseline)** | `perf_main.yml` | push (main), schedule (nightly 03:00 UTC) | benches | Bencher: Criterion-baseline op main + nightly; benchmarks `sw/50x400b`, `sw/12xlarge` (store_write_heavy) en `sr/wc` (suite_run_worstcase); stdin/pipe-modus; thresholds (t_test, upper_boundary 0.99). |
-| **Perf (PR compare)** | `perf_pr.yml` | pull_request (opened, reopened, edited, synchronize) | benches | Bencher: PR vergelijken met main (start-point, clone-thresholds); zelfde threshold-flags als main; soft (geen --err); alleen same-repo. |
+| **Perf (main baseline)** | `perf_main.yml` | push (main), schedule (nightly 03:00 UTC) | benches | Bencher: Criterion-baseline op main + nightly; benchmarks `swc/*` en `sw/*` (store_write_heavy) en `sr/wc` (suite_run_worstcase); stdin/pipe-modus; thresholds per testbed: `t_test` 0.99 voor `swc/*`, `iqr` 3.0 voor `sw/*` en `sr/wc`. |
+| **Perf (PR compare)** | `perf_pr.yml` | pull_request (opened, reopened, edited, synchronize) | benches | Bencher: PR vergelijken met main (start-point, clone-thresholds); thresholds gekloond van main, geen eigen threshold-flags; soft (geen --err); alleen same-repo. |
 | **Publish Docs** | `docs.yml` | push (main, paths: docs/**, mkdocs.yml), workflow_dispatch | deploy | MkDocs → GitHub Pages. |
 | **Release** | `release.yml` | push (tags v*), workflow_dispatch (version input) | build, release, verify-lsm-blocking, publish-crates, wheels, publish-pypi | Cross-platform binaries (Linux x86/aarch64, macOS x86/aarch64, Windows x86_64), LSM verify, crates.io + Python wheels + PyPI. |
 | **MCP Security** | `assay-security.yml` | push/pull_request (paths: assay.yaml, policy.yaml, examples/**, **/*.mcp.json), workflow_dispatch | security-check | Validate demo config → SARIF → GitHub Security tab; gate op text output. |
@@ -135,7 +135,7 @@ flowchart LR
     PR[pull_request]
     PERF_PR[perf_pr.yml]
     BENCHES_PR[Criterion benches]
-    BENCHER_PR[Bencher: branch HEAD_REF, start-point BASE_REF]
+    BENCHER_PR[Bencher: branch HEAD_REF, start-point main]
   end
 
   PUSH_MAIN --> PERF_MAIN
@@ -147,8 +147,8 @@ flowchart LR
   BENCHER_MAIN -.->|baseline| BENCHER_PR
 ```
 
-- **perf_main.yml:** bouwt baseline op main (en nightly); Bencher slaat resultaten op met `--thresholds-reset`. Benchmarks: `sw/50x400b`, `sw/12xlarge`, `sr/wc`. Twee reports per run (één per `bencher run`-aanroep met `--ci-id`).
-- **perf_pr.yml:** draait dezelfde Criterion-benches op de PR-branch en vergelijkt met main via `--start-point`, `--start-point-clone-thresholds`, `--start-point-reset`; zelfde threshold-flags als main; geen `--err` (soft; later hard fail mogelijk via aparte gate met `--err` + label).
+- **perf_main.yml:** bouwt baseline op main (en nightly); Bencher slaat resultaten op met `--thresholds-reset`. Benchmarks: `swc/500x400b`, `swc/120xlarge`, `sw/50x400b`, `sw/12xlarge`, `sr/wc`. Drie reports per run (één per `bencher run`-aanroep met `--ci-id`).
+- **perf_pr.yml:** draait op de PR-branch alleen `swc/*` en `sr/wc` (niet het main-only `sw/*`), en alleen als de PR hun compilation unit raakt; vergelijkt met main via `--start-point`, `--start-point-clone-thresholds`, `--start-point-reset`; thresholds gekloond van main, geen eigen threshold-flags; geen `--err` (soft; later hard fail mogelijk via aparte gate met `--err` + label).
 - **Stdin/pipe-modus:** `cargo bench … 2>&1 | grep -v "Gnuplot not found" | bencher run --adapter rust_criterion …` — robuuster dan exec-modus.
 - **Korte IDs:** Criterion group names `sw` (store_write_heavy) en `sr` (suite_run_worstcase) zodat `id time: [...]` op één regel blijft voor Bencher's rust_criterion-adapter.
 
@@ -221,7 +221,7 @@ flowchart TB
 |--------|---------------|
 | **Doel** | Main: Criterion-baseline vastleggen (Bencher). PR: vergelijken met main (soft; later hard fail mogelijk). |
 | **Triggers** | Main: push naar main, schedule (nightly). PR: pull_request (alleen same-repo voor perf_pr). |
-| **Jobs** | Beide: één job **benches** met rust-cache, deps, Bencher action, twee `bencher run`-stappen (store_write_heavy, suite_run_worstcase). Main: `--branch main`, `--thresholds-reset`. PR: `--branch HEAD_REF`, `--start-point BASE_REF`, clone-thresholds, reset; geen `--err`. |
+| **Jobs** | Main: één job **benches** met rust-cache, deps, Bencher action en drie `bencher run`-stappen (store code, store fsync, suite_run_worstcase), `--branch main`, `--thresholds-reset`. PR: aparte bench- en report-jobs, hoogstens twee `bencher run`-stappen (store code, suite_run_worstcase), `--branch HEAD_REF`, `--start-point main`, clone-thresholds, reset; geen `--err`. |
 | **Secrets** | BENCHER_PROJECT, BENCHER_API_TOKEN (moeten in repo staan). |
 | **Assessment** | Conventie main = baseline, PR = compare; Bencher voor continuous benchmarking; perf_pr veilig voor forks (job draait niet op fork-PR). |
 
