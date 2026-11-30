@@ -11,7 +11,7 @@
 #
 #   ubuntu-latest-store-code   swc/*  t_test 0.99   code cost; gates PRs
 #   ubuntu-latest-store-fsync  sw/*   iqr 3.0       shipped durability; main-only trend
-#   ubuntu-latest              sr/wc  percentage    unchanged
+#   ubuntu-latest              sr/wc  iqr 3.0       full `assay run` subprocess; main trend
 #
 # Why the split: `sw/*` runs the store exactly as `Store::open` ships it
 # (journal_mode=delete, synchronous=FULL), which commits ~110 times per iteration. 98.2%
@@ -22,6 +22,15 @@
 # `percentage` (mean) does not. `swc/*` is the same workload with the per-commit write
 # barrier held constant, so its remaining variance is ours; `t_test` sizes the boundary
 # from the runner's own observed spread instead of a percentage guessed off-runner.
+#
+# `sr/wc` runs a full `assay run` subprocess against the same store, so the same write
+# barrier bounds it. Over 25 runs on main (26-30 Nov 2026) it formed two clusters, 25.5-31.4 ms
+# and 52.1-81.0 ms, and the percentage-of-mean model alerted three times on changes that
+# touched no crate. It now uses the `iqr` 3.0 model of `sw/*`. On those runs the limit sat
+# near 122 ms, about 4.5x the fast cluster's median and 2.1x the slow cluster's: a smaller
+# regression cannot be told apart from the runner drawn. When the history window holds few
+# slow-cluster runs, the IQR collapses and an ordinary slow run can alert; a replay over
+# those 25 runs did so once.
 #
 # --thresholds-reset is scoped to (Branch, Testbed), so these three invocations do not
 # clear one another's models. See docs/PERFORMANCE-ASSESSMENT.md, "Why `sw/*` is not a gate".
@@ -143,9 +152,10 @@ jobs:
                 --adapter rust_criterion \
                 --ci-id suite_run_worstcase \
                 --threshold-measure latency \
-                --threshold-test percentage \
+                --threshold-test iqr \
+                --threshold-min-sample-size 8 \
                 --threshold-max-sample-size 64 \
-                --threshold-upper-boundary 0.50 \
+                --threshold-upper-boundary 3.0 \
                 --thresholds-reset \
                 --github-actions "$GITHUB_TOKEN"
           test -d target/criterion
