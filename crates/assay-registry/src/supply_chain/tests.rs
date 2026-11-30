@@ -39,12 +39,44 @@ fn trust_with(vk: &VerifyingKey) -> (crate::trust::TrustStore, String) {
     )
 }
 
+/// A SLSA v1 `buildDefinition` with the two fields the spec requires.
+fn build_definition() -> serde_json::Value {
+    serde_json::json!({
+        "buildType": "https://actions.github.io/buildtypes/workflow/v1",
+        "externalParameters": {
+            "workflow": {
+                "ref": "refs/tags/v1.2.3",
+                "repository": "https://github.com/example/pack",
+                "path": ".github/workflows/release.yml"
+            }
+        }
+    })
+}
+
 fn statement_json(subject_digest_hex: &str, predicate_type: &str, builder: &str) -> String {
+    statement_with_build_definition(
+        subject_digest_hex,
+        predicate_type,
+        builder,
+        Some(build_definition()),
+    )
+}
+
+fn statement_with_build_definition(
+    subject_digest_hex: &str,
+    predicate_type: &str,
+    builder: &str,
+    build_definition: Option<serde_json::Value>,
+) -> String {
+    let mut predicate = serde_json::json!({ "runDetails": { "builder": { "id": builder } } });
+    if let Some(definition) = build_definition {
+        predicate["buildDefinition"] = definition;
+    }
     serde_json::json!({
         "_type": STATEMENT_TYPE_V1,
         "subject": [{ "name": "pack", "digest": { "sha256": subject_digest_hex } }],
         "predicateType": predicate_type,
-        "predicate": { "runDetails": { "builder": { "id": builder } } }
+        "predicate": predicate
     })
     .to_string()
 }
@@ -130,6 +162,73 @@ fn valid_pinned_key_slsa_provenance_is_verified_and_clean() {
     assert_eq!(report.verified.slsa_build_level, SlsaLevel(2));
     assert_eq!(report.policy_result, PolicyResult::Pass);
     assert!(is_clean(&report));
+}
+
+/// SLSA v1 provenance must say how the artifact was built: `buildDefinition.buildType` (a
+/// non-empty string) and `buildDefinition.externalParameters` (an object) are required by the
+/// spec. A signed statement without them is not provenance at any level, whatever else verifies.
+#[test]
+fn provenance_without_a_build_definition_reaches_no_slsa_level() {
+    let sk = SigningKey::from_bytes(&[7u8; 32]);
+    let (store, key_id) = trust_with(&sk.verifying_key());
+    let mut no_type = build_definition();
+    no_type.as_object_mut().unwrap().remove("buildType");
+    let mut empty_type = build_definition();
+    empty_type["buildType"] = serde_json::json!("");
+    let mut number_type = build_definition();
+    number_type["buildType"] = serde_json::json!(7);
+    let mut no_params = build_definition();
+    no_params
+        .as_object_mut()
+        .unwrap()
+        .remove("externalParameters");
+    let mut list_params = build_definition();
+    list_params["externalParameters"] = serde_json::json!(["--release"]);
+    let cases = [
+        ("no buildDefinition", None),
+        (
+            "buildDefinition not an object",
+            Some(serde_json::json!("github-actions")),
+        ),
+        ("no buildType", Some(no_type)),
+        ("empty buildType", Some(empty_type)),
+        ("non-string buildType", Some(number_type)),
+        ("no externalParameters", Some(no_params)),
+        ("externalParameters not an object", Some(list_params)),
+    ];
+    for (label, definition) in cases {
+        let env = signed_dsse(
+            &sk,
+            &key_id,
+            &statement_with_build_definition(
+                hex_of(ARTIFACT_DIGEST),
+                SLSA_PROVENANCE_PREDICATE,
+                BUILDER,
+                definition,
+            ),
+        );
+        let report = verify_supply_chain(VerifyInput {
+            subject: subject(),
+            expected_artifact_digest: Some(ARTIFACT_DIGEST.to_string()),
+            provenance: ProvenanceInput::Dsse(env),
+            pinning: clean_pinning(),
+            policy: policy(2),
+            trust_store: &store,
+        });
+        // The signature itself is fine; what it signs is not SLSA provenance.
+        assert_eq!(
+            report.checks.provenance.dsse_signature,
+            CheckStatus::Verified,
+            "{label}"
+        );
+        assert_eq!(report.verified.slsa_build_level, SlsaLevel(0), "{label}");
+        assert_eq!(
+            report.checks.provenance.slsa_provenance,
+            CheckStatus::Failed,
+            "{label}"
+        );
+        assert_ne!(report.policy_result, PolicyResult::Pass, "{label}");
+    }
 }
 
 /// The ceiling is reached through `verify_supply_chain`, not through `decode_bounded`.
