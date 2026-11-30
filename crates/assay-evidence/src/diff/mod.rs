@@ -78,8 +78,9 @@ impl DiffReport {
     }
 }
 
-/// Both layers of a bundle comparison: the projection report and the retained events by content
-/// id. `#[non_exhaustive]` from the start so the next layer is a minor release.
+/// The three layers of a bundle comparison: the projection report, the retained events by content
+/// id, and the values outside `run_root` compared by value. `#[non_exhaustive]` from the start so a
+/// next layer is a minor release.
 #[derive(Debug, Clone, Serialize)]
 #[non_exhaustive]
 pub struct BundleComparison {
@@ -123,7 +124,8 @@ pub const OUTSIDE_RUN_ROOT_NOT_COMPARED: &[&str] = &[
 /// Compared by value and never authenticated: equal values mean equal claims, not true ones, and
 /// a producer that copies the baseline's values passes. `differing` lists `manifest producer` and
 /// `manifest unrecognised keys` first when they differ, then the event fields from
-/// [`OUTSIDE_RUN_ROOT_COMPARED`] that differ for any retained content id, sorted.
+/// [`OUTSIDE_RUN_ROOT_COMPARED`] whose set of values differs for any content id retained on both
+/// sides, sorted. It is serialized even when empty.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OutsideRunRoot {
@@ -139,7 +141,8 @@ impl OutsideRunRoot {
 
 impl BundleComparison {
     /// True only when the retained events compare equal by `run_root` and content id and every
-    /// subject projection is unchanged. A projection can be equal while the record differs; the
+    /// subject projection is unchanged. It does not consult [`Self::outside_run_root`]: values
+    /// outside `run_root` are unauthenticated claims reported beside the result, not part of it. A projection can be equal while the record differs; the
     /// record cannot be equal while a projection differs, because subjects are hash-bound.
     pub fn is_empty(&self) -> bool {
         self.retained_events.is_empty() && self.report.is_empty()

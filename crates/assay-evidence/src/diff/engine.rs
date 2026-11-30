@@ -90,8 +90,8 @@ pub fn compare_bundles<R1: Read, R2: Read>(
 }
 
 /// Compare the values `run_root` does not bind: the manifest producer, each side's unrecognised
-/// manifest keys, and, per content id retained on both sides, the event fields in
-/// [`OUTSIDE_RUN_ROOT_COMPARED`] (first occurrence per id, as the event comparison uses).
+/// manifest keys, and, per content id retained on both sides, the set of values each field in
+/// [`OUTSIDE_RUN_ROOT_COMPARED`] takes across that id's occurrences.
 fn compare_outside_run_root(
     baseline_reader: &BundleReader,
     baseline: &[EvidenceEvent],
@@ -107,15 +107,15 @@ fn compare_outside_run_root(
         differing.push("manifest unrecognised keys".to_string());
     }
 
-    let baseline_by_id = first_value_by_content_hash(baseline)?;
-    let candidate_by_id = first_value_by_content_hash(candidate)?;
+    let baseline_by_id = values_by_content_hash(baseline)?;
+    let candidate_by_id = values_by_content_hash(candidate)?;
     let mut fields = BTreeSet::new();
     for (content_hash, before) in &baseline_by_id {
         let Some(after) = candidate_by_id.get(content_hash) else {
             continue;
         };
         for field in OUTSIDE_RUN_ROOT_COMPARED {
-            if before.get(*field) != after.get(*field) {
+            if field_values(before, field) != field_values(after, field) {
                 fields.insert(field.to_string());
             }
         }
@@ -124,22 +124,37 @@ fn compare_outside_run_root(
     Ok(OutsideRunRoot { differing })
 }
 
-/// Each retained event's serialized form, by content id, first occurrence. Reading the fields by
-/// their wire names keeps the comparison on the same names the content-hash inventory lists.
-fn first_value_by_content_hash(
+/// Every retained event's serialized form, grouped by content id. The same content can repeat
+/// under one id, so all occurrences are kept: comparing the first alone would hide a value that
+/// differs on a later copy. Fields are read by their wire names, the names the content-hash
+/// inventory lists.
+fn values_by_content_hash(
     events: &[EvidenceEvent],
-) -> Result<BTreeMap<String, serde_json::Value>> {
-    let mut index = BTreeMap::new();
+) -> Result<BTreeMap<String, Vec<serde_json::Value>>> {
+    let mut index: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
     for event in events {
         let content_hash = event
             .content_hash
             .clone()
             .with_context(|| format!("verified event seq {} has no content_hash", event.seq))?;
-        if let std::collections::btree_map::Entry::Vacant(slot) = index.entry(content_hash) {
-            slot.insert(serde_json::to_value(event)?);
-        }
+        index
+            .entry(content_hash)
+            .or_default()
+            .push(serde_json::to_value(event)?);
     }
     Ok(index)
+}
+
+/// The distinct values one field takes across a content id's occurrences, absence included.
+/// Compared as sets: order and repetition are the retained-event layer's business, not this one's.
+fn field_values(occurrences: &[serde_json::Value], field: &str) -> BTreeSet<String> {
+    occurrences
+        .iter()
+        .map(|event| match event.get(field) {
+            Some(value) => value.to_string(),
+            None => "<absent>".to_string(),
+        })
+        .collect()
 }
 
 /// Compare the retained events by content id. The ids were recomputed by verification, so they
