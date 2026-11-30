@@ -152,6 +152,13 @@ repos:
         # workflow checks out the PR base on purpose, so a PR never runs this
         # against its own tree.
 
+      - id: runner-download-contract
+        name: Both runner installers use verified pinned archives
+        entry: python3 scripts/ci/test_runner_download.py
+        language: system
+        pass_filenames: false
+        files: ^(infra/bpf-runner/(actions-runner|register_local|setup)\.sh|scripts/ci/test_runner_download\.py)$
+
       - id: runner-auto-recovery-contract
         name: Runner auto-recovery token freshness
         entry: bash scripts/ci/test-runner-auto-recovery.sh
