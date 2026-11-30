@@ -862,18 +862,29 @@ Zie ook: [Bencher: Create an API Token](https://bencher.dev/docs/how-to/claim/#c
 **Main baseline – twee aparte runs (twee reports in Bencher):**
 
 ```bash
-# Step 1: store_write_heavy → report met sw/50x400b, sw/12xlarge
-cargo bench -p assay-core --bench store_write_heavy 2>&1 \
+# Step 1: store_write_heavy, code cost -> report met swc/500x400b, swc/120xlarge
+cargo bench -p assay-core --bench store_write_heavy -- '^swc/' 2>&1 \
   | grep -v "Gnuplot not found" \
   | bencher run \
       --project "$BENCHER_PROJECT" --token "$BENCHER_API_TOKEN" \
-      --branch main --testbed ubuntu-latest --adapter rust_criterion \
-      --ci-id store_write_heavy \
-      --threshold-measure latency --threshold-test t_test \
+      --branch main --testbed ubuntu-latest-store-code --adapter rust_criterion \
+      --ci-id store_write_heavy_code \
+      --threshold-measure latency --threshold-test t_test --threshold-min-sample-size 8 \
       --threshold-max-sample-size 64 --threshold-upper-boundary 0.99 --thresholds-reset \
       --github-actions "$GITHUB_TOKEN"
 
-# Step 2: suite_run_worstcase → aparte report met sr/wc
+# Step 2: store_write_heavy, shipped durability -> report met sw/50x400b, sw/12xlarge
+cargo bench -p assay-core --bench store_write_heavy -- '^sw/' 2>&1 \
+  | grep -v "Gnuplot not found" \
+  | bencher run \
+      --project "$BENCHER_PROJECT" --token "$BENCHER_API_TOKEN" \
+      --branch main --testbed ubuntu-latest-store-fsync --adapter rust_criterion \
+      --ci-id store_write_heavy_fsync \
+      --threshold-measure latency --threshold-test iqr --threshold-min-sample-size 8 \
+      --threshold-max-sample-size 64 --threshold-upper-boundary 3.0 --thresholds-reset \
+      --github-actions "$GITHUB_TOKEN"
+
+# Step 3: suite_run_worstcase -> report met sr/wc
 cargo bench -p assay-cli --bench suite_run_worstcase 2>&1 \
   | grep -v "Gnuplot not found" \
   | bencher run \
@@ -885,9 +896,9 @@ cargo bench -p assay-cli --bench suite_run_worstcase 2>&1 \
       --github-actions "$GITHUB_TOKEN"
 ```
 
-**Waar sr/wc landt:** Elke `bencher run`-aanroep maakt één report. De eerste step vult een report met alleen `sw/50x400b` en `sw/12xlarge`; de tweede step een report met alleen `sr/wc`. In de Bencher-UI zie je dus twee reports per baseline-run (zelfde branch version). Dat is bewust: `--ci-id` onderscheidt de runs; alle drie de benchmarks zijn wel in de branch-baseline aanwezig.
+**Waar sr/wc landt:** Elke `bencher run`-aanroep maakt één report, dus perf_main.yml maakt er drie per baseline-run (zelfde branch version): `swc/*` op `ubuntu-latest-store-code`, `sw/*` op `ubuntu-latest-store-fsync` en `sr/wc` op `ubuntu-latest`. `--ci-id` onderscheidt de reports; alle vijf benchmarks staan in de branch-baseline.
 
-**PR compare:** Zelfde pipe-setup, met `--branch "$GITHUB_HEAD_REF"`, `--start-point "$GITHUB_BASE_REF"`, `--start-point-hash <base_sha>`, `--start-point-clone-thresholds`, `--start-point-reset`, en de thresholds van main gekloond, zonder eigen threshold-flags. Zonder `--err`: Bencher post de vergelijking als check/comment (warn). Met `--err`: run faalt bij threshold-alert (hard fail); toevoegen zodra ruis onder controle is.
+**PR compare:** perf_pr.yml bencht alleen `swc/*` en `sr/wc`, en alleen als de PR de compilation unit van die benchmark raakt (`scripts/ci/perf_bench_relevance.py`). Het schrijft de bench-uitvoer naar een bestand en rapporteert met `--branch "$GITHUB_HEAD_REF"`, `--hash "$GITHUB_SHA"`, `--start-point main`, `--start-point-clone-thresholds` en `--start-point-reset`: de thresholds komen van main, zonder eigen threshold-flags. Zonder `--err`: Bencher post de vergelijking als check/comment (warn). Met `--err`: run faalt bij threshold-alert (hard fail); toevoegen zodra ruis onder controle is.
 
 **Robuustheid later:** Overweeg overstap naar json-adapter + BMF file (Criterion JSON of eigen export) zodat wijzigingen in Criterion-output de ingest niet breken.
 
@@ -904,20 +915,19 @@ cargo bench -p assay-cli --bench suite_run_worstcase 2>&1 \
 **Exacte PR bencher run-regels (perf_pr.yml, voor diff/warning-policy):**
 
 ```bash
-# PR step 1: store_write_heavy
-cargo bench -p assay-core --bench store_write_heavy 2>&1 \
-  | grep -v "Gnuplot not found" \
-  | bencher run \
-      --project "$BENCHER_PROJECT" --token "$BENCHER_API_TOKEN" \
-      --branch "$GITHUB_HEAD_REF" \
-      --start-point "$GITHUB_BASE_REF" --start-point-hash '${{ github.event.pull_request.base.sha }}' \
-      --start-point-clone-thresholds --start-point-reset \
-      --testbed ubuntu-latest --adapter rust_criterion --ci-id store_write_heavy \
-      --threshold-measure latency --threshold-test t_test \
-      --threshold-max-sample-size 64 --threshold-upper-boundary 0.99 \
-      --github-actions "$GITHUB_TOKEN"
+# PR step 1: store_write_heavy, code cost (alleen bij store-relevante PR's)
+BENCH_OUTPUT="${RUNNER_TEMP}/bench-output/store_write_heavy.txt"
+cargo bench -p assay-core --bench store_write_heavy -- '^swc/' 2>&1 \
+  | grep -v "Gnuplot not found" > "$BENCH_OUTPUT"
+bencher run \
+  --project "$BENCHER_PROJECT" --token "$BENCHER_API_TOKEN" \
+  --branch "$GITHUB_HEAD_REF" --hash "$GITHUB_SHA" \
+  --start-point main --start-point-clone-thresholds --start-point-reset \
+  --testbed ubuntu-latest-store-code --adapter rust_criterion --ci-id store_write_heavy \
+  --github-actions "$GITHUB_TOKEN" --file "$BENCH_OUTPUT"
 
-# PR step 2: suite_run_worstcase (perf_pr.yml schrijft de bench-uitvoer eerst naar een bestand)
+# PR step 2: suite_run_worstcase (alleen bij suite-relevante PR's)
+BENCH_OUTPUT="${RUNNER_TEMP}/bench-output/suite_run_worstcase.txt"
 cargo bench -p assay-cli --bench suite_run_worstcase 2>&1 \
   | grep -v "Gnuplot not found" > "$BENCH_OUTPUT"
 bencher run \
@@ -926,7 +936,8 @@ bencher run \
   --start-point main --start-point-clone-thresholds --start-point-reset \
   --testbed ubuntu-latest --adapter rust_criterion --ci-id suite_run_worstcase \
   --github-actions "$GITHUB_TOKEN" --file "$BENCH_OUTPUT"
-# Geen eigen threshold-flags: de PR erft het iqr 3.0-model van main via de clone.
+# Geen eigen threshold-flags: de PR erft de modellen van main via de clone.
+# In perf_pr.yml benchen en rapporteren aparte jobs; de uitvoer gaat als artifact over.
 ```
 
 (Voor consistent +10% warn / +20% fail: threshold-waarden in Bencher UI of via API aanpassen; voor hard-fail gate: kopie van perf_pr.yml met `--err` en bv. `if: contains(github.event.pull_request.labels.*.name, 'perf-gate')`.)

@@ -135,7 +135,7 @@ flowchart LR
     PR[pull_request]
     PERF_PR[perf_pr.yml]
     BENCHES_PR[Criterion benches]
-    BENCHER_PR[Bencher: branch HEAD_REF, start-point BASE_REF]
+    BENCHER_PR[Bencher: branch HEAD_REF, start-point main]
   end
 
   PUSH_MAIN --> PERF_MAIN
@@ -148,7 +148,7 @@ flowchart LR
 ```
 
 - **perf_main.yml:** bouwt baseline op main (en nightly); Bencher slaat resultaten op met `--thresholds-reset`. Benchmarks: `swc/500x400b`, `swc/120xlarge`, `sw/50x400b`, `sw/12xlarge`, `sr/wc`. Drie reports per run (één per `bencher run`-aanroep met `--ci-id`).
-- **perf_pr.yml:** draait dezelfde Criterion-benches op de PR-branch en vergelijkt met main via `--start-point`, `--start-point-clone-thresholds`, `--start-point-reset`; thresholds gekloond van main, geen eigen threshold-flags; geen `--err` (soft; later hard fail mogelijk via aparte gate met `--err` + label).
+- **perf_pr.yml:** draait op de PR-branch alleen `swc/*` en `sr/wc` (niet het main-only `sw/*`), en alleen als de PR hun compilation unit raakt; vergelijkt met main via `--start-point`, `--start-point-clone-thresholds`, `--start-point-reset`; thresholds gekloond van main, geen eigen threshold-flags; geen `--err` (soft; later hard fail mogelijk via aparte gate met `--err` + label).
 - **Stdin/pipe-modus:** `cargo bench … 2>&1 | grep -v "Gnuplot not found" | bencher run --adapter rust_criterion …` — robuuster dan exec-modus.
 - **Korte IDs:** Criterion group names `sw` (store_write_heavy) en `sr` (suite_run_worstcase) zodat `id time: [...]` op één regel blijft voor Bencher's rust_criterion-adapter.
 
@@ -221,7 +221,7 @@ flowchart TB
 |--------|---------------|
 | **Doel** | Main: Criterion-baseline vastleggen (Bencher). PR: vergelijken met main (soft; later hard fail mogelijk). |
 | **Triggers** | Main: push naar main, schedule (nightly). PR: pull_request (alleen same-repo voor perf_pr). |
-| **Jobs** | Beide: één job **benches** met rust-cache, deps, Bencher action, twee `bencher run`-stappen (store_write_heavy, suite_run_worstcase). Main: `--branch main`, `--thresholds-reset`. PR: `--branch HEAD_REF`, `--start-point BASE_REF`, clone-thresholds, reset; geen `--err`. |
+| **Jobs** | Main: één job **benches** met rust-cache, deps, Bencher action en drie `bencher run`-stappen (store code, store fsync, suite_run_worstcase), `--branch main`, `--thresholds-reset`. PR: aparte bench- en report-jobs, hoogstens twee `bencher run`-stappen (store code, suite_run_worstcase), `--branch HEAD_REF`, `--start-point main`, clone-thresholds, reset; geen `--err`. |
 | **Secrets** | BENCHER_PROJECT, BENCHER_API_TOKEN (moeten in repo staan). |
 | **Assessment** | Conventie main = baseline, PR = compare; Bencher voor continuous benchmarking; perf_pr veilig voor forks (job draait niet op fork-PR). |
 
