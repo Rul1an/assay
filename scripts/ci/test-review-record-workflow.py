@@ -235,6 +235,21 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
             self.host, "      - name: Resolve trusted base\n",
             extra + "      - name: Resolve trusted base\n"))
 
+    def test_no_run_style_hides_a_pr_checker(self) -> None:
+        # Re-review residual: folded and stripped block scalars are run text too.
+        for style in (">", "|-", ">-"):
+            with self.subTest(style=style):
+                extra = (f"      - name: Early check\n        shell: bash\n        run: {style}\n"
+                         "          python3 scripts/ci/assay_host_capability_check.py --self-test\n\n")
+                self.assert_mutation_bites(host=replace_once(
+                    self.host, "      - name: Resolve trusted base\n",
+                    extra + "      - name: Resolve trusted base\n"))
+
+    def test_no_second_job_in_the_host_workflow(self) -> None:
+        extra = ("  early:\n    name: early\n    runs-on: ubuntu-24.04\n    steps:\n"
+                 "      - shell: bash\n        run: echo a second job beside check\n")
+        self.assert_mutation_bites(host=replace_once(self.host, "jobs:\n", "jobs:\n" + extra))
+
     def test_host_job_cannot_swallow_a_failed_proof(self) -> None:
         for extra in ("    continue-on-error: true\n", "    strategy:\n      fail-fast: false\n"):
             with self.subTest(extra=extra):

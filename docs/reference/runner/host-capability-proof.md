@@ -145,8 +145,9 @@ therefore still judged by the one on `main`. The workspace itself stays the PR c
 the two contract steps after the proof read this PR's own `ci.yml` and workflow files. Under
 `pull_request` the workflow file itself comes from the PR, so this separates code from what it
 checks; it does not stop a PR that rewrites the workflow. `check-review-record-workflow.py` pins
-the shape: the job's keys, the trusted-base steps in order, the proof step whole (keys,
-environment and every run line), and that no step runs the checker from the PR checkout.
+the shape: one job and its keys, the trusted-base steps in order, the proof step whole (keys,
+environment and every run line), and that the workflow names the checker only by its
+`.trusted-base` path, in any run style.
 
 The job runs the checker and passes or fails; it posts no comment (a fork PR's `GITHUB_TOKEN` is
 read-only and must stay that way). No `pull_request_target` in v0: a write-token checker is exactly

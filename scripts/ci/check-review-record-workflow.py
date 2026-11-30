@@ -2,6 +2,7 @@
 """Structural contract for the non-required exact-head review-record workflow."""
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -246,17 +247,19 @@ def _host_trusted_base_problems(text: str) -> list[str]:
         job_keys = frozenset(_direct_mapping(named_job(text, "check")))
         if job_keys != frozenset({"name", "runs-on", "timeout-minutes", "steps"}):
             raise AssertionError(f"host-capability check job keys drifted: {sorted(job_keys)}")
+        jobs = frozenset(_direct_mapping(_mapping_block(text, "jobs", 0)))
+        if jobs != frozenset({"check"}):
+            raise AssertionError(f"host-capability workflow must expose exactly one job: {sorted(jobs)}")
+        # Every mention of the checker anywhere in the file, whatever the run style (one-line,
+        # `|`, `>`, `|-`), must be the trusted-base path. Over-approximate on purpose: a comment
+        # naming another path is refused too, which can only be a false red.
+        for match in re.finditer(r"(\S*)assay_host_capability_check\.py", text):
+            if match.group(1) != f"{HOST_BASE}/scripts/ci/":
+                raise AssertionError(
+                    f"host-capability workflow names a checker outside {HOST_BASE}: "
+                    f"{match.group(0)!r}")
         steps = _ordered_job_steps(text, "check")
         names = [_step_name(step) for step in steps]
-        # No step anywhere may run the checker from the PR checkout.
-        for step in steps:
-            mapping = _direct_mapping(step)
-            # A one-line `run:` is a plain value; `_active_run_lines` reads block scalars only.
-            inline = [_value(mapping["run"])] if "run" in mapping else []
-            for line in [*_active_run_lines(step), *inline]:
-                if "assay_host_capability_check.py" in line and HOST_CHECKER not in line:
-                    raise AssertionError(
-                        f"step {_step_name(step)!r} runs a checker from the PR checkout")
         order = ["Resolve trusted base", "Check out trusted base", "Witness trusted base",
                  "Checker self-test", "Validate host-capability proof"]
         for name in order:
