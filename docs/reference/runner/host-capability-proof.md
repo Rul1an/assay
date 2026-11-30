@@ -137,9 +137,9 @@ permissions:
 There is no path filter. A required check that does not run blocks merges as pending, so the
 checker runs on every PR and passes immediately when no trigger path changed.
 
-The checker that judges the proof runs from the PR's base, not from the PR. The job resolves the
-base commit (`pull_request.base.sha`, or the PR's base from the API on a dispatch), checks it out
-apart under `.trusted-base` without credentials, witnesses the commit, and runs
+The checker that judges the proof runs from the PR's base, not from the PR. The job checks out
+`pull_request.base.sha` (the default branch on a dispatch) apart under `.trusted-base` without
+credentials, witnesses the commit against `pull_request.base.sha` when there is one, and runs
 `.trusted-base/scripts/ci/assay_host_capability_check.py`. A PR that edits the checker is
 therefore still judged by the one on `main`. The workspace itself stays the PR checkout, because
 the two contract steps after the proof read this PR's own `ci.yml` and workflow files. Under

@@ -159,21 +159,22 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
     # Host-capability gatekeeper runs from the PR's base.
     HOST_CHECKER_PR = 'python3 .trusted-base/scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"'
 
-    def test_host_trusted_checkout_is_required(self) -> None:
+    def test_host_base_checkout_is_required(self) -> None:
         start = self.host.index("      - name: Check out trusted base\n")
         end = self.host.index("      - name: Witness trusted base\n")
         self.assert_mutation_bites(host=self.host[:start] + self.host[end:])
 
-    def test_host_trusted_checkout_takes_the_resolved_base(self) -> None:
+    def test_host_base_checkout_takes_the_resolved_base(self) -> None:
         self.assert_mutation_bites(host=replace_once(
-            self.host, "          ref: ${{ steps.trusted-base.outputs.sha }}\n",
+            self.host,
+            "          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}\n",
             "          ref: ${{ github.sha }}\n"))
 
-    def test_host_trusted_checkout_stays_apart(self) -> None:
+    def test_host_base_checkout_stays_apart(self) -> None:
         self.assert_mutation_bites(host=replace_once(
             self.host, "          path: .trusted-base\n", ""))
 
-    def test_host_trusted_checkout_has_no_credentials(self) -> None:
+    def test_host_base_checkout_has_no_credentials(self) -> None:
         self.assert_mutation_bites(host=replace_once(
             self.host,
             "          path: .trusted-base\n          persist-credentials: false\n",
@@ -196,7 +197,7 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
             "run: python3 scripts/ci/assay_host_capability_check.py --self-test"))
 
     def test_host_witness_cannot_be_neutralised(self) -> None:
-        line = 'test "$(git -C .trusted-base rev-parse HEAD)" = "${{ steps.trusted-base.outputs.sha }}"'
+        line = 'echo "base checker checkout is ${actual}, expected ${expected}" >&2'
         for new in (line + " || true", "# " + line):
             with self.subTest(new=new):
                 self.assert_mutation_bites(host=replace_once(self.host, line, new))
@@ -232,8 +233,8 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
         extra = ("      - name: Early check\n        shell: bash\n"
                  "        run: python3 scripts/ci/assay_host_capability_check.py --self-test\n\n")
         self.assert_mutation_bites(host=replace_once(
-            self.host, "      - name: Resolve trusted base\n",
-            extra + "      - name: Resolve trusted base\n"))
+            self.host, "      - name: Check out trusted base\n",
+            extra + "      - name: Check out trusted base\n"))
 
     def test_no_run_style_hides_a_pr_checker(self) -> None:
         # Re-review residual: folded and stripped block scalars are run text too.
@@ -242,8 +243,8 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
                 extra = (f"      - name: Early check\n        shell: bash\n        run: {style}\n"
                          "          python3 scripts/ci/assay_host_capability_check.py --self-test\n\n")
                 self.assert_mutation_bites(host=replace_once(
-                    self.host, "      - name: Resolve trusted base\n",
-                    extra + "      - name: Resolve trusted base\n"))
+                    self.host, "      - name: Check out trusted base\n",
+                    extra + "      - name: Check out trusted base\n"))
 
     def test_no_second_job_in_the_host_workflow(self) -> None:
         extra = ("  early:\n    name: early\n    runs-on: ubuntu-24.04\n    steps:\n"
@@ -257,16 +258,13 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
                     self.host, "    name: host-capability-check\n",
                     "    name: host-capability-check\n" + extra))
 
-    def test_host_resolve_refuses_a_missing_base(self) -> None:
+    def test_host_witness_refuses_a_wrong_base(self) -> None:
         self.assert_mutation_bites(host=replace_once(
-            self.host,
-            "          if [[ ! \"$base\" =~ ^[0-9a-f]{40}$ ]]; then\n"
-            "            echo \"no trusted base for PR #${PR_NUMBER}: '${base}'\" >&2\n"
-            "            exit 2\n"
-            "          fi\n", ""))
+            self.host, '          if [[ -n "$expected" && "$actual" != "$expected" ]]; then\n',
+            '          if false; then\n'))
 
-    def test_host_trusted_base_steps_stay_before_the_checker(self) -> None:
-        block_start = self.host.index("      - name: Resolve trusted base\n")
+    def test_host_base_steps_stay_before_the_checker(self) -> None:
+        block_start = self.host.index("      - name: Check out trusted base\n")
         block_end = self.host.index("      - name: Checker self-test\n")
         block = self.host[block_start:block_end]
         moved = self.host[:block_start] + self.host[block_end:]

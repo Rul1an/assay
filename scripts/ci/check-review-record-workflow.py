@@ -189,25 +189,19 @@ def _root_problems(text: str, *, job_name: str, predecessor: str, label: str) ->
 
 
 HOST_BASE = ".trusted-base"
-HOST_BASE_SHA = "${{ steps.trusted-base.outputs.sha }}"
+# Both refs come from GitHub, not from anything the PR or an API answer supplies: the PR event's
+# own base commit, or the default branch on a dispatch.
+HOST_BASE_REF = "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
 HOST_CHECKER = f"{HOST_BASE}/scripts/ci/assay_host_capability_check.py"
-HOST_RESOLVE_ENV = {
-    "EVENT_BASE_SHA": "${{ github.event.pull_request.base.sha }}",
-    "GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
-    "PR_NUMBER": "${{ github.event_name == 'workflow_dispatch' && inputs.pr_number"
-                 " || github.event.pull_request.number }}",
-}
-HOST_RESOLVE_SCRIPT = (
+HOST_WITNESS_SCRIPT = (
     "set -euo pipefail",
-    'base="$EVENT_BASE_SHA"',
-    'if [[ -z "$base" ]]; then',
-    'base="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq \'.base.sha\')"',
-    "fi",
-    'if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then',
-    'echo "no trusted base for PR #${PR_NUMBER}: \'${base}\'" >&2',
+    f'actual="$(git -C {HOST_BASE} rev-parse HEAD)"',
+    'expected="${{ github.event.pull_request.base.sha }}"',
+    'if [[ -n "$expected" && "$actual" != "$expected" ]]; then',
+    'echo "base checker checkout is ${actual}, expected ${expected}" >&2',
     "exit 2",
     "fi",
-    'echo "sha=$base" >> "$GITHUB_OUTPUT"',
+    'echo "host-capability checker from ${actual}"',
 )
 
 
@@ -235,7 +229,7 @@ HOST_VALIDATE_SCRIPT = (
 )
 
 
-def _host_trusted_base_problems(text: str) -> list[str]:
+def _host_base_checker_problems(text: str) -> list[str]:
     """The host-capability gatekeeper runs from the PR's base, never from the PR it judges.
 
     The workspace stays the PR checkout on purpose: the two contract steps after it read the
@@ -260,50 +254,35 @@ def _host_trusted_base_problems(text: str) -> list[str]:
                     f"{match.group(0)!r}")
         steps = _ordered_job_steps(text, "check")
         names = [_step_name(step) for step in steps]
-        order = ["Resolve trusted base", "Check out trusted base", "Witness trusted base",
-                 "Checker self-test", "Validate host-capability proof"]
+        order = ["Check out trusted base", "Witness trusted base", "Checker self-test",
+                 "Validate host-capability proof"]
         for name in order:
             if names.count(name) != 1:
                 raise AssertionError(f"host-capability step {name!r} missing or duplicated")
         at = [names.index(name) for name in order]
         if at != sorted(at) or at[-1] - at[0] != len(order) - 1:
-            raise AssertionError("host-capability trusted-base steps must run in order, together")
+            raise AssertionError("host-capability base-checker steps must run in order, together")
 
-        resolve = steps[at[0]]
-        entries = _direct_mapping(resolve)
-        if frozenset(entries) != frozenset({"name", "id", "shell", "env", "run"}):
-            raise AssertionError(f"Resolve trusted base keys drifted: {sorted(entries)}")
-        if _value(entries["id"]) != "trusted-base" or _value(entries["shell"]) != "bash":
-            raise AssertionError("Resolve trusted base id/shell drifted")
-        env = _direct_mapping(_mapping_block(resolve, "env", 8))
-        if {key: _value(value) for key, value in env.items()} != HOST_RESOLVE_ENV:
-            raise AssertionError("Resolve trusted base environment drifted")
-        if tuple(_active_run_lines(resolve)) != HOST_RESOLVE_SCRIPT:
-            raise AssertionError("Resolve trusted base script drifted")
-
-        checkout = _direct_mapping(steps[at[1]])
+        checkout = _direct_mapping(steps[at[0]])
         if frozenset(checkout) != frozenset({"name", "uses", "with"}):
-            raise AssertionError("host trusted checkout keys drifted")
+            raise AssertionError("host base checkout keys drifted")
         if _value(checkout["uses"]) != CHECKOUT_ACTION:
-            raise AssertionError("host trusted checkout action SHA drifted")
-        with_entries = _direct_mapping(_mapping_block(steps[at[1]], "with", 8))
+            raise AssertionError("host base checkout action SHA drifted")
+        with_entries = _direct_mapping(_mapping_block(steps[at[0]], "with", 8))
         if {key: _value(value) for key, value in with_entries.items()} != {
-            "ref": HOST_BASE_SHA, "path": HOST_BASE, "persist-credentials": "false",
+            "ref": HOST_BASE_REF, "path": HOST_BASE, "persist-credentials": "false",
         }:
-            raise AssertionError("host checkout must take the resolved base, apart, without credentials")
+            raise AssertionError("host checkout must take the base, apart, without credentials")
 
-        _exact_run_step(steps[at[2]], "Witness trusted base", (
-            "set -euo pipefail",
-            f'test "$(git -C {HOST_BASE} rev-parse HEAD)" = "{HOST_BASE_SHA}"',
-        ))
-        self_test = _direct_mapping(steps[at[3]])
+        _exact_run_step(steps[at[1]], "Witness trusted base", HOST_WITNESS_SCRIPT)
+        self_test = _direct_mapping(steps[at[2]])
         if frozenset(self_test) != frozenset({"name", "shell", "run"}) or (
             _value(self_test["shell"]), _value(self_test["run"])
         ) != ("bash", f"python3 {HOST_CHECKER} --self-test"):
             raise AssertionError("host checker self-test must run the base checker")
         # The judging step is pinned whole: keys, environment and every run line. A run-line pin
         # alone let `if: false` or `continue-on-error: true` on this step pass.
-        validate = steps[at[4]]
+        validate = steps[at[3]]
         entries = _direct_mapping(validate)
         if frozenset(entries) != frozenset({"name", "shell", "env", "run"}):
             raise AssertionError(f"host-capability proof step keys drifted: {sorted(entries)}")
@@ -315,14 +294,14 @@ def _host_trusted_base_problems(text: str) -> list[str]:
         if tuple(_active_run_lines(validate)) != HOST_VALIDATE_SCRIPT:
             raise AssertionError("host-capability proof must be judged by the base checker, as pinned")
     except (AssertionError, KeyError) as exc:
-        return [str(exc).strip() or "host-capability trusted-base contract failed"]
+        return [str(exc).strip() or "host-capability base-checker contract failed"]
     return []
 
 
 def contract_problems(workflow: str, ci: str, host: str) -> list[str]:
     return (
         _workflow_problems(workflow)
-        + _host_trusted_base_problems(host)
+        + _host_base_checker_problems(host)
         + _root_problems(
             host, job_name="check",
             predecessor="Verify required CI aggregator scheduling", label="host-capability")
