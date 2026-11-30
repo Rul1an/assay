@@ -8,7 +8,11 @@ name: OTLP MCP Fixture Drift Report
 # (single source of truth). No pins are duplicated in this workflow.
 #
 # Operational failures (network, npm) are reported as "unknown" in the summary,
-# never as drift. No ::error command annotations are emitted.
+# never as drift. No ::error command annotations are emitted. Each fetch keeps its
+# own error output in the step log, so a failure names its cause. GitHub API lookups
+# present the job token: unauthenticated calls share a per-IP rate limit, which
+# failed both lookups on 30 Nov 2026 (run 46386965462).
+# scripts/ci/test_otel_drift_workflow.py runs these fetch steps against fakes.
 
 on:
   schedule:
@@ -26,7 +30,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Read Lock
         id: lock
@@ -71,8 +75,8 @@ jobs:
           SDK_PKG="${{ steps.lock.outputs.locked_sdk_pkg }}"
           EXPORTER_PKG="${{ steps.lock.outputs.locked_exporter_pkg }}"
 
-          SDK_LATEST=$(npm view --silent "$SDK_PKG" version 2>/dev/null) || SDK_LATEST=""
-          EXPORTER_LATEST=$(npm view --silent "$EXPORTER_PKG" version 2>/dev/null) || EXPORTER_LATEST=""
+          SDK_LATEST=$(npm view "$SDK_PKG" version) || SDK_LATEST=""
+          EXPORTER_LATEST=$(npm view "$EXPORTER_PKG" version) || EXPORTER_LATEST=""
 
           if [ -z "$SDK_LATEST" ] || [ -z "$EXPORTER_LATEST" ]; then
             {
@@ -115,7 +119,7 @@ jobs:
             echo "  Checking $SOURCE_PATH..."
 
             if [ -f "$FILE" ]; then
-              UPSTREAM=$(curl --fail --retry 3 -sS "$UPSTREAM_URL" 2>/dev/null | shasum -a 256 | awk '{print $1}') || {
+              UPSTREAM=$(curl --fail --retry 3 -sS "$UPSTREAM_URL" | shasum -a 256 | awk '{print $1}') || {
                 FETCH_OK=false
                 echo "curl failed for $UPSTREAM_URL (operational failure)"
                 continue
@@ -132,9 +136,11 @@ jobs:
 
       - name: Check Proto Latest Release
         id: proto_latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          LATEST=$(curl --fail --retry 3 -sS https://api.github.com/repos/open-telemetry/opentelemetry-proto/releases/latest 2>/dev/null | jq -r '.tag_name') || LATEST=""
+          LATEST=$(gh api repos/open-telemetry/opentelemetry-proto/releases/latest --jq '.tag_name') || LATEST=""
           if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
             echo "ok=false" >> "$GITHUB_OUTPUT"
             echo "tag=" >> "$GITHUB_OUTPUT"
@@ -165,7 +171,7 @@ jobs:
             exit 0
           fi
 
-          UPSTREAM=$(curl --fail --retry 3 -sS "$UPSTREAM_URL" 2>/dev/null | shasum -a 256 | awk '{print $1}') || {
+          UPSTREAM=$(curl --fail --retry 3 -sS "$UPSTREAM_URL" | shasum -a 256 | awk '{print $1}') || {
             echo "drift=" >> "$GITHUB_OUTPUT"
             echo "ok=false" >> "$GITHUB_OUTPUT"
             echo "curl failed for semconv upstream (operational failure)"
@@ -182,9 +188,11 @@ jobs:
 
       - name: Check Semconv Latest Commit
         id: semconv_latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          LATEST=$(curl --fail --retry 3 -sS https://api.github.com/repos/open-telemetry/semantic-conventions-genai/commits/main 2>/dev/null | jq -r '.sha') || LATEST=""
+          LATEST=$(gh api repos/open-telemetry/semantic-conventions-genai/commits/main --jq '.sha') || LATEST=""
           if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
             echo "ok=false" >> "$GITHUB_OUTPUT"
             echo "commit=" >> "$GITHUB_OUTPUT"

@@ -48,9 +48,13 @@ import json, os, subprocess, sys
 
 tool = os.path.basename(sys.argv[0])
 argv = sys.argv[1:]
+with open(os.environ["FAKE_LOG"]) as log:
+    index = sum(1 for _ in log)
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps({{"tool": tool, "argv": argv, "gh_token": os.environ.get("GH_TOKEN")}}) + "\n")
 fail = os.environ["FAKE_MODE"] == "fail"
+# Each call fails with its own reason, so one surviving reason cannot stand in for another.
+reason = f"synthetic-reason-{{tool}}-{{index}}"
 
 
 def api_body(path):
@@ -64,7 +68,7 @@ def api_body(path):
 if tool == "curl":
     url = next((a for a in argv if a.startswith(("http://", "https://"))), "")
     if fail:
-        sys.stderr.write("curl: (22) The requested URL returned error: 403 synthetic-reason-curl\n")
+        sys.stderr.write(f"curl: (22) The requested URL returned error: 403 {{reason}}\n")
         sys.exit(22)
     if url.startswith("https://api.github.com/"):
         print(api_body(url[len("https://api.github.com/"):]))
@@ -78,7 +82,7 @@ elif tool == "gh":
         sys.stderr.write("gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable.\n")
         sys.exit(4)
     if fail:
-        sys.stderr.write("gh: API rate limit exceeded synthetic-reason-gh (HTTP 403)\n")
+        sys.stderr.write(f"gh: API rate limit exceeded {{reason}} (HTTP 403)\n")
         sys.exit(1)
     body = api_body(argv[1])
     if "--jq" in argv:
@@ -89,7 +93,7 @@ elif tool == "npm":
     if fail:
         # Real npm prints nothing at all under --silent, so a silenced failure has no reason to keep.
         if "--silent" not in argv:
-            sys.stderr.write("npm error code E404 synthetic-reason-npm\n")
+            sys.stderr.write(f"npm error code E404 {{reason}}\n")
         sys.exit(1)
     print("1.2.3")
 else:
@@ -213,8 +217,10 @@ class DriftFetchSteps(unittest.TestCase):
                 self.assertEqual(code, 0, f"{step_id}: a failed fetch must leave the step green; the "
                                           f"report step owns the operational failure\n{log}")
                 self.assertEqual(outputs.get("ok"), "false", f"{step_id}: a failed fetch did not write ok=false")
-                self.assertIn("synthetic-reason-", log,
-                              f"{step_id}: the fetch failed but its reason was discarded from the log\n{log}")
+                for index, call in enumerate(calls):
+                    self.assertIn(f"synthetic-reason-{call['tool']}-{index}", log,
+                                  f"{step_id}: fetch #{index} ({call['tool']}) failed but its reason was "
+                                  f"discarded from the log\n{log}")
 
 
 if __name__ == "__main__":

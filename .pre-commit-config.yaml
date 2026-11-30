@@ -159,6 +159,13 @@ repos:
         pass_filenames: false
         files: ^(infra/bpf-runner/(actions-runner|register_local|setup)\.sh|scripts/ci/test_runner_download\.py)$
 
+      - id: drift-report-fetch-contract
+        name: Drift report fetches authenticate and keep their failure reason
+        entry: python3 scripts/ci/test_otel_drift_workflow.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/otel_mcp_fixture_drift\.yml|scripts/ci/test_otel_drift_workflow\.py)$
+
       - id: runner-auto-recovery-contract
         name: Runner auto-recovery token freshness
         entry: bash scripts/ci/test-runner-auto-recovery.sh

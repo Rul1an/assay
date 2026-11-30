@@ -1803,6 +1803,10 @@ jobs:
           python3 scripts/ci/test_runner_maintenance.py
           python3 scripts/ci/test_runner_download.py
 
+      - name: Drift report fetches authenticate and keep their failure reason (synthetic, no network)
+        shell: bash
+        run: python3 scripts/ci/test_otel_drift_workflow.py
+
       - name: Process-group signalling and clean-room cleanup
         shell: bash
         run: python3 scripts/ci/test_process_group_parity.py
