@@ -17,6 +17,10 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=infra/bpf-runner/actions-runner.sh
+source "$SCRIPT_DIR/actions-runner.sh"
+
 # 1. System Updates & Dependencies
 echo "🚀 [1/5] Updating System & Installing Dependencies..."
 apt-get update
@@ -110,7 +114,6 @@ chown "$RUNNER_USER":"$RUNNER_USER" "$RUNNER_DIR"
 
 # 5a. Keep manual disk recovery available; cleanup is scheduled by runner jobs.
 # An independent cron could delete caches while a job is using them.
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$RUNNER_DIR/scripts"
 cp "$SCRIPT_DIR/free_disk.sh" "$RUNNER_DIR/scripts/free_disk.sh"
 chmod +x "$RUNNER_DIR/scripts/free_disk.sh"
@@ -124,15 +127,7 @@ systemctl enable --now assay-update.timer
 /usr/local/sbin/update-assay-latest
 
 if [ ! -f "$RUNNER_DIR/.runner" ]; then
-    echo "   -> Downloading Runner Agent..."
-    # Dynamic latest version fetch would be SOTA, but hardcoding known stable for reliability
-    # Assuming x64 Linux for Ubuntu 24.04
-    cd "$RUNNER_DIR"
-    # Fetch latest version from GH API
-    LATEST_VER=$(curl -s https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/v//')
-    curl -o "actions-runner-linux-x64-${LATEST_VER}.tar.gz" -L "https://github.com/actions/runner/releases/download/v${LATEST_VER}/actions-runner-linux-x64-${LATEST_VER}.tar.gz"
-
-    tar xzf "./actions-runner-linux-x64-${LATEST_VER}.tar.gz"
+    install_actions_runner "$RUNNER_DIR" "$(dpkg --print-architecture)"
 
     echo "   -> Registering Runner (Requires GITHUB_TOKEN interactions)..."
     echo "   ⚠️  Manual Step: Run 'config.sh' as $RUNNER_USER using the token."
