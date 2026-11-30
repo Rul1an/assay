@@ -64,7 +64,7 @@ p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 ecdsa = { version = "0.17", features = ["der"] }
 
 # Pack parsing (reuse from evidence)
-serde_jcs = "=0.2.0"
+serde_jcs = "=0.4.0"
 
 # URL parsing
 url.workspace = true

@@ -15,7 +15,7 @@ serde = { workspace = true, features = ["std"] }
 serde_json = { workspace = true, features = ["std"] }
 # Pinned EXACTLY to match assay-evidence: the JCS byte output feeds content/mandate IDs, so any
 # serde_jcs change would move those digests. Keep this in lockstep with assay-evidence's pin.
-serde_jcs = "=0.2.0"
+serde_jcs = "=0.4.0"
 sha2 = { workspace = true }
 hex = { workspace = true }
 thiserror = { workspace = true }
