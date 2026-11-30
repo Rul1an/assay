@@ -210,6 +210,30 @@ HOST_RESOLVE_SCRIPT = (
 )
 
 
+HOST_VALIDATE_ENV = {
+    "EXPECTED_HEAD_SHA": "${{ inputs.expected_head_sha }}",
+    "GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+    "PR_NUMBER": "${{ github.event_name == 'workflow_dispatch' && inputs.pr_number"
+                 " || github.event.pull_request.number }}",
+}
+HOST_VALIDATE_SCRIPT = (
+    "set -euo pipefail",
+    'if [[ -n "$EXPECTED_HEAD_SHA" ]]; then',
+    'if [[ "$GITHUB_SHA" != "$EXPECTED_HEAD_SHA" ]]; then',
+    'echo "dispatched host-capability head ${GITHUB_SHA} does not match expected'
+    ' ${EXPECTED_HEAD_SHA}" >&2',
+    "exit 2",
+    "fi",
+    'pr_head="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq \'.head.sha\')"',
+    'if [[ "$pr_head" != "$EXPECTED_HEAD_SHA" ]]; then',
+    'echo "PR #${PR_NUMBER} moved from ${EXPECTED_HEAD_SHA} to ${pr_head}" >&2',
+    "exit 2",
+    "fi",
+    "fi",
+    f'python3 {HOST_CHECKER} --pr "$PR_NUMBER"',
+)
+
+
 def _host_trusted_base_problems(text: str) -> list[str]:
     """The host-capability gatekeeper runs from the PR's base, never from the PR it judges.
 
@@ -217,8 +241,22 @@ def _host_trusted_base_problems(text: str) -> list[str]:
     PR's own `ci.yml` and workflow files, which a base checkout would replace with main's.
     """
     try:
+        # Job keys exactly: a job-level `continue-on-error`, `if` or `strategy` could swallow a
+        # failed proof as surely as one on the step.
+        job_keys = frozenset(_direct_mapping(named_job(text, "check")))
+        if job_keys != frozenset({"name", "runs-on", "timeout-minutes", "steps"}):
+            raise AssertionError(f"host-capability check job keys drifted: {sorted(job_keys)}")
         steps = _ordered_job_steps(text, "check")
         names = [_step_name(step) for step in steps]
+        # No step anywhere may run the checker from the PR checkout.
+        for step in steps:
+            mapping = _direct_mapping(step)
+            # A one-line `run:` is a plain value; `_active_run_lines` reads block scalars only.
+            inline = [_value(mapping["run"])] if "run" in mapping else []
+            for line in [*_active_run_lines(step), *inline]:
+                if "assay_host_capability_check.py" in line and HOST_CHECKER not in line:
+                    raise AssertionError(
+                        f"step {_step_name(step)!r} runs a checker from the PR checkout")
         order = ["Resolve trusted base", "Check out trusted base", "Witness trusted base",
                  "Checker self-test", "Validate host-capability proof"]
         for name in order:
@@ -260,12 +298,20 @@ def _host_trusted_base_problems(text: str) -> list[str]:
             _value(self_test["shell"]), _value(self_test["run"])
         ) != ("bash", f"python3 {HOST_CHECKER} --self-test"):
             raise AssertionError("host checker self-test must run the base checker")
-        validate = tuple(_active_run_lines(steps[at[4]]))
-        if not validate or validate[-1] != f'python3 {HOST_CHECKER} --pr "$PR_NUMBER"':
-            raise AssertionError("host-capability proof must be judged by the base checker")
-        for line in validate:
-            if "assay_host_capability_check.py" in line and HOST_CHECKER not in line:
-                raise AssertionError("host-capability proof runs a checker from the PR checkout")
+        # The judging step is pinned whole: keys, environment and every run line. A run-line pin
+        # alone let `if: false` or `continue-on-error: true` on this step pass (review finding
+        # F005-VALIDATE-NEUTRALIZE).
+        validate = steps[at[4]]
+        entries = _direct_mapping(validate)
+        if frozenset(entries) != frozenset({"name", "shell", "env", "run"}):
+            raise AssertionError(f"host-capability proof step keys drifted: {sorted(entries)}")
+        if _value(entries["shell"]) != "bash":
+            raise AssertionError("host-capability proof shell drifted")
+        env = _direct_mapping(_mapping_block(validate, "env", 8))
+        if {key: _value(value) for key, value in env.items()} != HOST_VALIDATE_ENV:
+            raise AssertionError("host-capability proof environment drifted")
+        if tuple(_active_run_lines(validate)) != HOST_VALIDATE_SCRIPT:
+            raise AssertionError("host-capability proof must be judged by the base checker, as pinned")
     except (AssertionError, KeyError) as exc:
         return [str(exc).strip() or "host-capability trusted-base contract failed"]
     return []

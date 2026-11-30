@@ -208,6 +208,40 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
                     self.host, "      - name: Witness trusted base\n",
                     "      - name: Witness trusted base\n" + extra))
 
+    def test_host_proof_step_cannot_be_skipped(self) -> None:
+        # Review finding F005-VALIDATE-NEUTRALIZE: the judging step itself, not only its run line.
+        for extra in ("        if: false\n", "        continue-on-error: true\n",
+                      "        timeout-minutes: 1\n"):
+            with self.subTest(extra=extra):
+                self.assert_mutation_bites(host=replace_once(
+                    self.host, "      - name: Validate host-capability proof\n",
+                    "      - name: Validate host-capability proof\n" + extra))
+
+    def test_host_proof_environment_is_pinned(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host, "          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}\n",
+            "          EXPECTED_HEAD_SHA: ''\n"))
+
+    def test_host_proof_head_guard_is_pinned(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host,
+            '            if [[ "$GITHUB_SHA" != "$EXPECTED_HEAD_SHA" ]]; then\n',
+            '            if false; then\n'))
+
+    def test_no_step_runs_the_pr_checker(self) -> None:
+        extra = ("      - name: Early check\n        shell: bash\n"
+                 "        run: python3 scripts/ci/assay_host_capability_check.py --self-test\n\n")
+        self.assert_mutation_bites(host=replace_once(
+            self.host, "      - name: Resolve trusted base\n",
+            extra + "      - name: Resolve trusted base\n"))
+
+    def test_host_job_cannot_swallow_a_failed_proof(self) -> None:
+        for extra in ("    continue-on-error: true\n", "    strategy:\n      fail-fast: false\n"):
+            with self.subTest(extra=extra):
+                self.assert_mutation_bites(host=replace_once(
+                    self.host, "    name: host-capability-check\n",
+                    "    name: host-capability-check\n" + extra))
+
     def test_host_resolve_refuses_a_missing_base(self) -> None:
         self.assert_mutation_bites(host=replace_once(
             self.host,
