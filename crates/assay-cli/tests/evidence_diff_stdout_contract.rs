@@ -541,3 +541,71 @@ fn hostile_event_type_human_diff_sanitizes_terminal_output() {
     );
     scope_appears_before(&stderr, DIFFERS_PREFIX);
 }
+
+/// Equal claims outside `run_root` still publish the layer: `outside_run_root` is present with an
+/// empty list, never omitted, so a consumer can tell "compared, none differ" from "not compared".
+#[test]
+fn equal_pair_json_publishes_an_empty_outside_layer() {
+    let dir = tempdir().expect("tempdir");
+    let baseline = dir.path().join("baseline.tar.gz");
+    let candidate = dir.path().join("candidate.tar.gz");
+    write_bundle(&baseline, "run_base", true);
+    write_bundle(&candidate, "run_cand", true);
+    let json = run_diff(&baseline, &candidate, "json")
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let doc: Value = serde_json::from_slice(&json).expect("json");
+    assert_eq!(
+        doc["outside_run_root"],
+        serde_json::json!({"differing": []}),
+        "{doc}"
+    );
+}
+
+/// The same content can repeat under one content id. A value that differs only on a later copy
+/// must still be named; comparing the first occurrence alone would hide it. The writer requires
+/// one source per bundle, so the varying value here is the per-event privacy flag.
+#[test]
+fn a_difference_on_a_repeated_content_id_is_not_hidden() {
+    let dir = tempdir().expect("tempdir");
+    let write = |path: &Path, pii: [bool; 2]| {
+        let mut file = std::fs::File::create(path).expect("create bundle");
+        let mut writer = BundleWriter::new(&mut file);
+        for (seq, pii) in pii.iter().enumerate() {
+            let event = EvidenceEvent::new(
+                "assay.profile.started",
+                "urn:assay:test",
+                "run_repeat",
+                seq as u64,
+                serde_json::json!({"same": "payload"}),
+            )
+            .with_privacy(*pii, false)
+            .with_time(Utc.timestamp_opt(1_700_000_000, 0).unwrap());
+            writer.add_event(event);
+        }
+        writer.finish().expect("finish bundle");
+    };
+    let baseline = dir.path().join("baseline.tar.gz");
+    let candidate = dir.path().join("candidate.tar.gz");
+    write(&baseline, [false, false]);
+    write(&candidate, [false, true]);
+    let output = run_diff(&baseline, &candidate, "human")
+        .success()
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr
+            .contains("No differences in retained verified events by content id: run_root equal."),
+        "both bundles hold the same content twice: {stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "Outside run_root (compared by value, not authenticated): assaypii differ; \
+             run identity and event time not compared."
+        ),
+        "{stderr}"
+    );
+}
