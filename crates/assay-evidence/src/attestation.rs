@@ -355,11 +355,19 @@ pub struct AttestationVerified {
 }
 
 /// A single DSSE signature.
+///
+/// `keyid` is OPTIONAL in DSSE v1.0.2 and an unauthenticated hint: an envelope that omits it reads
+/// as an empty one, and verification never selects a key by it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DsseSignature {
+    #[serde(default)]
     pub keyid: String,
     pub sig: String,
 }
+
+/// Most signatures one envelope may carry. Each one costs a verification, so a hostile envelope is
+/// refused on its count before any of them is checked.
+const MAX_DSSE_SIGNATURES: usize = 16;
 
 /// A DSSE envelope carrying an in-toto attestation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -537,21 +545,53 @@ pub fn verify_envelope_signature(
         .decode(&envelope.payload)
         .with_context(|| Refusal::new(Kind::Malformed, "decode dsse payload"))?;
     let pae = build_pae(IN_TOTO_PAYLOAD_TYPE, &canonical);
-    let dsse_sig = envelope
-        .signatures
-        .first()
-        .ok_or_else(|| refusal(Kind::Malformed, "dsse envelope has no signatures"))?;
-    let sig_bytes = BASE64
-        .decode(&dsse_sig.sig)
-        .with_context(|| Refusal::new(Kind::Malformed, "decode signature"))?;
-    let sig_array: [u8; 64] = sig_bytes
-        .as_slice()
-        .try_into()
-        .map_err(|_| refusal(Kind::Malformed, "signature is not 64 bytes"))?;
-    let signature = Ed25519Signature::from_bytes(&sig_array);
-    trusted_key.verify(&pae, &signature).with_context(|| {
-        Refusal::new(Kind::SignatureInvalid, "dsse signature verification failed")
-    })?;
+    // DSSE v1.0.2: the envelope verifies when any of its signatures verifies under the trusted
+    // key, wherever it sits. A signature that does not decode to 64 bytes is not counted.
+    if envelope.signatures.is_empty() {
+        return Err(refusal(Kind::Malformed, "dsse envelope has no signatures"));
+    }
+    if envelope.signatures.len() > MAX_DSSE_SIGNATURES {
+        return Err(refusal(
+            Kind::Malformed,
+            format!(
+                "dsse envelope carries {} signatures, more than {MAX_DSSE_SIGNATURES}",
+                envelope.signatures.len()
+            ),
+        ));
+    }
+    // Refusals keep their existing messages: when no signature is readable, the first one's own
+    // reason is returned, exactly as a single-signature envelope was refused before.
+    let mut first_unreadable: Option<anyhow::Error> = None;
+    let mut readable = 0usize;
+    let mut verified = false;
+    for dsse_sig in &envelope.signatures {
+        let sig_bytes = match BASE64
+            .decode(&dsse_sig.sig)
+            .with_context(|| Refusal::new(Kind::Malformed, "decode signature"))
+        {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                first_unreadable.get_or_insert(err);
+                continue;
+            }
+        };
+        let Ok(sig_array) = <[u8; 64]>::try_from(sig_bytes.as_slice()) else {
+            first_unreadable.get_or_insert(refusal(Kind::Malformed, "signature is not 64 bytes"));
+            continue;
+        };
+        readable += 1;
+        let signature = Ed25519Signature::from_bytes(&sig_array);
+        if trusted_key.verify(&pae, &signature).is_ok() {
+            verified = true;
+            break;
+        }
+    }
+    if !verified {
+        return Err(match first_unreadable {
+            Some(err) if readable == 0 => err,
+            _ => refusal(Kind::SignatureInvalid, "dsse signature verification failed"),
+        });
+    }
 
     // A valid signature over ambiguous bytes is still ambiguous. `serde_json` resolves duplicate
     // object members last-wins, so a payload carrying `schema_version` twice verified as whichever
@@ -1118,6 +1158,132 @@ mod tests {
 
         let other = SigningKey::from_bytes(&[9u8; 32]);
         assert!(verify_envelope_signature(&envelope, &other.verifying_key()).is_err());
+    }
+
+    // ── DSSE v1.0.2 multiple signatures and the optional keyid ──────────────────────────────
+
+    /// `envelope` carrying these signatures, in this order, instead of its own.
+    fn with_signatures(envelope: &DsseEnvelope, signatures: Vec<DsseSignature>) -> DsseEnvelope {
+        DsseEnvelope {
+            signatures,
+            ..envelope.clone()
+        }
+    }
+
+    fn kind_of(result: Result<SignatureVerified>) -> Option<AttestationErrorKind> {
+        attestation_error_kind(&result.expect_err("refused"))
+    }
+
+    #[test]
+    fn the_trusted_signature_verifies_whatever_its_position() {
+        let k = key();
+        let other = SigningKey::from_bytes(&[9u8; 32]);
+        let statement = statement_for_bundle(&bundle()).unwrap();
+        let mine = sign_statement(&statement, &k).unwrap().signatures.remove(0);
+        let theirs = sign_statement(&statement, &other)
+            .unwrap()
+            .signatures
+            .remove(0);
+        let envelope = sign_statement(&statement, &k).unwrap();
+        for order in [
+            vec![theirs.clone(), mine.clone()],
+            vec![mine.clone(), theirs.clone()],
+        ] {
+            let multi = with_signatures(&envelope, order);
+            let verified = verify_envelope_signature(&multi, &k.verifying_key()).expect("verifies");
+            assert_eq!(verified.statement, statement);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_signature_does_not_hide_the_trusted_one() {
+        let k = key();
+        let statement = statement_for_bundle(&bundle()).unwrap();
+        let envelope = sign_statement(&statement, &k).unwrap();
+        let mine = envelope.signatures[0].clone();
+        let junk = DsseSignature {
+            keyid: "x".into(),
+            sig: "%%not base64%%".into(),
+        };
+        let short = DsseSignature {
+            keyid: "y".into(),
+            sig: BASE64.encode([1u8; 12]),
+        };
+        let multi = with_signatures(&envelope, vec![junk, short, mine]);
+        verify_envelope_signature(&multi, &k.verifying_key()).expect("verifies");
+    }
+
+    /// Controls: without a signature by the trusted key nothing verifies, and the refusal still
+    /// says what kind of failure it was.
+    #[test]
+    fn no_trusted_signature_is_still_refused() {
+        let k = key();
+        let other = SigningKey::from_bytes(&[9u8; 32]);
+        let statement = statement_for_bundle(&bundle()).unwrap();
+        let envelope = sign_statement(&statement, &k).unwrap();
+        let theirs = sign_statement(&statement, &other)
+            .unwrap()
+            .signatures
+            .remove(0);
+        let junk = DsseSignature {
+            keyid: "x".into(),
+            sig: "%%not base64%%".into(),
+        };
+
+        let only_theirs = with_signatures(&envelope, vec![theirs.clone(), theirs.clone()]);
+        assert_eq!(
+            kind_of(verify_envelope_signature(&only_theirs, &k.verifying_key())),
+            Some(AttestationErrorKind::SignatureInvalid)
+        );
+        let only_junk = with_signatures(&envelope, vec![junk.clone()]);
+        assert_eq!(
+            kind_of(verify_envelope_signature(&only_junk, &k.verifying_key())),
+            Some(AttestationErrorKind::Malformed)
+        );
+        let mixed = with_signatures(&envelope, vec![junk, theirs]);
+        assert_eq!(
+            kind_of(verify_envelope_signature(&mixed, &k.verifying_key())),
+            Some(AttestationErrorKind::SignatureInvalid)
+        );
+        let none = with_signatures(&envelope, vec![]);
+        assert_eq!(
+            kind_of(verify_envelope_signature(&none, &k.verifying_key())),
+            Some(AttestationErrorKind::Malformed)
+        );
+    }
+
+    /// Hostile input bound: each signature costs a verification, so the count is capped before
+    /// any is checked, even when the trusted one is among them.
+    #[test]
+    fn more_signatures_than_the_cap_are_refused_before_checking() {
+        const CAP: usize = 16;
+        let k = key();
+        let statement = statement_for_bundle(&bundle()).unwrap();
+        let envelope = sign_statement(&statement, &k).unwrap();
+        let mine = envelope.signatures[0].clone();
+        let at_cap = with_signatures(&envelope, vec![mine.clone(); CAP]);
+        verify_envelope_signature(&at_cap, &k.verifying_key()).expect("at the cap verifies");
+        let over = with_signatures(&envelope, vec![mine; CAP + 1]);
+        assert_eq!(
+            kind_of(verify_envelope_signature(&over, &k.verifying_key())),
+            Some(AttestationErrorKind::Malformed)
+        );
+    }
+
+    /// DSSE v1.0.2 makes `keyid` optional. An envelope that omits it is read and checked against
+    /// the trusted key like any other.
+    #[test]
+    fn an_envelope_without_keyid_is_read_and_verified() {
+        let k = key();
+        let statement = statement_for_bundle(&bundle()).unwrap();
+        let envelope = sign_statement(&statement, &k).unwrap();
+        let mut value = serde_json::to_value(&envelope).unwrap();
+        value["signatures"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("keyid");
+        let read: DsseEnvelope = serde_json::from_value(value).expect("keyid is optional");
+        verify_envelope_signature(&read, &k.verifying_key()).expect("verifies");
     }
 
     #[test]

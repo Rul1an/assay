@@ -177,7 +177,19 @@ fn statement(subject_hex: &str, predicate_type: &str, builder: &str) -> String {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [{ "name": "art", "digest": { "sha256": subject_hex } }],
         "predicateType": predicate_type,
-        "predicate": { "runDetails": { "builder": { "id": builder } } }
+        "predicate": {
+            "buildDefinition": {
+                "buildType": "https://actions.github.io/buildtypes/workflow/v1",
+                "externalParameters": {
+                    "workflow": {
+                        "ref": "refs/tags/v1.0.0",
+                        "repository": "https://github.com/example/artifact",
+                        "path": ".github/workflows/release.yml"
+                    }
+                }
+            },
+            "runDetails": { "builder": { "id": builder } }
+        }
     })
     .to_string()
 }
