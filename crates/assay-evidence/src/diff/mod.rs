@@ -86,6 +86,55 @@ pub struct BundleComparison {
     #[serde(flatten)]
     pub report: DiffReport,
     pub retained_events: EventDiff,
+    pub outside_run_root: OutsideRunRoot,
+}
+
+/// Event fields outside `run_root` that the diff compares by value, per retained content id.
+///
+/// With [`OUTSIDE_RUN_ROOT_NOT_COMPARED`] this is exactly the unbound set the content-hash
+/// inventory enumerates; `tests/content_hash_field_inventory.rs` holds the two lists to it.
+pub const OUTSIDE_RUN_ROOT_COMPARED: &[&str] = &[
+    "source",
+    "assayproducer",
+    "assayproducerversion",
+    "assaygit",
+    "assaypolicyid",
+    "assaypii",
+    "assaysecrets",
+    "assaysemanticdigest",
+    "assaydigestprofile",
+];
+
+/// Event fields outside `run_root` the diff does not compare. Run identity, event time and trace
+/// context differ between any two honest runs, so comparing them would report every pair as
+/// different; the content hash is the match key itself.
+pub const OUTSIDE_RUN_ROOT_NOT_COMPARED: &[&str] = &[
+    "assaycontenthash",
+    "id",
+    "time",
+    "assayrunid",
+    "assayseq",
+    "traceparent",
+    "tracestate",
+];
+
+/// Values outside `run_root` that differ between the two bundles.
+///
+/// Compared by value and never authenticated: equal values mean equal claims, not true ones, and
+/// a producer that copies the baseline's values passes. `differing` lists `manifest producer` and
+/// `manifest unrecognised keys` first when they differ, then the event fields from
+/// [`OUTSIDE_RUN_ROOT_COMPARED`] that differ for any retained content id, sorted.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OutsideRunRoot {
+    pub differing: Vec<String>,
+}
+
+impl OutsideRunRoot {
+    /// True when no compared value differs.
+    pub fn is_empty(&self) -> bool {
+        self.differing.is_empty()
+    }
 }
 
 impl BundleComparison {

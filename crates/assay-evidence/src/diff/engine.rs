@@ -1,5 +1,6 @@
 use super::{
     BundleComparison, BundleSummary, DiffReport, DiffSet, DiffSummary, EventDiff, EventRef,
+    OutsideRunRoot, OUTSIDE_RUN_ROOT_COMPARED,
 };
 use crate::bundle::reader::BundleReader;
 use crate::bundle::writer::VerifyLimits;
@@ -64,6 +65,13 @@ pub fn compare_bundles<R1: Read, R2: Read>(
         baseline_summary.run_root == candidate_summary.run_root,
     )?;
 
+    let outside_run_root = compare_outside_run_root(
+        &baseline_reader,
+        &baseline_events,
+        &candidate_reader,
+        &candidate_events,
+    )?;
+
     Ok(BundleComparison {
         report: DiffReport {
             baseline: baseline_summary,
@@ -77,7 +85,61 @@ pub fn compare_bundles<R1: Read, R2: Read>(
             processes,
         },
         retained_events,
+        outside_run_root,
     })
+}
+
+/// Compare the values `run_root` does not bind: the manifest producer, each side's unrecognised
+/// manifest keys, and, per content id retained on both sides, the event fields in
+/// [`OUTSIDE_RUN_ROOT_COMPARED`] (first occurrence per id, as the event comparison uses).
+fn compare_outside_run_root(
+    baseline_reader: &BundleReader,
+    baseline: &[EvidenceEvent],
+    candidate_reader: &BundleReader,
+    candidate: &[EvidenceEvent],
+) -> Result<OutsideRunRoot> {
+    let mut differing = Vec::new();
+    if baseline_reader.manifest().producer != candidate_reader.manifest().producer {
+        differing.push("manifest producer".to_string());
+    }
+    if baseline_reader.unrecognised_manifest_keys() != candidate_reader.unrecognised_manifest_keys()
+    {
+        differing.push("manifest unrecognised keys".to_string());
+    }
+
+    let baseline_by_id = first_value_by_content_hash(baseline)?;
+    let candidate_by_id = first_value_by_content_hash(candidate)?;
+    let mut fields = BTreeSet::new();
+    for (content_hash, before) in &baseline_by_id {
+        let Some(after) = candidate_by_id.get(content_hash) else {
+            continue;
+        };
+        for field in OUTSIDE_RUN_ROOT_COMPARED {
+            if before.get(*field) != after.get(*field) {
+                fields.insert(field.to_string());
+            }
+        }
+    }
+    differing.extend(fields);
+    Ok(OutsideRunRoot { differing })
+}
+
+/// Each retained event's serialized form, by content id, first occurrence. Reading the fields by
+/// their wire names keeps the comparison on the same names the content-hash inventory lists.
+fn first_value_by_content_hash(
+    events: &[EvidenceEvent],
+) -> Result<BTreeMap<String, serde_json::Value>> {
+    let mut index = BTreeMap::new();
+    for event in events {
+        let content_hash = event
+            .content_hash
+            .clone()
+            .with_context(|| format!("verified event seq {} has no content_hash", event.seq))?;
+        if let std::collections::btree_map::Entry::Vacant(slot) = index.entry(content_hash) {
+            slot.insert(serde_json::to_value(event)?);
+        }
+    }
+    Ok(index)
 }
 
 /// Compare the retained events by content id. The ids were recomputed by verification, so they

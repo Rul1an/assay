@@ -72,10 +72,12 @@ on two layers:
 - **Subject projections.** Added and removed `.net`, `.fs` and `.process` subjects (hosts,
   paths, process names), as before.
 
-The output ends with one of two lines:
+Before that line it names the values outside `run_root` that differ (producer, source, privacy
+flags and similar), compared by value and not authenticated; run identity and time are not
+compared. The output ends with one of two lines:
 
 ```
-No differences in retained verified events: run_root equal.
+No differences in retained verified events by content id: run_root equal.
 Retained verified events differ: run_root differs; 1 added, 1 removed by content id.
 ```
 
