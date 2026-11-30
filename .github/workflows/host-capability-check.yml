@@ -32,14 +32,49 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # The workspace is the PR on purpose: the two contract steps at the end read this PR's own
+      # ci.yml and workflow files. The checker that judges the proof comes from the PR's base,
+      # checked out apart, so a PR that edits the checker is still judged by the one on main.
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
+      - name: Resolve trusted base
+        id: trusted-base
+        shell: bash
+        env:
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          base="$EVENT_BASE_SHA"
+          if [[ -z "$base" ]]; then
+            base="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.base.sha')"
+          fi
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "no trusted base for PR #${PR_NUMBER}: '${base}'" >&2
+            exit 2
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Check out trusted base
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.trusted-base.outputs.sha }}
+          path: .trusted-base
+          persist-credentials: false
+
+      - name: Witness trusted base
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .trusted-base rev-parse HEAD)" = "${{ steps.trusted-base.outputs.sha }}"
+
       - name: Checker self-test
         shell: bash
-        run: python3 scripts/ci/assay_host_capability_check.py --self-test
+        run: python3 .trusted-base/scripts/ci/assay_host_capability_check.py --self-test
 
       - name: Validate host-capability proof
         shell: bash
@@ -60,7 +95,7 @@ jobs:
               exit 2
             fi
           fi
-          python3 scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"
+          python3 .trusted-base/scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"
 
       - name: Verify required CI aggregator scheduling
         shell: bash

@@ -187,9 +187,94 @@ def _root_problems(text: str, *, job_name: str, predecessor: str, label: str) ->
     return []
 
 
+HOST_BASE = ".trusted-base"
+HOST_BASE_SHA = "${{ steps.trusted-base.outputs.sha }}"
+HOST_CHECKER = f"{HOST_BASE}/scripts/ci/assay_host_capability_check.py"
+HOST_RESOLVE_ENV = {
+    "EVENT_BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+    "GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+    "PR_NUMBER": "${{ github.event_name == 'workflow_dispatch' && inputs.pr_number"
+                 " || github.event.pull_request.number }}",
+}
+HOST_RESOLVE_SCRIPT = (
+    "set -euo pipefail",
+    'base="$EVENT_BASE_SHA"',
+    'if [[ -z "$base" ]]; then',
+    'base="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq \'.base.sha\')"',
+    "fi",
+    'if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then',
+    'echo "no trusted base for PR #${PR_NUMBER}: \'${base}\'" >&2',
+    "exit 2",
+    "fi",
+    'echo "sha=$base" >> "$GITHUB_OUTPUT"',
+)
+
+
+def _host_trusted_base_problems(text: str) -> list[str]:
+    """The host-capability gatekeeper runs from the PR's base, never from the PR it judges.
+
+    The workspace stays the PR checkout on purpose: the two contract steps after it read the
+    PR's own `ci.yml` and workflow files, which a base checkout would replace with main's.
+    """
+    try:
+        steps = _ordered_job_steps(text, "check")
+        names = [_step_name(step) for step in steps]
+        order = ["Resolve trusted base", "Check out trusted base", "Witness trusted base",
+                 "Checker self-test", "Validate host-capability proof"]
+        for name in order:
+            if names.count(name) != 1:
+                raise AssertionError(f"host-capability step {name!r} missing or duplicated")
+        at = [names.index(name) for name in order]
+        if at != sorted(at) or at[-1] - at[0] != len(order) - 1:
+            raise AssertionError("host-capability trusted-base steps must run in order, together")
+
+        resolve = steps[at[0]]
+        entries = _direct_mapping(resolve)
+        if frozenset(entries) != frozenset({"name", "id", "shell", "env", "run"}):
+            raise AssertionError(f"Resolve trusted base keys drifted: {sorted(entries)}")
+        if _value(entries["id"]) != "trusted-base" or _value(entries["shell"]) != "bash":
+            raise AssertionError("Resolve trusted base id/shell drifted")
+        env = _direct_mapping(_mapping_block(resolve, "env", 8))
+        if {key: _value(value) for key, value in env.items()} != HOST_RESOLVE_ENV:
+            raise AssertionError("Resolve trusted base environment drifted")
+        if tuple(_active_run_lines(resolve)) != HOST_RESOLVE_SCRIPT:
+            raise AssertionError("Resolve trusted base script drifted")
+
+        checkout = _direct_mapping(steps[at[1]])
+        if frozenset(checkout) != frozenset({"name", "uses", "with"}):
+            raise AssertionError("host trusted checkout keys drifted")
+        if _value(checkout["uses"]) != CHECKOUT_ACTION:
+            raise AssertionError("host trusted checkout action SHA drifted")
+        with_entries = _direct_mapping(_mapping_block(steps[at[1]], "with", 8))
+        if {key: _value(value) for key, value in with_entries.items()} != {
+            "ref": HOST_BASE_SHA, "path": HOST_BASE, "persist-credentials": "false",
+        }:
+            raise AssertionError("host checkout must take the resolved base, apart, without credentials")
+
+        _exact_run_step(steps[at[2]], "Witness trusted base", (
+            "set -euo pipefail",
+            f'test "$(git -C {HOST_BASE} rev-parse HEAD)" = "{HOST_BASE_SHA}"',
+        ))
+        self_test = _direct_mapping(steps[at[3]])
+        if frozenset(self_test) != frozenset({"name", "shell", "run"}) or (
+            _value(self_test["shell"]), _value(self_test["run"])
+        ) != ("bash", f"python3 {HOST_CHECKER} --self-test"):
+            raise AssertionError("host checker self-test must run the base checker")
+        validate = tuple(_active_run_lines(steps[at[4]]))
+        if not validate or validate[-1] != f'python3 {HOST_CHECKER} --pr "$PR_NUMBER"':
+            raise AssertionError("host-capability proof must be judged by the base checker")
+        for line in validate:
+            if "assay_host_capability_check.py" in line and HOST_CHECKER not in line:
+                raise AssertionError("host-capability proof runs a checker from the PR checkout")
+    except (AssertionError, KeyError) as exc:
+        return [str(exc).strip() or "host-capability trusted-base contract failed"]
+    return []
+
+
 def contract_problems(workflow: str, ci: str, host: str) -> list[str]:
     return (
         _workflow_problems(workflow)
+        + _host_trusted_base_problems(host)
         + _root_problems(
             host, job_name="check",
             predecessor="Verify required CI aggregator scheduling", label="host-capability")

@@ -156,6 +156,76 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
         self.assert_mutation_bites(workflow=replace_once(
             self.workflow, contract.CHECKOUT_ACTION, "actions/checkout@main"))
 
+    # Host-capability gatekeeper runs from the PR's base (outside-audit F-005).
+    HOST_CHECKER_PR = 'python3 .trusted-base/scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"'
+
+    def test_host_trusted_checkout_is_required(self) -> None:
+        start = self.host.index("      - name: Check out trusted base\n")
+        end = self.host.index("      - name: Witness trusted base\n")
+        self.assert_mutation_bites(host=self.host[:start] + self.host[end:])
+
+    def test_host_trusted_checkout_takes_the_resolved_base(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host, "          ref: ${{ steps.trusted-base.outputs.sha }}\n",
+            "          ref: ${{ github.sha }}\n"))
+
+    def test_host_trusted_checkout_stays_apart(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host, "          path: .trusted-base\n", ""))
+
+    def test_host_trusted_checkout_has_no_credentials(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host,
+            "          path: .trusted-base\n          persist-credentials: false\n",
+            "          path: .trusted-base\n          persist-credentials: true\n"))
+
+    def test_host_proof_is_judged_by_the_base_checker(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host, self.HOST_CHECKER_PR,
+            'python3 scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"'))
+
+    def test_host_pr_checker_beside_the_base_checker_is_forbidden(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host, "          " + self.HOST_CHECKER_PR + "\n",
+            '          python3 scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER" || true\n'
+            "          " + self.HOST_CHECKER_PR + "\n"))
+
+    def test_host_self_test_runs_the_base_checker(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host, "run: python3 .trusted-base/scripts/ci/assay_host_capability_check.py --self-test",
+            "run: python3 scripts/ci/assay_host_capability_check.py --self-test"))
+
+    def test_host_witness_cannot_be_neutralised(self) -> None:
+        line = 'test "$(git -C .trusted-base rev-parse HEAD)" = "${{ steps.trusted-base.outputs.sha }}"'
+        for new in (line + " || true", "# " + line):
+            with self.subTest(new=new):
+                self.assert_mutation_bites(host=replace_once(self.host, line, new))
+
+    def test_host_witness_step_cannot_be_skipped(self) -> None:
+        for extra in ("        if: false\n", "        continue-on-error: true\n"):
+            with self.subTest(extra=extra):
+                self.assert_mutation_bites(host=replace_once(
+                    self.host, "      - name: Witness trusted base\n",
+                    "      - name: Witness trusted base\n" + extra))
+
+    def test_host_resolve_refuses_a_missing_base(self) -> None:
+        self.assert_mutation_bites(host=replace_once(
+            self.host,
+            "          if [[ ! \"$base\" =~ ^[0-9a-f]{40}$ ]]; then\n"
+            "            echo \"no trusted base for PR #${PR_NUMBER}: '${base}'\" >&2\n"
+            "            exit 2\n"
+            "          fi\n", ""))
+
+    def test_host_trusted_base_steps_stay_before_the_checker(self) -> None:
+        block_start = self.host.index("      - name: Resolve trusted base\n")
+        block_end = self.host.index("      - name: Checker self-test\n")
+        block = self.host[block_start:block_end]
+        moved = self.host[:block_start] + self.host[block_end:]
+        # Lands right after the proof step: every other pinned adjacency stays intact, so only
+        # the trusted-base order rule can refuse it.
+        tail = "      - name: Verify required CI aggregator scheduling\n"
+        self.assert_mutation_bites(host=replace_once(moved, tail, block + tail))
+
     def test_extra_job_is_forbidden(self) -> None:
         self.assert_mutation_bites(workflow=self.workflow + (
             "\n  extra:\n    runs-on: ubuntu-latest\n    steps:\n"
