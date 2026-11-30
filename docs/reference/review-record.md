@@ -47,12 +47,15 @@ The carrier must be `user.type == "User"` with nonempty string
 timestamps differ. Older-head records stay as history.
 `reviewer.github_login` must equal the comment author.
 
-Only an account that can push to the repository carries a record: GitHub must report the
-comment's `author_association` as `OWNER`, `MEMBER` or `COLLABORATOR`. A record comment from
-anyone else is not read at all, so it can neither pass a head nor make one fail, through
-`ambiguous_current` or a malformed record alike. A record comment without `author_association`
-fails `missing_field`. `scripts/review/pr_landing_readiness.py` applies the same function,
-`record_author_trusted`, to the records it lists.
+A record counts only when GitHub reports its comment's `author_association` as `OWNER`,
+`MEMBER` or `COLLABORATOR`. In this user-owned repository those are the owner and invited
+collaborators, who can push; in an organization repository the same values also cover members
+and collaborators with read-only roles, and the set would need narrowing there. A record comment
+from anyone else does not count, so it can neither pass a head nor make one fail, through
+`ambiguous_current` or a malformed record alike; a head it names may still be listed as a carry
+candidate, but that head has no counted record and never carries. A record comment without
+`author_association` fails `missing_field`. `scripts/review/pr_landing_readiness.py` applies the
+same function, `record_author_trusted`, to the records it lists.
 
 `READY` is the only passing verdict. `BLOCKED` must parse and still
 fail. Empty `findings` requires `no_findings: true`; each finding is
