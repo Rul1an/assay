@@ -118,6 +118,28 @@ fn verify_names_the_manifest_keys_it_does_not_check() {
     );
 }
 
+/// The stdin arm reports through its own call; it is pinned separately.
+#[test]
+fn verify_from_stdin_names_the_manifest_keys() {
+    let dir = tempdir().unwrap();
+    let bundle = forged(dir.path());
+    let out = Command::cargo_bin("assay")
+        .unwrap()
+        .args(["evidence", "verify", "-"])
+        .write_stdin(std::fs::read(&bundle).unwrap())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("Bundle verified (stdin): OK"), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "Unverified manifest keys (accepted, not checked): {FORGED_KEYS}"
+        )),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn show_names_the_manifest_keys_in_table_and_json() {
     let dir = tempdir().unwrap();

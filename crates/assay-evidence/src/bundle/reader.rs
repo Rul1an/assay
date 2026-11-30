@@ -13,8 +13,10 @@ use crate::bundle::writer::{
     check_entry_path_len, classify_member_reader_io, classify_reader_io, classify_strict_json,
     read_events_bounded, ErrorClass, ErrorCode, MemberLimitBudget, VerifyError,
 };
-use crate::bundle::writer::{verify_bundle_with_json_preflight, BundleJsonPreflight};
-use crate::bundle::writer::{verify_bundle_with_limits, Manifest, VerifyLimits};
+use crate::bundle::writer::{
+    verify_bundle_with_json_preflight, BundleJsonKind, BundleJsonPreflight,
+};
+use crate::bundle::writer::{Manifest, VerifyLimits};
 use crate::json_strict::validate_json_strict_with_depth;
 use crate::ndjson::NdjsonEvents;
 use crate::types::EvidenceEvent;
@@ -136,29 +138,37 @@ impl BundleReader {
             .read_to_end(&mut buffer)
             .map_err(classify_reader_io)?;
 
+        // The manifest text the keys are reported from is the text this pass checked: captured
+        // from the verifier's own preflight on the verified path, and from the single peek on the
+        // unverified one. No further decode of the archive is needed for it.
+        let mut manifest_text: Option<String> = None;
+        let mut external = preflight;
         let manifest = match verify {
-            Verify::Yes => match preflight {
-                Some(callback) => {
-                    verify_bundle_with_json_preflight(Cursor::new(&buffer), limits, callback)
-                        .context("Bundle verification failed")?
-                        .manifest
-                }
-                None => {
-                    verify_bundle_with_limits(Cursor::new(&buffer), limits)
-                        .context("Bundle verification failed")?
-                        .manifest
-                }
-            },
+            Verify::Yes => {
+                let mut capture = |kind: BundleJsonKind, text: &str| -> anyhow::Result<()> {
+                    if kind == BundleJsonKind::Manifest && manifest_text.is_none() {
+                        manifest_text = Some(text.to_owned());
+                    }
+                    match external.as_deref_mut() {
+                        Some(callback) => callback(kind, text),
+                        None => Ok(()),
+                    }
+                };
+                verify_bundle_with_json_preflight(Cursor::new(&buffer), limits, &mut capture)
+                    .context("Bundle verification failed")?
+                    .manifest
+            }
             Verify::No => {
-                peek_manifest_with_text(Cursor::new(&buffer), limits)
-                    .context("Failed to peek bundle manifest")?
-                    .0
+                let (manifest, text) = peek_manifest_with_text(Cursor::new(&buffer), limits)
+                    .context("Failed to peek bundle manifest")?;
+                manifest_text = Some(text);
+                manifest
             }
         };
-        // Keys the contract makes verify accept and nothing checks, read from the same archive
-        // bytes and the same manifest member as above. Empty for every bundle Assay writes.
-        let (_, manifest_text) = peek_manifest_with_text(Cursor::new(&buffer), limits)
-            .context("Failed to read manifest.json")?;
+        // Keys the contract makes verify accept and nothing checks. Empty for every bundle Assay
+        // writes. A pass that produced a manifest without reading its text is broken, not clean.
+        let manifest_text = manifest_text
+            .ok_or_else(|| anyhow::anyhow!("bundle opened without reading manifest.json"))?;
         let unrecognised_manifest_keys =
             crate::bundle::writer::unrecognised_manifest_keys(&manifest_text)?;
 
