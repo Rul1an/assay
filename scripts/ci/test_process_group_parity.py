@@ -27,6 +27,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "scripts/ci/lib/process_group.py"
 COPIES = (
+    ROOT / "conformance/privileged-mcp-action-v0/scripts/bounded_process.py",
     ROOT / "scripts/ci/published_release_proxy_phase.py",
     ROOT / "scripts/ci/published_release_offline_phase.py",
     ROOT / "examples/mcp-quickstart/run.py",
@@ -59,6 +60,9 @@ def python_sources(path: Path) -> list[str]:
         return [text]
     bodies = [body for _quote, body in re.findall(
         r"<<-?[ \t]*(['\"]?)PY\1\n(.*?)\n[ \t]*PY\n", text, flags=re.DOTALL)]
+    # Deliberately supports only the foreground PY heredoc form above. A backgrounded
+    # opener (python3 - <<'PY' &) is not extracted; review those bodies separately.
+    # A file with no supported body fails here, but a mixed file can contain both.
     if not bodies:
         raise AssertionError(f"{path.relative_to(ROOT)} has no Python heredoc")
     return bodies
@@ -93,8 +97,11 @@ def group_signals_outside_rule(source: str) -> list[int]:
     Covered: os.killpg and any other reference to a killpg attribute or name (an alias of os,
     from os import killpg, killpg passed around), and os.kill (or an alias of os) whose pid is
     written negative (-pgid, pgid * -1, 0 - pgid). Not covered: getattr(os, "killpg") with a
-    string, a negative pid computed into a variable first, and signals sent from the shell
-    (kill -- -pgid); those need review, not this guard.
+    string, compound expressions such as -pgid - 0 or operator.neg(pgid), a negative pid
+    computed into a variable first, and signals sent from the shell (kill -- -pgid).
+    Those need review, not this guard. The bare name killpg is conservatively reserved:
+    even an unrelated local variable with that name is flagged. This is a bounded
+    syntax guard, not Python name resolution or a general data-flow analysis (#3258).
     """
     tree = ast.parse(source)
     inside: set[int] = set()
@@ -153,6 +160,40 @@ TABLE = (
     ("other kernel refusal is not retried",
      [lambda: OSError(errno.EINVAL, "Invalid argument")], OSError, 1, 0),
 )
+
+
+@unittest.skipUnless(POSIX, "process groups are POSIX")
+class ConformanceCleanupTests(unittest.TestCase):
+    def check_cleanup(self, answers):
+        module = load(ROOT / "conformance/privileged-mcp-action-v0/scripts/bounded_process.py")
+        process = mock.Mock(pid=4242)
+        process.wait.return_value = 0
+        with (
+            mock.patch.object(module.os, "killpg", side_effect=answers) as killpg,
+            mock.patch.object(module, "_leader_exited_without_reaping", return_value=True),
+            mock.patch.object(sys, "platform", "darwin"),
+            mock.patch.object(module.time, "monotonic", side_effect=itertools.count(0.0, 0.4)),
+            mock.patch.object(module.time, "sleep"),
+        ):
+            module._terminate_and_reap(process)
+        return process, killpg
+
+    def test_persistent_eperm_is_not_success_even_when_the_leader_exited(self):
+        with self.assertRaises(PermissionError):
+            self.check_cleanup([eperm(), eperm(), eperm()])
+
+    def test_zombie_leader_requires_another_signal_attempt(self):
+        process, killpg = self.check_cleanup([eperm(), esrch()])
+        self.assertEqual(killpg.call_count, 2)
+        process.poll.assert_called_once_with()
+        process.wait.assert_called_once_with()
+
+    def test_normal_delivery_and_absence_still_reap(self):
+        for answer in (None, esrch()):
+            with self.subTest(answer=answer):
+                process, killpg = self.check_cleanup([answer])
+                killpg.assert_called_once_with(4242, signal.SIGKILL)
+                process.wait.assert_called_once_with()
 
 
 class RuleTableTests(unittest.TestCase):

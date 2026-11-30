@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Sequence
@@ -30,17 +29,33 @@ class ProcessCaptureError(ProcessLimitError):
     pass
 
 
+# The clean-room kit ships without scripts/ci/. Keep this standalone copy equal
+# to scripts/ci/lib/process_group.py; test_process_group_parity.py checks both
+# its statements and the same errno-sequence table.
+def signal_process_group(
+    pgid: int,
+    signum: int,
+    leader: subprocess.Popen | None = None,
+    drain_seconds: float = 1.0,
+) -> None:
+    deadline = time.monotonic() + drain_seconds
+    while True:
+        try:
+            os.killpg(pgid, signum)
+            return
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            if leader is not None:
+                leader.poll()
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
 def _terminate_and_reap(process: subprocess.Popen[bytes]) -> None:
     if os.name == "posix":
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except PermissionError:
-            # macOS reports EPERM when only the unsignalable zombie leader
-            # remains in the group. WNOWAIT still keeps its PID unrecycled.
-            if sys.platform != "darwin" or not _leader_exited_without_reaping(process):
-                raise
-        except ProcessLookupError:
-            pass
+        signal_process_group(process.pid, signal.SIGKILL, process)
     elif process.poll() is None:
         process.kill()
     process.wait()
@@ -152,8 +167,9 @@ def run_bounded(
         time.sleep(0.01)
 
     # A candidate may let its leader exit while descendants retain the capture
-    # pipes or continue in the background. The process group was swept before
-    # the leader was reaped, so process.pid cannot have been recycled.
+    # pipes or continue in the background. Cleanup signals before waiting; on
+    # EPERM it reaps the leader and retries for the shared bounded drain window.
+    # Persistent EPERM raises instead of reporting successful cleanup.
     for thread in threads:
         thread.join(timeout=1)
     if capture_failures:

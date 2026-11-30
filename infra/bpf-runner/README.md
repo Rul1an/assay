@@ -9,6 +9,20 @@ Setup and maintenance for the GitHub Actions self-hosted runner used by Kernel M
 - **Host controllers:** follow the [maintenance-hold installation boundary](../../docs/reference/runner/host-maintenance-hold.md#source-use-and-installation-boundary) before enabling a scheduler. Use the installed launchers, which select one environment and state directory.
 - **Recorded deployment (2026-11-28):** wake-reconcile runs every five minutes; health checks are manual and no health cron is installed. This is the bounded acceptance in [#3032](https://github.com/Rul1an/assay/issues/3032#issuecomment-7247012580), not a promise that either setup script installs these host controllers.
 
+## Runner download pin
+
+Both `setup.sh` and `register_local.sh` use the version and SHA-256 checksums in
+[`actions-runner.sh`](actions-runner.sh). Keep this file alongside the installers.
+The local registration script embeds that same helper in its guest payload.
+New downloads select Linux x64 for `amd64` or Linux arm64 for `arm64`, reject
+other architectures, verify the archive before extraction, and check the extracted
+listener's version before registration can continue.
+
+This pin governs downloads performed by these scripts. It does not assert the
+version of an already installed runner or disable GitHub's runner auto-update.
+The synthetic CI test exercises both download blocks with local fixture archives;
+it does not provision a VM or test registration, services or updater behaviour.
+
 ## Health checks and manual recovery
 
 When invoked, the health controller checks the runner and attempts recovery from

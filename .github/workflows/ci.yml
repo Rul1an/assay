@@ -1795,12 +1795,17 @@ jobs:
         shell: bash
         run: bash scripts/ci/test-smoke-install-contract.sh
 
-      - name: Runner maintenance admission (synthetic, no VM)
+      - name: Runner maintenance and download contracts (synthetic, no VM)
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/ci/test_supervisor_completion.py
           python3 scripts/ci/test_runner_maintenance.py
+          python3 scripts/ci/test_runner_download.py
+
+      - name: Process-group signalling and clean-room cleanup
+        shell: bash
+        run: python3 scripts/ci/test_process_group_parity.py
 
       - name: Test runner counter publication
         run: python3 -W error::ResourceWarning scripts/ci/test_runner_counter_publication.py
