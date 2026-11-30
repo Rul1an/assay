@@ -15,7 +15,7 @@
 #
 #   ubuntu-latest-store-code   swc/*  code cost, write barrier held constant  -> gates PRs
 #   ubuntu-latest-store-fsync  sw/*   shipped durability, host-dominated      -> main trend
-#   ubuntu-latest              sr/wc  full `assay run` subprocess             -> unchanged
+#   ubuntu-latest              sr/wc  full `assay run` subprocess             -> iqr 3.0, as sw/*
 #
 # Only the code-cost group is compared on pull requests. `sw/*` measures the runner's
 # write barrier (98.2% of its wall time is filesystem work), so a PR comparison of it
