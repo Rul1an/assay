@@ -592,9 +592,9 @@ repos:
         language: system
         pass_filenames: false
         # The rule lives in lib/process_group.py. Standalone files (the digest-pinned release
-        # harness, the release-shipped quickstart, the self-copying plugin workflow) carry copies;
+        # harness, the release-shipped quickstart, the plugin workflow and clean-room kit) carry copies;
         # the importers must not bypass it.
-        files: ^(scripts/ci/(lib/process_group|test_process_group_parity|published_release_proxy_phase|published_release_offline_phase|claude_plugin_install_workflow)\.py|scripts/ci/(verify-release|test-verify-release|test-s1b-coverage-gate)\.sh|examples/mcp-quickstart/run\.py|\.pre-commit-config\.yaml)$
+        files: ^(scripts/ci/(lib/process_group|test_process_group_parity|published_release_proxy_phase|published_release_offline_phase|claude_plugin_install_workflow)\.py|scripts/ci/(verify-release|test-verify-release|test-s1b-coverage-gate)\.sh|examples/mcp-quickstart/run\.py|conformance/privileged-mcp-action-v0/scripts/bounded_process\.py|\.pre-commit-config\.yaml)$
 
       - id: adequacy-serde-jcs-verify-vendor
         name: Vendored serde_jcs baseline verify-vendor
