@@ -1,5 +1,6 @@
-//! Criterion benchmark: suite run worstcase (runner → store → report, file-backed WAL).
-//! Generates enough writes so WAL/checkpointing can occur; for P0.3 regression.
+//! Criterion benchmark: suite run worstcase (runner → store → report, file-backed store).
+//! The store runs as `Store::open` ships it, on SQLite's defaults (rollback journal,
+//! synchronous=FULL), so filesystem commits dominate its wall time; for P0.3 regression.
 //! Run with: cargo bench -p assay-cli --bench suite_run_worstcase
 //! The assay binary is supplied by cargo via CARGO_BIN_EXE_assay; no prior build is needed.
 //!
