@@ -43,6 +43,7 @@ fn edit_manifest(src: &Path, dst: &Path, edit: impl FnOnce(&mut Value)) {
         .unwrap();
     let mut archive = tar::Archive::new(gz.as_slice());
     let mut members = Vec::new();
+    let mut edit = Some(edit);
     for entry in archive.entries().unwrap() {
         let mut entry = entry.unwrap();
         let name = entry.path().unwrap().to_string_lossy().into_owned();
@@ -50,7 +51,9 @@ fn edit_manifest(src: &Path, dst: &Path, edit: impl FnOnce(&mut Value)) {
         entry.read_to_end(&mut bytes).unwrap();
         if name == "manifest.json" {
             let mut manifest: Value = serde_json::from_slice(&bytes).unwrap();
-            edit(&mut manifest);
+            if let Some(edit) = edit.take() {
+                edit(&mut manifest);
+            }
             bytes = serde_json::to_vec(&manifest).unwrap();
         }
         members.push((name, bytes));
