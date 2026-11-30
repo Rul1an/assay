@@ -587,25 +587,30 @@ fn a_difference_on_a_repeated_content_id_is_not_hidden() {
         }
         writer.finish().expect("finish bundle");
     };
-    let baseline = dir.path().join("baseline.tar.gz");
-    let candidate = dir.path().join("candidate.tar.gz");
-    write(&baseline, [false, false]);
-    write(&candidate, [false, true]);
-    let output = run_diff(&baseline, &candidate, "human")
-        .success()
-        .get_output()
-        .clone();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr
-            .contains("No differences in retained verified events by content id: run_root equal."),
-        "both bundles hold the same content twice: {stderr}"
-    );
-    assert!(
-        stderr.contains(
-            "Outside run_root (compared by value, not authenticated): assaypii differ; \
-             run identity and event time not compared."
-        ),
-        "{stderr}"
-    );
+    // The difference on the later copy and on the first: neither end of the occurrences may be
+    // the only one read.
+    for (label, candidate_pii) in [("later copy", [false, true]), ("first copy", [true, false])] {
+        let baseline = dir.path().join(format!("baseline-{label}.tar.gz"));
+        let candidate = dir.path().join(format!("candidate-{label}.tar.gz"));
+        write(&baseline, [false, false]);
+        write(&candidate, candidate_pii);
+        let output = run_diff(&baseline, &candidate, "human")
+            .success()
+            .get_output()
+            .clone();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(
+                "No differences in retained verified events by content id: run_root equal."
+            ),
+            "{label}: both bundles hold the same content twice: {stderr}"
+        );
+        assert!(
+            stderr.contains(
+                "Outside run_root (compared by value, not authenticated): assaypii differ; \
+                 run identity and event time not compared."
+            ),
+            "{label}: {stderr}"
+        );
+    }
 }

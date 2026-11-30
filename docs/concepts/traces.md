@@ -90,7 +90,7 @@ Absence and completeness are not established: the comparison covers what both bu
 retained, not what happened. Exit code is `0` whenever both bundles verify and the comparison
 completes, with or without differences; a bundle that fails to open or verify is an error.
 `--format json` carries the same data under `retained_events` (`run_root_equal`, `added`,
-`removed`) next to the existing subject sets.
+`removed`) and `outside_run_root` (`differing`), next to the existing subject sets.
 
 ### BYOS Storage
 

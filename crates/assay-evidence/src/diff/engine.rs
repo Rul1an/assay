@@ -21,9 +21,9 @@ pub fn diff_bundles<R1: Read, R2: Read>(
     compare_bundles(baseline, candidate, limits).map(|comparison| comparison.report)
 }
 
-/// Compare two verified bundles on both layers: the retained events by verified content id (with
-/// `run_root` as the whole-record witness), and the network, filesystem and process subject
-/// projections.
+/// Compare two verified bundles on three layers: the retained events by verified content id (with
+/// `run_root` as the whole-record witness), the network, filesystem and process subject
+/// projections, and the values outside `run_root`, compared by value and not authenticated.
 ///
 /// Both bundles are verified first (hard fail if either fails).
 pub fn compare_bundles<R1: Read, R2: Read>(
