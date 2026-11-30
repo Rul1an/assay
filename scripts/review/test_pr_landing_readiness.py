@@ -18,7 +18,7 @@ import assay_review_record_check as CHECKER  # noqa: E402
 
 # Bump when adding a test method. The documented `python3 scripts/review/test_pr_landing_readiness.py`
 # invocation only collects what is defined above the entrypoint; this number is that collection.
-DECLARED_TEST_COUNT = 67
+DECLARED_TEST_COUNT = 68
 
 
 class EveryTestInThisFileActuallyRuns(unittest.TestCase):
@@ -104,6 +104,7 @@ class CandidateBindingTests(unittest.TestCase):
             "reviews": [],
             "comments": [{
                 "author": {"login": "Rul1an"},
+                "authorAssociation": "OWNER",
                 "body": "<!-- assay-review-record -->\n```json\n"
                 + json.dumps(record)
                 + "\n```",
@@ -165,7 +166,7 @@ class CandidateBindingTests(unittest.TestCase):
         body = self.machine_body("BLOCKED", "session 42")
         rows = MODULE.review_candidates({
             "reviews": [],
-            "comments": [{"author": {"login": "owner"}, "body": body}],
+            "comments": [{"author": {"login": "owner"}, "authorAssociation": "OWNER", "body": body}],
         }, "b" * 40)
 
         self.assertEqual(rows[0]["verdict"], "BLOCKED")
@@ -176,7 +177,7 @@ class CandidateBindingTests(unittest.TestCase):
         body = self.machine_body("READY", "session 42") + "\nREADY\n" + "b" * 40
         rows = MODULE.review_candidates({
             "reviews": [],
-            "comments": [{"author": {"login": "owner"}, "body": body}],
+            "comments": [{"author": {"login": "owner"}, "authorAssociation": "OWNER", "body": body}],
         }, "b" * 40)
 
         self.assertEqual(rows[0]["verdict"], "BLOCKED")
@@ -194,7 +195,7 @@ class CandidateBindingTests(unittest.TestCase):
                 rows = MODULE.review_candidates({
                     "headRefName": "codex/review-fix",
                     "reviews": [],
-                    "comments": [{"author": {"login": "owner"}, "body": body}],
+                    "comments": [{"author": {"login": "owner"}, "authorAssociation": "OWNER", "body": body}],
                 }, current)
                 self.assertEqual(rows[0]["verdict"], "BLOCKED")
                 self.assertTrue(rows[0]["current_head"])
@@ -205,7 +206,7 @@ class CandidateBindingTests(unittest.TestCase):
         rows = MODULE.review_candidates({
             "headRefName": "codex/review-fix",
             "reviews": [],
-            "comments": [{"author": {"login": "owner"}, "body": body}],
+            "comments": [{"author": {"login": "owner"}, "authorAssociation": "OWNER", "body": body}],
         }, "b" * 40)
         self.assertEqual(rows[0]["verdict"], "BLOCKED")
 
@@ -255,6 +256,7 @@ class SupersedeTests(unittest.TestCase):
     def comment(self, record, cid, minute, login="owner"):
         return {
             "author": {"login": login},
+            "authorAssociation": "OWNER",
             "url": f"https://github.com/example/repo/pull/7#issuecomment-{cid}",
             "createdAt": f"2026-09-10T17:{minute:02d}:00Z",
             "body": "<!-- assay-review-record -->\n```json\n" + json.dumps(record) + "\n```",
@@ -436,6 +438,7 @@ class UnprotectedPolicyTests(unittest.TestCase):
         if review:
             pr["comments"] = [{
                 "author": {"login": "reviewer"},
+                "authorAssociation": "OWNER",
                 "body": machine_body,
                 "url": "https://github.com/example/repo/pull/30#issuecomment-101",
                 "createdAt": "2026-09-13T00:00:00Z",
@@ -444,6 +447,7 @@ class UnprotectedPolicyTests(unittest.TestCase):
                 "id": 101,
                 "body": machine_body,
                 "user": {"login": "reviewer", "type": "User"},
+                "author_association": "OWNER",
                 "created_at": "2026-09-13T00:00:00Z",
                 "updated_at": "2026-09-13T00:00:00Z",
             }]
@@ -641,7 +645,7 @@ def _record_pr(bound):
     }
     body = "<!-- assay-review-record -->\n```json\n" + json.dumps(record) + "\n```"
     return {"reviews": [], "headRefName": "ruley/2958-landing-derived-carry",
-            "comments": [{"author": {"login": "Rul1an"}, "body": body}]}
+            "comments": [{"author": {"login": "Rul1an"}, "authorAssociation": "OWNER", "body": body}]}
 
 
 class DerivedCarryBindsTheLandingGate(unittest.TestCase):
@@ -698,6 +702,7 @@ class DerivedCarryBindsTheLandingGate(unittest.TestCase):
                 try:
                     checker.evaluate(head, pr["headRefName"],
                                      [{"body": c["body"], "user": {"login": "Rul1an", "type": "User"},
+                                       "author_association": "OWNER",
                                        "created_at": "2026-09-12T00:00:00Z",
                                        "updated_at": "2026-09-12T00:00:00Z", "id": 1}
                                       for c in pr["comments"]], git_root=str(self.root))
@@ -902,6 +907,7 @@ class CheckerLandingParityTests(unittest.TestCase):
     def _report(self, comments, head, branch):
         view_comments = [{
             "author": {"login": (c.get("user") or {}).get("login")},
+            "authorAssociation": c.get("author_association"),
             "body": c.get("body") or "",
         } for c in comments]
         pr = dict(number=30, title="test", state="OPEN", isDraft=False,
@@ -960,6 +966,19 @@ class CheckerLandingParityTests(unittest.TestCase):
                     self.assertFalse(report["landing_candidate"])
                     self.assertTrue(any(reason in b for b in report["blockers"]),
                                     (reason, report["blockers"]))
+
+    def test_an_outside_record_comment_is_not_a_review_candidate(self):
+        # Same rule as the gate: a record counts only from an account that can push. A BLOCKED
+        # record posted by anyone else must not reach the landing report as a current blocker.
+        live, ref, green = "a" * 40, "ruley/2561-review-record-slice1", CHECKER._rec()
+        stranger = {"agent": "codex", "instance": "x", "github_login": "stranger"}
+        comments = [CHECKER._cmt(green),
+                    CHECKER._cmt(CHECKER._rec(verdict="BLOCKED", reviewer=stranger),
+                                 login="stranger", association="NONE")]
+        report = self._report(comments, live, ref)
+        authors = {row["record_author"] for row in report["review_candidates"]}
+        self.assertNotIn("stranger", authors, report["review_candidates"])
+        self.assertTrue(report["landing_candidate"], report["blockers"])
 
     def test_report_tracks_evaluate_on_checker_self_test_sets(self):
         rows = _checker_self_test_comment_sets()

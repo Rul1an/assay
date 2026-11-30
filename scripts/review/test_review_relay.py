@@ -52,7 +52,7 @@ if args[:2]==['pr','view']:
   candidate_record=dict(record); candidate_record['reviewer']=dict(record['reviewer'],github_login='other')
   candidate_body='<!-- assay-review-record -->\\n```json\\n'+json.dumps(candidate_record)+'\\n```'
   candidate_author='other'
- comments=[{'author':{'login':candidate_author},'body':candidate_body}]
+ comments=[{'author':{'login':candidate_author},'authorAssociation':'OWNER' if candidate_author=='owner' else 'COLLABORATOR','body':candidate_body}]
  if case=='candidate-stale':
   helper=dict(record); helper['reviewer']=dict(record['reviewer'],instance='helper',github_login='helper')
   helper_body='<!-- assay-review-record -->\\n```json\\n'+json.dumps(helper)+'\\n```'
@@ -85,12 +85,13 @@ elif args[:2]==['api','repos/example/repo/issues/30/comments']:
   candidate_author='other'
  comments=[] if case=='carrier-only' else [dict(id=101,body=candidate_body,
   user=dict(login=candidate_author,type='User'),
+  author_association='OWNER' if candidate_author=='owner' else 'COLLABORATOR',
   created_at='2026-09-13T00:00:00Z',updated_at='2026-09-13T00:00:00Z')]
  if case=='candidate-stale':
   helper=dict(record); helper['reviewer']=dict(record['reviewer'],instance='helper',github_login='helper')
   helper_body='<!-- assay-review-record -->\\n```json\\n'+json.dumps(helper)+'\\n```'
   comments.append(dict(id=102,body=helper_body,user=dict(login='helper',type='User'),
-   created_at='2026-09-13T00:01:00Z',updated_at='2026-09-13T00:01:00Z'))
+   author_association='COLLABORATOR',created_at='2026-09-13T00:01:00Z',updated_at='2026-09-13T00:01:00Z'))
  print(json.dumps([comments]))
 elif '--slurp' in args: print('[[]]')
 elif args[:2]==['api','repos/example/repo/issues/comments/123']:

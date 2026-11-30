@@ -35,7 +35,7 @@ comment body:
 
 `builder.agent` is checked against the branch prefix only when the
 ref is a known agent prefix plus a nonempty suffix (`codex/foo`,
-`claude/…`, `cursor/…`, `ruley/…`). Same family is allowed. A bare
+`claude/…`, `cursor/…`, `antigravity/…`, `ruley/…`). Same family is allowed. A bare
 `ruley` branch, or any other first path component such as
 `feature/fix`, treats the declared builder as self-declared, not
 inferred or verified. The checker rejects only an identical
@@ -46,6 +46,13 @@ The carrier must be `user.type == "User"` with nonempty string
 `Bot` (and any other type) fails. Editing fails when the two
 timestamps differ. Older-head records stay as history.
 `reviewer.github_login` must equal the comment author.
+
+Only an account that can push to the repository carries a record: GitHub must report the
+comment's `author_association` as `OWNER`, `MEMBER` or `COLLABORATOR`. A record comment from
+anyone else is not read at all, so it can neither pass a head nor make one fail, through
+`ambiguous_current` or a malformed record alike. A record comment without `author_association`
+fails `missing_field`. `scripts/review/pr_landing_readiness.py` applies the same function,
+`record_author_trusted`, to the records it lists.
 
 `READY` is the only passing verdict. `BLOCKED` must parse and still
 fail. Empty `findings` requires `no_findings: true`; each finding is
@@ -156,7 +163,7 @@ commits, and it never reads a carry claim out of the record's text. The workflow
 does not support merge queues, write comments or statuses, or use a write token. API
 failure is a failed required check, not evidence that the review was defective.
 A base checkout protects the executed repository code, not the PR-supplied
-workflow definition. `reviewer` is declared, not verified: when several agents
+workflow definition. The carrier is an account that can push, but `reviewer` is declared, not verified: when several agents
 post through one GitHub login, the declared pair is all that separates them,
 so the supersede check cannot tell a reviewer from someone declaring that
 reviewer's identity, just as a single record cannot. Coordinated mutation of the workflow, checker, both
