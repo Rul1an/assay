@@ -12,8 +12,9 @@ policy is denied by the policy, not by Unix path syntax.
 - Assay CLI: install from a verified channel documented in the [installation guide](../getting-started/installation.md)
 - Working directory: run from a source checkout or an extracted CLI release archive (`assay-<version>-<target>`, which contains `examples/mcp-quickstart/`; the server-only archive does not)
 - An MCP server using the supported stdio JSON-RPC interface; verify compatibility with your server and protocol version
-- An existing MCP authorization policy, such as the example in Step 2, saved as `policy.yaml` before running Step 1
-- For the filesystem example: Node.js and `npx`, with permission to download and run the named npm package
+- An MCP authorization policy that names your server's own tools, saved as `policy.yaml` (Step 2 shows the format)
+- For the pinned Filesystem trial: Node.js 24 with npm, as listed in the [editor MCP recipe](../guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)
+- For the bundled offline mock: Python 3
 
 ## Add Assay to Cursor, Claude Desktop, Windsurf, or Zed
 
@@ -44,13 +45,15 @@ Open the actual MCP configuration through the host's settings or MCP panel, usin
 [current vendor instructions](https://docs.windsurf.com/windsurf/cascade/mcp) for that version.
 The vendor page distinguishes legacy Cascade from Devin Local; do not assume they share a
 configuration file. For a host configuration using `mcpServers`, add the stdio entry below.
-The host must be able to find `assay` and `npx` on its PATH; otherwise use their absolute paths.
-Set the policy and filesystem directory paths to existing locations on your machine.
+The host must be able to find `assay` and your server's command on its PATH; otherwise use absolute paths.
+Replace the server placeholders below and set the policy path to an existing file. For a concrete
+Filesystem command with pinned dependencies and `--confine-roots`, use the
+[pinned Filesystem trial](../guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code).
 
 ```json
 {
   "mcpServers": {
-    "filesystem-secure": {
+    "my-server": {
       "command": "assay",
       "args": [
         "mcp",
@@ -58,10 +61,8 @@ Set the policy and filesystem directory paths to existing locations on your mach
         "--policy",
         "/path/to/policy.yaml",
         "--",
-        "npx",
-        "-y",
-        "@modelcontextprotocol/server-filesystem",
-        "/Users/you"
+        "<real-mcp-server>",
+        "<server-args>"
       ]
     }
   }
@@ -75,7 +76,7 @@ Zed stores custom MCP commands under `context_servers` in the settings JSON:
 ```json
 {
   "context_servers": {
-    "filesystem-secure": {
+    "my-server": {
       "command": "assay",
       "args": [
         "mcp",
@@ -83,10 +84,8 @@ Zed stores custom MCP commands under `context_servers` in the settings JSON:
         "--policy",
         "/path/to/policy.yaml",
         "--",
-        "npx",
-        "-y",
-        "@modelcontextprotocol/server-filesystem",
-        "/Users/you"
+        "<real-mcp-server>",
+        "<server-args>"
       ]
     }
   }
@@ -106,46 +105,37 @@ In normal enforcement mode, blocked calls are not forwarded. This does not cover
 
 ### Try with the filesystem server
 
+For the real Filesystem server, use the [pinned Filesystem trial](../guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code).
+It allows and pins `list_directory`, confines the server with `--confine-roots`, writes a decision
+log, and offers a model-free replay. Keep its generated lockfile for repeat installations.
+To see one decision first, offline and without npm, run the bundled mock instead.
+
 From the root of your source checkout or extracted CLI release archive (`assay-<version>-<target>`, which contains `examples/mcp-quickstart/policy.yaml`; the server-only archive does not):
 
 ```bash
-mkdir -p /tmp/assay-demo && echo "safe content" > /tmp/assay-demo/safe.txt
-
-assay mcp wrap --policy examples/mcp-quickstart/policy.yaml --verbose \
-  -- npx -y @modelcontextprotocol/server-filesystem /tmp/assay-demo
+python3 examples/mcp-quickstart/run.py
 ```
 
-Decision lines print on stderr, and only with `--verbose`. Captured stderr from
-that command on macOS arm64 (assay-cli 6.5.0) after `initialize`, `tools/list`,
-and one allowed `read_file` of `/tmp/assay-demo/safe.txt`:
+Expected output:
 
 ```text
-[assay] loading policy from examples/mcp-quickstart/policy.yaml
-[assay] wrapping command: npx ["-y", "@modelcontextprotocol/server-filesystem", "/tmp/assay-demo"]
-[assay] ALLOW read_file
-Secure MCP Filesystem Server running on stdio
+assay quickstart: PASS
+mcp_requests=initialize,tools/list,tools/call
+decision=allow tool=read_file
+decision_artifact=.assay/quickstart/decisions.ndjson
+non_claim=forwarded_to_local_mock_only
 ```
 
-The same command, after a `read_file` of `/tmp/outside-demo.txt`:
-
-```text
-[assay] DENY read_file (reason: JSON Schema validation failed)
-```
-
-The same command, after an `exec` call:
-
-```text
-[assay] DENY exec (reason: Tool is explicitly denylisted by name)
-```
-
-Without `--verbose`, those ALLOW/DENY lines are not printed. A no-flag run
-still prints the loading-policy and wrapping-command lines plus the child's
-banner; a denied call still returns a JSON-RPC deny on stdout. Missing
-decision lines are not a clean run.
+The runner wraps a local mock that makes no network request and has no external effect, using
+`examples/mcp-quickstart/policy.yaml`, and keeps the raw streams under `.assay/quickstart/`.
+Its `mcp.stderr.txt` holds the wrapper's `[assay] ALLOW read_file` line. Decision lines print on
+stderr only with `--verbose`; without it, a denied call still returns a JSON-RPC deny on stdout.
+Missing decision lines are not a clean run. See the [example README](../../examples/mcp-quickstart/README.md).
 
 ## Step 2: Write a Policy
 
-A policy is a YAML file that says which tools are allowed and which are denied:
+A policy is a YAML file that says which tools are allowed and which are denied.
+This example shows the format; adapt its tool names and paths to your server:
 
 ```yaml
 # policy.yaml
@@ -167,6 +157,11 @@ schemas:
         minLength: 1
     required: ["path"]
 ```
+
+Tool names and argument fields must match what your server returns from `tools/list`. The names
+and the `^/app/` path above are illustrative. The Filesystem server names its listing tool
+`list_directory`; the pinned trial supplies a policy for that server. To get the exact names
+and pin values for your own server, use the [pin-extraction example](../guides/own-server-pins.md).
 
 For MCP authorization, use the policy example above and the [Policy Files](../reference/config/policies.md) reference. The following command generates a runtime-observation policy (`files`, `network`, and `processes`); it is not an MCP authorization policy:
 
@@ -269,6 +264,9 @@ assay trace ingest-otel \
 That gives you replayable Assay traces you can reuse in your assertions pipeline.
 
 ## Next Steps
+
+- [Pinned Filesystem trial](../guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)
+- [Tool names and pins for your own server](../guides/own-server-pins.md)
 
 - [Own-server wrap to offline-verified package](../guides/agent-golden-path.md#own-server-path-wrap-session-to-an-offline-verified-package)
 - [Operator Proof Flow](../guides/operator-proof-flow.md)
