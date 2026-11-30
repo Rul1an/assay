@@ -859,7 +859,7 @@ Zie ook: [Bencher: Create an API Token](https://bencher.dev/docs/how-to/claim/#c
 
 **Waarom het nu werkt:** (1) Korte Criterion-IDs (`sw/50x400b`, `sw/12xlarge`, `sr/wc`) zodat `id + time:` op één regel blijft voor de rust_criterion-adapter. (2) Stdin/pipe: Bencher krijgt exact de gefilterde stdout. (3) Zelfde branch/testbed (`main`, `ubuntu-latest`) en threshold-flags op main en PR.
 
-**Main baseline – twee aparte runs (twee reports in Bencher):**
+**Main baseline – drie aparte runs (drie reports in Bencher):**
 
 ```bash
 # Step 1: store_write_heavy, code cost -> report met swc/500x400b, swc/120xlarge
@@ -904,7 +904,7 @@ cargo bench -p assay-cli --bench suite_run_worstcase 2>&1 \
 
 ### Bencher policy: reports, warn vs fail, thresholds
 
-**A) Eén report vs meerdere:** Huidige keuze = **meerdere reports** (één per `bencher run`). Voordeel: duidelijk per workload, thresholds en failures per bench los. Nadeel: twee reports bekijken in Bencher. Alternatief (één report) zou aggregator-bench of BMF/JSON-combinatie vragen; aanbevolen is meerdere reports aanhouden tot PR-gating stabiel is.
+**A) Eén report vs meerdere:** Huidige keuze = **meerdere reports** (één per `bencher run`). Voordeel: duidelijk per workload, thresholds en failures per bench los. Nadeel: drie reports per main-run bekijken in Bencher. Alternatief (één report) zou aggregator-bench of BMF/JSON-combinatie vragen; aanbevolen is meerdere reports aanhouden tot PR-gating stabiel is.
 
 **B) Warn vs fail:**
 - **perf_pr.yml:** warning-only (geen `--err`). Bencher post de vergelijking als PR-comment (geen `checks: write`, dus geen Check Run); bij regressie waarschuwing, merge niet geblokkeerd.
