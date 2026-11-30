@@ -369,15 +369,17 @@ def derive_carry(git: Git, reviewed: str, live: str) -> str:
 
 
 def _carry_candidates(live_sha: str, comments: list[dict[str, Any]]) -> list[str]:
-    """Reviewed heads named by records on this PR, newest carrier first, live head excluded."""
+    """Reviewed heads named by records on this PR, newest carrier first, live head excluded.
+
+    A head named only by an outside account is listed too and never carries: `evaluate` judges
+    each candidate with `_evaluate_head`, which reads trusted carriers only, and moves on.
+    """
     seen: dict[str, int] = {}
     for position, comment in enumerate(comments):
         if not isinstance(comment, dict):
             continue
         body = str(comment.get("body") or "")
         if MARKER not in body:
-            continue
-        if not record_author_trusted(comment.get("author_association")):
             continue
         try:
             record = extract_record(body)
