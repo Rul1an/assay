@@ -156,7 +156,7 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
         self.assert_mutation_bites(workflow=replace_once(
             self.workflow, contract.CHECKOUT_ACTION, "actions/checkout@main"))
 
-    # Host-capability gatekeeper runs from the PR's base (outside-audit F-005).
+    # Host-capability gatekeeper runs from the PR's base.
     HOST_CHECKER_PR = 'python3 .trusted-base/scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"'
 
     def test_host_trusted_checkout_is_required(self) -> None:
@@ -209,7 +209,7 @@ class ReviewRecordWorkflowMutations(unittest.TestCase):
                     "      - name: Witness trusted base\n" + extra))
 
     def test_host_proof_step_cannot_be_skipped(self) -> None:
-        # Review finding F005-VALIDATE-NEUTRALIZE: the judging step itself, not only its run line.
+        # The judging step itself, not only its run line.
         for extra in ("        if: false\n", "        continue-on-error: true\n",
                       "        timeout-minutes: 1\n"):
             with self.subTest(extra=extra):

@@ -302,8 +302,7 @@ def _host_trusted_base_problems(text: str) -> list[str]:
         ) != ("bash", f"python3 {HOST_CHECKER} --self-test"):
             raise AssertionError("host checker self-test must run the base checker")
         # The judging step is pinned whole: keys, environment and every run line. A run-line pin
-        # alone let `if: false` or `continue-on-error: true` on this step pass (review finding
-        # F005-VALIDATE-NEUTRALIZE).
+        # alone let `if: false` or `continue-on-error: true` on this step pass.
         validate = steps[at[4]]
         entries = _direct_mapping(validate)
         if frozenset(entries) != frozenset({"name", "shell", "env", "run"}):
