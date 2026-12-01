@@ -403,3 +403,33 @@ fn content_hash_scope_uses_registered_schema_identity() {
     let json = serde_json::to_value(&scope).expect("serialize");
     assert!(json.get("digest_profile").is_none());
 }
+
+/// `evidence diff` compares some unbound fields by value and leaves the rest out on purpose. The
+/// two lists must be exactly the unbound set, with no field in both and none forgotten, so a new
+/// unbound field cannot pass the diff unmentioned.
+#[test]
+fn diff_compared_and_not_compared_partition_the_unbound_fields() {
+    use assay_evidence::diff::{OUTSIDE_RUN_ROOT_COMPARED, OUTSIDE_RUN_ROOT_NOT_COMPARED};
+    let compared: BTreeSet<&str> = OUTSIDE_RUN_ROOT_COMPARED.iter().copied().collect();
+    let not_compared: BTreeSet<&str> = OUTSIDE_RUN_ROOT_NOT_COMPARED.iter().copied().collect();
+    assert_eq!(
+        compared.len(),
+        OUTSIDE_RUN_ROOT_COMPARED.len(),
+        "duplicate in compared"
+    );
+    assert_eq!(
+        not_compared.len(),
+        OUTSIDE_RUN_ROOT_NOT_COMPARED.len(),
+        "duplicate in not compared"
+    );
+    assert!(
+        compared.is_disjoint(&not_compared),
+        "a field is both compared and not"
+    );
+    let union: BTreeSet<&str> = compared.union(&not_compared).copied().collect();
+    let unbound: BTreeSet<&str> = UNBOUND.iter().copied().collect();
+    assert_eq!(
+        union, unbound,
+        "the diff lists must be exactly the unbound fields"
+    );
+}

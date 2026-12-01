@@ -62,7 +62,7 @@ Any modification changes the ID. Tamper-evident by design.
 ### Comparing Bundles
 
 `assay evidence diff` verifies both bundles, then compares the retained verified events
-on two layers:
+on three layers:
 
 - **Retained events by content id.** Every event carries a verified `content_hash` over its
   type, subject and payload; `run_root` binds the ordered sequence of those hashes. The report
@@ -71,12 +71,18 @@ on two layers:
   equal roots that they do not.
 - **Subject projections.** Added and removed `.net`, `.fs` and `.process` subjects (hosts,
   paths, process names), as before.
+- **Outside `run_root`.** Values the content hash does not bind (the manifest producer, unknown
+  manifest keys, and per content id the event's source, producer, privacy flags and digest
+  sidecars), compared by value and not authenticated; `outside_run_root.differing` in JSON.
 
-The output ends with one of two lines:
+Before that line it names the values outside `run_root` that differ, or says none of the
+compared ones does; run identity and time are not compared. The output ends with one of these
+lines:
 
 ```
-No differences in retained verified events: run_root equal.
+No differences in retained verified events by content id: run_root equal.
 Retained verified events differ: run_root differs; 1 added, 1 removed by content id.
+Retained verified events differ: run_root differs; no content id added or removed (order or multiplicity differs).
 ```
 
 Equal projections with a differing `run_root` are reported as differing, never as clean.
@@ -84,7 +90,7 @@ Absence and completeness are not established: the comparison covers what both bu
 retained, not what happened. Exit code is `0` whenever both bundles verify and the comparison
 completes, with or without differences; a bundle that fails to open or verify is an error.
 `--format json` carries the same data under `retained_events` (`run_root_equal`, `added`,
-`removed`) next to the existing subject sets.
+`removed`) and `outside_run_root` (`differing`), next to the existing subject sets.
 
 ### BYOS Storage
 
