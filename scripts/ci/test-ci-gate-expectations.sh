@@ -222,15 +222,13 @@ if required in rustdoc_commands(mutated):
     sys.exit(1)
 PY
 python3 - "$WORKFLOW" <<'PY' \
-  || fail "a release or installer contract job does not actively run its contract tests"
+  || fail "the release asset contract job does not actively run both contract tests"
 import sys
 
 lines = open(sys.argv[1]).read().splitlines()
 
 
 def job_section(source, name):
-    if f"  {name}:" not in source:
-        raise ValueError(f"ci.yml defines no job {name}")
     start = source.index(f"  {name}:")
     end = next(
         (
@@ -245,78 +243,174 @@ def job_section(source, name):
     return source[start:end]
 
 
-def active_commands(source, job):
+def active_commands(source):
     return {
         line.strip()
-        for line in job_section(source, job)
+        for line in job_section(source, "release-asset-contract")
         if line.startswith("          ") and not line.lstrip().startswith("#")
     }
 
 
-def validate_contract(source, job, required):
-    section = job_section(source, job)
-    commands = active_commands(source, job)
-    missing = [command for command in required if command not in commands]
-    if missing:
-        raise ValueError(f"{job}: contract command is not active: {missing}")
+def validate_release_contract(source):
+    section = job_section(source, "release-asset-contract")
+    commands = active_commands(source)
+    if any(command not in commands for command in required):
+        raise ValueError("release asset contract command is not active")
     for line in section:
         key = line.strip().split(":", 1)[0]
         if key in {"if", "continue-on-error"}:
-            raise ValueError(f"{job} may not use {key}")
+            raise ValueError(f"release asset contract may not use {key}")
 
 
-# Each required contract job, the heading of a step in it, and the commands that must run there.
-# `installer-contract` runs scripts/install.sh's behavioural contracts, which reached CI only
-# through the advisory `Lint (pre-commit)` job before it existed. It is a job of its own rather
-# than a step of `release-asset-contract`: that job's Windows leg cannot run the installer's live
-# transport cases, and the rule below forbids the `if:` that would scope a step to one leg.
-contracts = (
-    (
-        "release-asset-contract",
-        "      - name: Verify portable checksum production and flat download layout",
-        (
-            "bash scripts/ci/test-write-sha256-sidecar.sh",
-            "bash scripts/ci/test-release-assets.sh",
-        ),
-    ),
-    (
-        "installer-contract",
-        "      - name: Verify installer version normalization contract",
-        (
-            "bash scripts/ci/test-install-version-normalization.sh",
-            "bash scripts/ci/test-install-release-verification.sh",
-        ),
-    ),
+required = (
+    "bash scripts/ci/test-write-sha256-sidecar.sh",
+    "bash scripts/ci/test-release-assets.sh",
 )
+validate_release_contract(lines)
 
-for job, heading, required in contracts:
+# Pin the no-op failure mode: a commented command is documentation, not an
+# executed contract. The independent gate self-test must notice even though
+# the release-asset-contract job would still exit successfully.
+commented = [
+    line.replace(command, f"# {command}", 1) if line.strip() == command else line
+    for line in lines
+    for command in (required[0],)
+]
+mutations = [commented]
+
+# A present command can still be skipped or made non-blocking by step/job
+# controls. Both are fail-open for a required contract and must be rejected.
+step_at = lines.index(
+    "      - name: Verify portable checksum production and flat download layout"
+)
+for control in ("        if: false", "        continue-on-error: true"):
+    mutations.append(lines[: step_at + 1] + [control] + lines[step_at + 1 :])
+
+for mutated in mutations:
     try:
-        validate_contract(lines, job, required)
-    except ValueError as exc:
-        raise SystemExit(str(exc))
-
-    # Pin the no-op failure mode: a commented command is documentation, not an
-    # executed contract. The independent gate self-test must notice even though
-    # the job would still exit successfully. Every command, not only the first.
-    mutations = [
-        [line.replace(command, f"# {command}", 1) if line.strip() == command else line
-         for line in lines]
-        for command in required
-    ]
-
-    # A present command can still be skipped or made non-blocking by step/job
-    # controls. Both are fail-open for a required contract and must be rejected.
-    step_at = lines.index(heading)
-    for control in ("        if: false", "        continue-on-error: true"):
-        mutations.append(lines[: step_at + 1] + [control] + lines[step_at + 1 :])
-
-    for mutated in mutations:
-        try:
-            validate_contract(mutated, job, required)
-        except ValueError:
-            continue
-        raise SystemExit(f"{job}: contract bypass mutation passed")
+        validate_release_contract(mutated)
+    except ValueError:
+        continue
+    raise SystemExit("release asset contract bypass mutation passed")
 PY
+# `installer-contract` runs scripts/install.sh's behavioural contracts, which reached CI only
+# through the advisory `Lint (pre-commit)` job before it existed. It is pinned as the object the
+# runner reads, not as lines of text: the text pin above accepts `exit 0` ahead of a command, and
+# neither form of text pin sees a step `env:` naming INSTALLER, which points both contracts at
+# another file while every command line stays active. Each of those parses to a different job.
+# Same load shape as scripts/ci/test-ci-job-timeouts-contract.sh. A workflow-level `env:` or
+# `defaults:` that would disarm every job alike is out of this pin's scope, as it is for the
+# golden-path job's pin, with one exception: the variables these two scripts read to choose what
+# they judge may not be set at workflow level either.
+ruby -EUTF-8:UTF-8 - "$WORKFLOW" <<'RUBY' \
+  || fail "installer-contract is not the closed job that runs both installer contracts"
+require "yaml"
+
+doc = YAML.safe_load_file(ARGV.fetch(0), aliases: false)
+abort "ci.yml must be a mapping" unless doc.is_a?(Hash)
+jobs = doc["jobs"]
+abort "ci.yml has no jobs mapping" unless jobs.is_a?(Hash)
+
+CONTRACT_STEPS = [
+  ["Verify installer version normalization contract",
+   "bash scripts/ci/test-install-version-normalization.sh"],
+  ["Verify installer release verification contract",
+   "bash scripts/ci/test-install-release-verification.sh"],
+].freeze
+# What the two scripts read from the environment to decide which installer, hook checker and
+# pre-commit config they judge.
+SUBJECT_VARIABLES = %w[INSTALLER HOOK_CHECKER PRECOMMIT_CONFIG].freeze
+
+def check(condition, message)
+  raise ArgumentError, "installer-contract: #{message}" unless condition
+end
+
+def validate(workflow, job)
+  workflow_env = workflow["env"].is_a?(Hash) ? workflow["env"] : {}
+  check((workflow_env.keys & SUBJECT_VARIABLES).empty?,
+        "workflow env may not set #{SUBJECT_VARIABLES.join('/')}")
+  check(job.is_a?(Hash), "job is not defined")
+  check(job.keys.sort == %w[name permissions runs-on steps timeout-minutes],
+        "keys must be exactly name/runs-on/timeout-minutes/permissions/steps, got #{job.keys.inspect}")
+  check(job["runs-on"] == "ubuntu-24.04", "must run on ubuntu-24.04, got #{job['runs-on'].inspect}")
+  check(job["permissions"] == { "contents" => "read" }, "permissions must be exactly contents: read")
+  steps = job["steps"]
+  check(steps.is_a?(Array) && steps.length == 2 + CONTRACT_STEPS.length,
+        "steps must be checkout, setup-python and the #{CONTRACT_STEPS.length} contract steps")
+  checkout, python = steps[0], steps[1]
+  check(checkout.is_a?(Hash) && checkout.keys.sort == %w[uses with] &&
+        checkout["uses"].to_s.start_with?("actions/checkout@") &&
+        checkout["with"] == { "persist-credentials" => false },
+        "step 0 must check out the tree under test with persist-credentials: false and nothing else")
+  check(python.is_a?(Hash) && python.keys.sort == %w[name uses with] &&
+        python["uses"].to_s.start_with?("actions/setup-python@") &&
+        python["with"] == { "python-version" => "3.12" },
+        "step 1 must set up python 3.12 and nothing else")
+  CONTRACT_STEPS.each_with_index do |(name, command), offset|
+    want = { "name" => name, "shell" => "bash", "run" => "set -euo pipefail\n#{command}\n" }
+    got = steps[2 + offset]
+    check(got == want, "step #{2 + offset} must be exactly #{want.inspect}, got #{got.inspect}")
+  end
+end
+
+begin
+  validate(doc, jobs["installer-contract"])
+rescue ArgumentError => e
+  abort e.message
+end
+
+# Every way found to keep the commands in place while the job stops judging the tree under test.
+# Each must be refused; a mutant this accepts is a hole in the pin.
+def mutant(doc)
+  copy = Marshal.load(Marshal.dump(doc))
+  yield copy, copy["jobs"]["installer-contract"]
+  copy
+end
+
+release = 3 # checkout, setup-python, normalization, then release verification
+release_run = "set -euo pipefail\nbash scripts/ci/test-install-release-verification.sh"
+mutants = {
+  "exit 0 ahead of the command" =>
+    mutant(doc) { |_, j| j["steps"][release]["run"] = "set -euo pipefail\nexit 0\nbash scripts/ci/test-install-release-verification.sh\n" },
+  "command made non-blocking with || true" =>
+    mutant(doc) { |_, j| j["steps"][release]["run"] = "#{release_run} || true\n" },
+  "command narrowed to --live-only" =>
+    mutant(doc) { |_, j| j["steps"][release]["run"] = "#{release_run} --live-only\n" },
+  "step env points the contract at another installer" =>
+    mutant(doc) { |_, j| j["steps"][release]["env"] = { "INSTALLER" => "scripts/install-known-good.sh" } },
+  "job env points the contract at another installer" =>
+    mutant(doc) { |_, j| j["env"] = { "INSTALLER" => "scripts/install-known-good.sh" } },
+  "workflow env points the contract at another installer" =>
+    mutant(doc) { |w, _| w["env"] = (w["env"] || {}).merge("INSTALLER" => "scripts/install-known-good.sh") },
+  "job defaults swap the shell" =>
+    mutant(doc) { |_, j| j["defaults"] = { "run" => { "shell" => "bash -c true {0}" } } },
+  "step shell swapped" =>
+    mutant(doc) { |_, j| j["steps"][release]["shell"] = "bash -c true {0}" },
+  "step continue-on-error" =>
+    mutant(doc) { |_, j| j["steps"][release]["continue-on-error"] = true },
+  "job continue-on-error" =>
+    mutant(doc) { |_, j| j["continue-on-error"] = true },
+  "job if: false" =>
+    mutant(doc) { |_, j| j["if"] = "false" },
+  "checkout of another ref" =>
+    mutant(doc) { |_, j| j["steps"][0]["with"]["ref"] = "main" },
+  "extra step restores the installer before the contracts run" =>
+    mutant(doc) { |_, j| j["steps"].insert(2, { "name" => "Restore", "shell" => "bash", "run" => "git checkout HEAD~1 -- scripts/install.sh\n" }) },
+  "contract step dropped" =>
+    mutant(doc) { |_, j| j["steps"].delete_at(release) },
+  "job removed" =>
+    mutant(doc) { |w, _| w["jobs"].delete("installer-contract") },
+}
+mutants.each do |label, mutated|
+  begin
+    validate(mutated, mutated["jobs"]["installer-contract"])
+  rescue ArgumentError
+    next
+  end
+  abort "installer-contract pin accepted the mutant: #{label}"
+end
+puts "installer-contract job pin=pass (#{mutants.size} mutants refused)"
+RUBY
 if sed -n '/^run_gate()/,/^}/p' "$0" | grep -qE '(PUBLIC_MSRV|RUSTDOC)_RESULT=success'; then
   fail "run_gate must not inject a successful MSRV or rustdoc result into every scenario"
 fi
