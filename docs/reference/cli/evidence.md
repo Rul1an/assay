@@ -603,6 +603,22 @@ To compare the resulting Trust Basis artifact against another run, use
 
 ---
 
+## Unverified Manifest Keys
+
+`manifest.json` is bound into neither `run_root` nor `bundle_id`, and the
+[Evidence Contract](../../spec/EVIDENCE-CONTRACT-v1.md) requires verify to accept keys it does not
+define. Such keys are therefore accepted and named, never refused:
+
+- `assay evidence verify` adds a stderr line after `OK`:
+  `Unverified manifest keys (accepted, not checked): /extra_unverified, /producer/certified`
+- `assay evidence show` adds an `Unverified:` line to its table and a `manifest_unrecognised_keys`
+  array to `--format json`.
+
+Keys are RFC 6901 JSON pointers. A `files` entry for any member other than `events.ndjson` is
+listed too, since a v1 archive holds no such member and nothing checks it. A bundle Assay wrote
+has no such keys and prints exactly what it did before. The values behind these keys are
+producer claims: naming them does not make them verified.
+
 ## Diff Two Bundles
 
 ```bash
