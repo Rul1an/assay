@@ -2838,6 +2838,193 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
             "positive control: the probe must be able to discriminate",
         )
 
+    # ---- conformance_run.v2 and candidate_capture.v1: the case count is the corpus's ----------
+    #
+    # v1 run records and v0 captures fixed the corpus size at fourteen. candidate.5 has sixteen
+    # vectors, and moving that literal in place would have made one schema identity name two
+    # resources, which is what ERRATA.md records for candidate.1 to candidate.4. The new
+    # identities read the count off the corpus digest the document itself carries, so a document
+    # cannot claim a count that nothing binds.
+
+    def v2_report(self, name: str) -> dict:
+        capture = self.valid_capture(name)
+        output = self.root / f"{name}-report.json"
+        result = self.score_capture(capture, output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(output.read_text(encoding="utf-8"))
+
+    def test_scorer_emits_v2_bound_to_the_scored_corpus(self) -> None:
+        manifest = json.loads((CORPUS_DIR / "MANIFEST.json").read_text(encoding="utf-8"))
+        report = self.v2_report("v2-emitted")
+        self.assertEqual(report["schema"], "assay.privileged_mcp_action.conformance_run.v2")
+        self.assertEqual(report["schema"], validate_run_record.RUN_SCHEMA)
+        self.assertEqual(report["source_corpus_digest"], manifest["corpus_digest"])
+        self.assertEqual(len(report["cases"]), len(manifest["vectors"]))
+        validate_run_record.validate_run_record(report)
+
+    def test_v2_record_with_the_wrong_count_for_its_corpus_is_refused(self) -> None:
+        report = self.v2_report("v2-short")
+        expected = len(report["cases"])
+        dropped = report["cases"].pop()
+        # Keep every internal total consistent, so the only defect left is the count against
+        # the corpus the record names.
+        report["summary"]["total"] -= 1
+        report["summary"][dropped["status"]] -= 1
+        report["summary"]["review_warnings"] -= len(dropped.get("review_warnings", []))
+        message = "run has %d cases; corpus %s has %d" % (
+            expected - 1,
+            report["source_corpus_digest"],
+            expected,
+        )
+        with self.assertRaisesRegex(ValueError, "^" + re.escape(message) + "$"):
+            validate_run_record.validate_run_record(report)
+
+    def test_v2_record_naming_an_unknown_corpus_is_refused(self) -> None:
+        report = self.v2_report("v2-unknown")
+        unknown = "sha256:" + "ab" * 32
+        report["source_corpus_digest"] = unknown
+        # The count is still right for the real corpus: the digest alone must refuse it, and with
+        # a reason that is not the count's.
+        with self.assertRaisesRegex(
+            ValueError,
+            "^"
+            + re.escape(
+                "source_corpus_digest %s names no corpus a %s record can be scored against"
+                % (unknown, validate_run_record.RUN_SCHEMA)
+            )
+            + "$",
+        ):
+            validate_run_record.validate_run_record(report)
+
+    def test_capture_v0_is_refused_as_an_unsupported_schema(self) -> None:
+        document = json.loads(self.valid_capture("capture-v0").read_text(encoding="utf-8"))
+        self.assertEqual(document["schema"], "assay.privileged_mcp_action.candidate_capture.v1")
+        document["schema"] = "assay.privileged_mcp_action.candidate_capture.v0"
+        with self.assertRaisesRegex(capture_format.CaptureError, "^unsupported capture schema"):
+            capture_format.validate_capture(document)
+
+    def test_capture_with_the_wrong_count_for_its_corpus_is_refused(self) -> None:
+        document = json.loads(self.valid_capture("capture-short").read_text(encoding="utf-8"))
+        expected = len(document["observations"])
+        document["observations"].pop()
+        message = "capture has %d observations; corpus %s has %d" % (
+            expected - 1,
+            document["source_corpus_digest"],
+            expected,
+        )
+        with self.assertRaisesRegex(capture_format.CaptureError, "^" + re.escape(message) + "$"):
+            capture_format.validate_capture(document)
+
+    def test_capture_naming_an_unknown_corpus_is_refused(self) -> None:
+        document = json.loads(self.valid_capture("capture-unknown").read_text(encoding="utf-8"))
+        unknown = "sha256:" + "cd" * 32
+        document["source_corpus_digest"] = unknown
+        with self.assertRaisesRegex(
+            capture_format.CaptureError,
+            "^"
+            + re.escape(
+                "source_corpus_digest %s names no corpus a %s capture can be scored against"
+                % (unknown, capture_format.CAPTURE_SCHEMA)
+            )
+            + "$",
+        ):
+            capture_format.validate_capture(document)
+
+
+# The one published run record in this repository: pma-v0-repro, fourteen cases, scored against
+# the candidate.4 corpus. It is the reason v1 stays exactly as it was.
+PUBLISHED_V1_RECORD = (
+    REPO_ROOT
+    / "conformance/public-runs/9275ac65b1f2dde89299fcc811c733096b3b5683cb5ed15a8f32560d4580ae27"
+)
+# sha256 of conformance/privileged-mcp-action-v0/report.schema.json on main 329b5e9c1 (blob
+# 5dd56492), the last tree in which that path held the v1 schema.
+V1_SCHEMA_SHA256 = "sha256:45c75646e87ce9cf7f31cdad3f453dbfb51edbe87896bf5e131d310c199698fc"
+
+
+class RunRecordSchemaVersionTests(unittest.TestCase):
+    """v1 keeps its fixed fourteen; v2 takes its count from the corpus it names."""
+
+    def test_published_v1_record_still_validates_under_v1(self) -> None:
+        report = validate_run_record.load_run_record(PUBLISHED_V1_RECORD)
+        self.assertEqual(report["schema"], "assay.privileged_mcp_action.conformance_run.v1")
+        self.assertEqual(report["schema"], validate_run_record.RUN_SCHEMA_V1)
+        self.assertEqual(len(report["cases"]), 14)
+        validate_run_record.validate_run_record(report)
+
+    def test_v1_still_means_exactly_fourteen_cases(self) -> None:
+        report = validate_run_record.load_run_record(PUBLISHED_V1_RECORD)
+        dropped = report["cases"].pop()
+        report["summary"]["total"] -= 1
+        report["summary"][dropped["status"]] -= 1
+        report["summary"]["review_warnings"] -= len(dropped.get("review_warnings", []))
+        with self.assertRaisesRegex(ValueError, "^run must contain 14 cases$"):
+            validate_run_record.validate_run_record(report)
+
+    def test_a_v1_record_relabelled_v2_is_refused_as_an_unknown_corpus(self) -> None:
+        report = validate_run_record.load_run_record(PUBLISHED_V1_RECORD)
+        report["schema"] = validate_run_record.RUN_SCHEMA
+        with self.assertRaisesRegex(ValueError, "names no corpus a .* record can be scored against"):
+            validate_run_record.validate_run_record(report)
+
+    def test_v1_schema_document_is_byte_identical(self) -> None:
+        data = (CORPUS_DIR / "report.v1.schema.json").read_bytes()
+        self.assertEqual(sha256(data), V1_SCHEMA_SHA256)
+        schema = json.loads(data)
+        self.assertEqual(schema["$id"], "urn:assay:schema:privileged-mcp-action:conformance-run:v1")
+        self.assertEqual(
+            schema["properties"]["schema"]["const"], validate_run_record.RUN_SCHEMA_V1
+        )
+        self.assertEqual(schema["properties"]["cases"]["minItems"], 14)
+        self.assertEqual(schema["properties"]["cases"]["maxItems"], 14)
+
+    def assert_count_follows_the_corpus(self, schema: dict, array: str) -> None:
+        """The schema document states the same digest-to-count table the validator uses."""
+        table = validate_run_record.CORPUS_CASE_COUNTS
+        self.assertEqual(
+            schema["properties"]["source_corpus_digest"]["enum"], sorted(table)
+        )
+        stated = {}
+        for clause in schema["allOf"]:
+            digest = clause["if"]["properties"]["source_corpus_digest"]["const"]
+            bounds = clause["then"]["properties"][array]
+            self.assertEqual(bounds["minItems"], bounds["maxItems"])
+            stated[digest] = bounds["minItems"]
+        self.assertEqual(stated, table)
+        self.assertNotIn("minItems", schema["properties"][array])
+        self.assertNotIn("maxItems", schema["properties"][array])
+
+    def test_v2_schema_document_binds_the_count_to_the_corpus(self) -> None:
+        schema = json.loads((CORPUS_DIR / "report.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(schema["$id"], "urn:assay:schema:privileged-mcp-action:conformance-run:v2")
+        self.assertEqual(schema["properties"]["schema"]["const"], validate_run_record.RUN_SCHEMA)
+        self.assertEqual(set(schema["required"]), validate_run_record.TOP_LEVEL_KEYS)
+        self.assert_count_follows_the_corpus(schema, "cases")
+
+    def test_capture_schema_document_binds_the_count_to_the_corpus(self) -> None:
+        schema = json.loads(CAPTURE_SCHEMA_DOC.read_text(encoding="utf-8"))
+        self.assertEqual(
+            schema["$id"], "urn:assay:schema:privileged-mcp-action:candidate-capture:v1"
+        )
+        self.assertEqual(schema["properties"]["schema"]["const"], capture_format.CAPTURE_SCHEMA)
+        self.assert_count_follows_the_corpus(schema, "observations")
+
+    def test_corpus_case_counts_are_bound_to_the_corpus(self) -> None:
+        """The table is the one place a count lives, and it agrees with the corpus it names."""
+        manifest = json.loads((CORPUS_DIR / "MANIFEST.json").read_text(encoding="utf-8"))
+        candidate = json.loads(CANDIDATE_RELEASE.read_text(encoding="utf-8"))
+        table = validate_run_record.CORPUS_CASE_COUNTS
+        self.assertEqual(table[manifest["corpus_digest"]], len(manifest["vectors"]))
+        self.assertEqual(table[candidate["corpus_digest"]], candidate["case_count"])
+        self.assertEqual(
+            validate_run_record.expected_case_count(manifest["corpus_digest"]),
+            len(manifest["vectors"]),
+        )
+        # candidate.4's corpus is a v1 corpus. A v2 document cannot name it.
+        self.assertNotIn(
+            "sha256:cb58ce91863f52e0568742b977f0642158453ec11bbcd25821f9171dccd03342", table
+        )
+
 
 def _uses_pin_line(line: str, pin: str) -> bool:
     """True when `uses:` is exactly `pin`, then only whitespace or a comment."""
