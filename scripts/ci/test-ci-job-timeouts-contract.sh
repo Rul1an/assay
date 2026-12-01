@@ -57,6 +57,7 @@ expected_timeouts = {
   "public-crate-policy" => 10,
   "vendored-packs" => 10,
   "release-asset-contract" => 10,
+  "installer-contract" => 10,
   "published-release-golden-path-contract" => 10,
   "mcp-registry-foundation" => 10,
   "aee-seal-producer-mutations" => 30,
@@ -129,6 +130,7 @@ expected_needs = %w[
   public-crate-policy
   vendored-packs
   release-asset-contract
+  installer-contract
   published-release-golden-path-contract
   mcp-registry-foundation
   aee-seal-producer-mutations
