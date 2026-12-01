@@ -142,19 +142,93 @@ compute_sha256() {
     fi
 }
 
+# Release downloads retry what is transient and nothing else. Transient means an HTTP 408,
+# 429 or 5xx status, or no complete response because the connection failed, timed out or was
+# cut (curl exit 6, 7, 18, 28, 35, 52, 55 or 56). Every other 4xx is an answer: a missing asset
+# stays missing. A body over its cap is not retried, and a checksum or signature failure is not
+# a download failure at all.
+DOWNLOAD_ATTEMPTS=4
+
+download_failure_is_transient() {
+    case "$1" in
+        408|429|5[0-9][0-9]) return 0 ;;
+        4[0-9][0-9]) return 1 ;;
+    esac
+    case "$2" in
+        6|7|18|28|35|52|55|56) return 0 ;;
+    esac
+    return 1
+}
+
+# Every release download goes through here. -f keeps an error body off disk, and -w reports the
+# status even when curl fails: an error page larger than --max-filesize makes curl exit 63
+# before -f can report the 503 behind it. The status is judged before the body is trusted.
+# Returns 0 with the body at $2, or 1 with nothing at $2 and DOWNLOAD_FAILURE describing the
+# last attempt.
+fetch_release_asset() {
+    _fetch_url="$1"
+    _fetch_path="$2"
+    _fetch_limit="${3:-}"
+    _fetch_attempt=1
+    _fetch_delay=2
+    while :; do
+        rm -f "$_fetch_path"
+        _fetch_exit=0
+        if [ -n "$_fetch_limit" ]; then
+            _fetch_status=$(curl -fsSL --max-filesize "$_fetch_limit" -w "%{http_code}" -o "$_fetch_path" "$_fetch_url") || _fetch_exit=$?
+        else
+            _fetch_status=$(curl -fsSL -w "%{http_code}" -o "$_fetch_path" "$_fetch_url") || _fetch_exit=$?
+        fi
+        case "$_fetch_status" in
+            [0-9][0-9][0-9]) ;;
+            *) _fetch_status=000 ;;
+        esac
+        if [ "$_fetch_exit" -eq 0 ] && [ "$_fetch_status" = "200" ]; then
+            if [ ! -f "$_fetch_path" ]; then
+                : > "$_fetch_path"
+            fi
+            if [ -z "$_fetch_limit" ]; then
+                return 0
+            fi
+            # curl before 8.4 applies --max-filesize only to a declared length, so a body sent
+            # without one is measured here before anything reads it.
+            _fetch_bytes=$(wc -c < "$_fetch_path" | tr -d '[:space:]')
+            if [ "$_fetch_bytes" -le "$_fetch_limit" ]; then
+                return 0
+            fi
+            rm -f "$_fetch_path"
+            DOWNLOAD_FAILURE="HTTP 200, response over the ${_fetch_limit}-byte limit (attempt $_fetch_attempt of $DOWNLOAD_ATTEMPTS)"
+            return 1
+        fi
+        rm -f "$_fetch_path"
+        # %{http_code} is the last status curl received; when the request a redirect led to
+        # gets no answer, that is the redirect's own.
+        if [ "$_fetch_status" = "000" ]; then
+            DOWNLOAD_FAILURE="no HTTP response"
+        elif [ "$_fetch_exit" -ne 0 ] && [ "${_fetch_status#3}" != "$_fetch_status" ]; then
+            DOWNLOAD_FAILURE="no HTTP response after an HTTP $_fetch_status redirect"
+        else
+            DOWNLOAD_FAILURE="HTTP $_fetch_status"
+        fi
+        if [ "$_fetch_exit" -ne 0 ]; then
+            DOWNLOAD_FAILURE="$DOWNLOAD_FAILURE, curl exit $_fetch_exit"
+        fi
+        if [ "$_fetch_exit" -eq 63 ]; then
+            DOWNLOAD_FAILURE="$DOWNLOAD_FAILURE, response over the ${_fetch_limit}-byte limit"
+        fi
+        if [ "$_fetch_attempt" -ge "$DOWNLOAD_ATTEMPTS" ] || ! download_failure_is_transient "$_fetch_status" "$_fetch_exit"; then
+            DOWNLOAD_FAILURE="$DOWNLOAD_FAILURE (attempt $_fetch_attempt of $DOWNLOAD_ATTEMPTS)"
+            return 1
+        fi
+        log_warn "Download attempt $_fetch_attempt of $DOWNLOAD_ATTEMPTS failed: $DOWNLOAD_FAILURE. Retrying in ${_fetch_delay}s. URL: $_fetch_url"
+        sleep "$_fetch_delay"
+        _fetch_attempt=$((_fetch_attempt + 1))
+        _fetch_delay=$((_fetch_delay * 2))
+    done
+}
+
 download_file() {
-    _download_url="$1"
-    _download_path="$2"
-    _download_limit="${3:-}"
-    if [ -n "$_download_limit" ]; then
-        _http_code=$(curl -fsSL --max-filesize "$_download_limit" -w "%{http_code}" -o "$_download_path" "$_download_url") || \
-            log_error "Download failed. URL: $_download_url"
-    elif ! _http_code=$(curl -fsSL -w "%{http_code}" -o "$_download_path" "$_download_url"); then
-        log_error "Download failed. URL: $_download_url"
-    fi
-    if [ "$_http_code" != "200" ]; then
-        log_error "Download failed (HTTP $_http_code). URL: $_download_url"
-    fi
+    fetch_release_asset "$@" || log_error "Download failed: $DOWNLOAD_FAILURE. URL: $1"
 }
 
 cosign_is_present() {
@@ -206,15 +280,7 @@ cosign_version_is_fixed() {
 }
 
 download_optional() {
-    _download_url="$1"
-    _download_path="$2"
-    _download_limit="${3:-}"
-    if [ -n "$_download_limit" ]; then
-        _http_code=$(curl -fsSL --max-filesize "$_download_limit" -w "%{http_code}" -o "$_download_path" "$_download_url") || return 1
-    elif ! _http_code=$(curl -fsSL -w "%{http_code}" -o "$_download_path" "$_download_url"); then
-        return 1
-    fi
-    [ "$_http_code" = "200" ]
+    fetch_release_asset "$@"
 }
 
 lookup_manifest_sha256() {
@@ -254,7 +320,7 @@ verify_signed_checksum_manifest() {
 
     if ! download_optional "$_manifest_url" "$_manifest_path" 65536; then
         if [ "$_manifest_required" -eq 1 ]; then
-            log_error "signed checksum verification refused: checksums.txt could not be fetched for $VERSION."
+            log_error "signed checksum verification refused: checksums.txt could not be fetched for $VERSION ($DOWNLOAD_FAILURE)."
         fi
         log_warn "verification=signed_manifest_unavailable reason=checksums.txt_not_published"
         return 0
