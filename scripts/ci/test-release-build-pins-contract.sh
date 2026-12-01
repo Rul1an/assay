@@ -12,10 +12,17 @@
 # The workflow is parsed (Psych, aliases off), never matched as text, and each `run:` script is
 # split into commands with shell comments dropped, so `--locked` moved into a comment counts as
 # absent. The channel comes from rust-toolchain.toml itself; no toolchain version is written here.
+# A `run:` step without `shell:` runs in pwsh on the Windows leg of the build matrix, so the
+# reader also joins PowerShell's backtick-newline continuation, and since Windows environment
+# names ignore case, RUSTUP_TOOLCHAIN is matched in any case and in any word of a script
+# (`$env:RUSTUP_TOOLCHAIN = ...` included); only `RUSTUP_TOOLCHAIN=<channel>` passes.
 #
-# What it does not see: cargo reached through a variable (`$CARGO build`), a script the workflow
-# calls (scripts/verify_lsm_docker.sh, scripts/ci/publish_idempotent.sh), a reusable workflow or
-# composite action, and the toolchain maturin-action selects inside its container for the wheels.
+# What it does not see: a build through a cargo wrapper or indirection (`$CARGO build`,
+# `cross build`, `cargo zigbuild`), a rustc chosen through RUSTC or cargo configuration, a script
+# the workflow calls (scripts/verify_lsm_docker.sh, scripts/ci/publish_idempotent.sh), a reusable
+# workflow or composite action, and the toolchain maturin-action selects inside its container for
+# the wheels. Moving the shipping compile into one of these fails [build-set], because the job
+# then has no visible build; adding one beside the visible build does not.
 # Words are matched over-inclusively: `cargo` anywhere in a command, including inside a quoted
 # argument such as `bash -c "cargo build"`, counts as an invocation, so an `echo` that mentions
 # a bare `cargo build` fails this contract rather than slipping past it.
@@ -75,10 +82,11 @@ def problem(tag, message)
   $problems << "[#{tag}] #{message}"
 end
 
-# Split a POSIX shell script into commands (arrays of words). Quotes are removed, `#` at the start
-# of a word ends the line, and newlines, `;`, `&`, `|`, `(`, `)`, `<` and `>` end a word; all but
-# the redirections also end a command. Backslash-newline joins lines. This is a reader for this
-# contract, not a shell: it errs towards seeing more commands, never fewer.
+# Split a shell script into commands (arrays of words). Quotes are removed, `#` at the start of a
+# word ends the line, and newlines, `;`, `&`, `|`, `(`, `)`, `<` and `>` end a word; all but the
+# redirections also end a command. Backslash-newline (POSIX) and backtick-newline (PowerShell)
+# join lines. This is a reader for this contract, not a shell: it errs towards seeing more
+# commands, never fewer.
 def commands(script)
   cmds = [[]]
   word = nil
@@ -111,6 +119,9 @@ def commands(script)
     elsif c == "#" && word.nil?
       i += 1 while i < chars.length && chars[i] != "\n"
       next
+    elsif c == "`" && chars[i + 1] == "\n"
+      flush.call
+      i += 1
     elsif c == " " || c == "\t"
       flush.call
     elsif c == "<" || c == ">"
@@ -172,10 +183,12 @@ def rustup_selection(words)
 end
 
 def check_env(scope, env, channel)
-  return unless env.is_a?(Hash) && env.key?("RUSTUP_TOOLCHAIN")
-  value = env["RUSTUP_TOOLCHAIN"]
-  return if value == channel
-  problem("toolchain-drift", "#{scope} env sets RUSTUP_TOOLCHAIN=#{value.inspect}, not the pinned #{channel}")
+  return unless env.is_a?(Hash)
+  env.each do |key, value|
+    next unless key.to_s.upcase == "RUSTUP_TOOLCHAIN"
+    next if key == "RUSTUP_TOOLCHAIN" && value == channel
+    problem("toolchain-drift", "#{scope} env sets #{key}=#{value.inspect}, not RUSTUP_TOOLCHAIN=#{channel}")
+  end
 end
 
 check_env("workflow", doc["env"], channel)
@@ -212,9 +225,9 @@ jobs.each do |job_id, job|
         problem("toolchain-drift", "#{where} selects toolchain #{selected.inspect} through rustup, not the pinned #{channel}")
       end
       words.each do |w|
-        next unless w.start_with?("RUSTUP_TOOLCHAIN=")
+        next unless w.upcase.include?("RUSTUP_TOOLCHAIN")
         next if w == "RUSTUP_TOOLCHAIN=#{channel}"
-        problem("toolchain-drift", "#{where} sets #{w.inspect}, not the pinned #{channel}")
+        problem("toolchain-drift", "#{where} names #{w.inspect}; only RUSTUP_TOOLCHAIN=#{channel} is allowed")
       end
       cargo_invocations(words).each do |override, subcommand, args|
         first_cargo_at ||= index
@@ -295,6 +308,15 @@ when "rustup-toolchain-env-job"
   (jobs.fetch("build")["env"] ||= {})["RUSTUP_TOOLCHAIN"] = "stable"
 when "rustup-toolchain-github-env"
   build["run"] = %(echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"\n#{build.fetch("run")})
+when "pwsh-continued-second-step"
+  steps = jobs.fetch("build").fetch("steps")
+  steps.insert(steps.index(build) + 1, {"name" => "Build again", "run" => "cargo `\n  build --release --package assay-cli\n"})
+when "rustup-toolchain-lowercase-job-env"
+  (jobs.fetch("build")["env"] ||= {})["rustup_toolchain"] = "stable"
+when "rustup-toolchain-lowercase-github-env"
+  build["run"] = %(echo "rustup_toolchain=stable" >> "$GITHUB_ENV"\n#{build.fetch("run")})
+when "rustup-toolchain-pwsh-env"
+  build["run"] = %($env:RUSTUP_TOOLCHAIN = "stable"\n#{build.fetch("run")})
 when "build-moved-to-script"
   build["run"] = "bash scripts/ci/build-release.sh"
 when /\Astable-(.+)\z/
@@ -341,8 +363,12 @@ RUBY
     echo "ok    control ${name} passes"
   }
 
+  local channel
+  channel="$(read_channel "${TOOLCHAIN_FILE}")"
   control global-locked 'cargo --locked build --release --target ${{ matrix.target }} --package assay-cli'
   control continued-locked $'cargo build --release \\\n  --locked \\\n  --package assay-cli # build the CLI'
+  control pwsh-continued-locked $'cargo build --release `\n  --locked --package assay-cli'
+  control pinned-rustup-env "RUSTUP_TOOLCHAIN=${channel} cargo build --release --locked --package assay-cli"
 
   mutate locked-in-comment unlocked-build
   mutate locked-in-yaml-comment-line unlocked-build
@@ -357,6 +383,10 @@ RUBY
   mutate rustup-override-stable toolchain-drift
   mutate rustup-toolchain-env-job toolchain-drift
   mutate rustup-toolchain-github-env toolchain-drift
+  mutate pwsh-continued-second-step unlocked-build
+  mutate rustup-toolchain-lowercase-job-env toolchain-drift
+  mutate rustup-toolchain-lowercase-github-env toolchain-drift
+  mutate rustup-toolchain-pwsh-env toolchain-drift
   mutate build-moved-to-script build-set
   local job
   for job in build build-mcp-server-linux release verify-lsm-blocking publish-crates; do
