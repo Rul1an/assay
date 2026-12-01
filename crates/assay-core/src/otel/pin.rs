@@ -1,7 +1,14 @@
 //! One GenAI semantic-convention pin for emit and ingest.
 //!
-//! The dedicated repository has no release. A pin is a commit plus the attribute
-//! table that commit defines, not a floating version label.
+//! A pin is a commit plus the attribute table that commit defines, not a floating version label.
+//!
+//! The pinned commit predates the repository's first release. `v0.1.0` (2026-11-21, tag commit
+//! `d0e74ba6c48bcc4ded473b1828a8212f06b23753`) renames one attribute the MCP ingest reads:
+//! `rpc.response.status_code` became `rpc.status_code`. The ingest decoder reads both names and
+//! refuses a span that states both with different values. The pin itself stays on the commit:
+//! [`require_known_semconv_version`] refuses every other revision, and the release also drops
+//! names in the pinned attribute table, so moving it means re-deriving that table and the fixture
+//! lockfiles against the release.
 
 /// Repository and commit Assay's emit and ingest surfaces share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
