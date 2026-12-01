@@ -4,7 +4,8 @@
 //! reaches the terminal, so it stays one cell on one line; content ids are printed as verified (they are `sha256:` hex by construction).
 //! The closing line is one of three fixed sentences pinned by
 //! `tests/evidence_diff_stdout_contract.rs`, and the differs sentence is emitted whenever the
-//! verified `run_root`s differ, whatever the subject projections say (#3037).
+//! verified `run_root`s differ, whatever the subject projections say (#3037). The sentence before
+//! it names the values outside `run_root` that differ, compared by value and not authenticated.
 
 use assay_evidence::diff::{BundleComparison, DiffSet, EventDiff, EventRef};
 use assay_evidence::sanitize::sanitize_terminal_line;
@@ -47,9 +48,24 @@ pub(super) fn render_human(comparison: &BundleComparison) {
     print_diff_set("Processes", &report.processes);
     print_event_diff(&comparison.retained_events);
 
+    // Before the closing line, so the line a reader stops at stays one of the fixed sentences.
+    let outside = &comparison.outside_run_root;
+    if outside.is_empty() {
+        eprintln!(
+            "Outside run_root (compared by value, not authenticated): no compared field differs; \
+             run identity and event time not compared."
+        );
+    } else {
+        eprintln!(
+            "Outside run_root (compared by value, not authenticated): {} differ; run identity and \
+             event time not compared.",
+            outside.differing.join(", ")
+        );
+    }
+
     let events = &comparison.retained_events;
     if events.is_empty() {
-        eprintln!("No differences in retained verified events: run_root equal.");
+        eprintln!("No differences in retained verified events by content id: run_root equal.");
     } else if events.added.is_empty() && events.removed.is_empty() {
         eprintln!(
             "Retained verified events differ: run_root differs; no content id added or removed \
