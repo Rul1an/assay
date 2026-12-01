@@ -1,7 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:assay:schema:privileged-mcp-action:conformance-run:v1",
+  "$id": "urn:assay:schema:privileged-mcp-action:conformance-run:v2",
   "title": "Privileged MCP Action v0 conformance run",
+  "description": "conformance_run.v2. The case count is the count of the corpus that source_corpus_digest names, and only corpora listed here can be named. conformance_run.v1 (report.v1.schema.json) fixed the count at fourteen and remains the schema for records scored against that corpus.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -20,9 +21,28 @@
     "non_claims",
     "capture_sha256"
   ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "source_corpus_digest": {
+            "const": "sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "cases": {
+            "minItems": 16,
+            "maxItems": 16
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "schema": {
-      "const": "assay.privileged_mcp_action.conformance_run.v1"
+      "const": "assay.privileged_mcp_action.conformance_run.v2"
     },
     "profile": {
       "const": "privileged-mcp-action/v0"
@@ -31,7 +51,10 @@
       "const": "privileged-mcp-action-v0"
     },
     "source_corpus_digest": {
-      "$ref": "#/$defs/sha256"
+      "$ref": "#/$defs/sha256",
+      "enum": [
+        "sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5"
+      ]
     },
     "rendered_set_digest": {
       "$ref": "#/$defs/sha256"
@@ -153,8 +176,6 @@
     },
     "cases": {
       "type": "array",
-      "minItems": 14,
-      "maxItems": 14,
       "items": {
         "oneOf": [
           {

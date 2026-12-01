@@ -23,16 +23,30 @@ from implementations import (  # noqa: E402
 from strict_json import MAX_JSON_DEPTH, load_strict_object  # noqa: E402
 
 
-RUN_SCHEMA = "assay.privileged_mcp_action.conformance_run.v1"
+# The schema the scorer writes. A v2 record takes its case count from the corpus it names.
+RUN_SCHEMA = "assay.privileged_mcp_action.conformance_run.v2"
+# Still accepted, unchanged, for records scored against the fourteen-case corpus. One is
+# published in conformance/public-runs/, and v1's schema document is report.v1.schema.json.
+RUN_SCHEMA_V1 = "assay.privileged_mcp_action.conformance_run.v1"
+V1_CASE_COUNT = 14
 PROFILE = "privileged-mcp-action/v0"
 # Captured from the capture document, never reconstructed from PROFILE.
 SUITE = "privileged-mcp-action-v0"
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
-# Kept beside the other corpus-shape constants rather than written into the checks, which is how
-# "13" survived in seven separate files after the corpus grew: two scripts, this one's own checks,
-# a JSON schema, a Rust test, a Python test, two workflows and the profile spec.
-EXPECTED_CASE_COUNT = 14
 SHA256 = re.compile(r"^sha256:[0-9a-f]{64}$")
+# Every corpus a v2 run record or a v1 capture can be scored against, by the digest the pack,
+# the capture and the record all carry, mapped to its case count. This is the one place a corpus
+# size is written down. v1 and capture v0 fixed it at fourteen, and growing the corpus to
+# sixteen would have meant changing that literal under an unchanged schema identity, which is
+# the defect ERRATA.md records for candidate.1 to candidate.4. A new corpus adds a row here and
+# the matching `allOf` clause in report.schema.json and capture.schema.json; the activation-kit
+# tests hold all three to this table and the table to MANIFEST.json. Digest-to-count carries no
+# expected outcome, so the capture host may read it.
+CORPUS_CASE_COUNTS = {
+    # candidate.5: 7 accept, 9 reject.
+    "sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5": 16,
+}
+MAX_CASE_COUNT = max(CORPUS_CASE_COUNTS.values())
 STATUSES = {"match", "mismatch", "execution_error", "harness_error"}
 CLAIM_NAMES = {
     "policy_decision_recorded",
@@ -93,6 +107,27 @@ TOP_LEVEL_KEYS = {
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise ValueError(message)
+
+
+def expected_case_count(
+    source_corpus_digest: object, *, document: str = RUN_SCHEMA + " record"
+) -> int:
+    """The case count a document must carry, or a refusal naming the unknown corpus.
+
+    Every count check asks this function rather than the table, so a record, a capture and a pack
+    cannot disagree about what one digest means.
+    """
+    count = (
+        CORPUS_CASE_COUNTS.get(source_corpus_digest)
+        if isinstance(source_corpus_digest, str)
+        else None
+    )
+    require(
+        count is not None,
+        f"source_corpus_digest {source_corpus_digest} names no corpus a {document} "
+        "can be scored against",
+    )
+    return count
 
 
 def implementation_record(declared: dict[str, Any]) -> dict[str, Any]:
@@ -264,7 +299,8 @@ def validate_normative_surface(value: dict[str, Any]) -> None:
 
 
 def validate_run_record(report: dict[str, Any]) -> None:
-    require(report.get("schema") == RUN_SCHEMA, "unsupported schema")
+    schema = report.get("schema")
+    require(schema in (RUN_SCHEMA, RUN_SCHEMA_V1), "unsupported schema")
     require(set(report) == TOP_LEVEL_KEYS, "run record has missing or surplus fields")
     require(report["profile"] == PROFILE, "run record profile mismatch")
     require(report["suite"] == SUITE, "run record suite mismatch")
@@ -337,12 +373,24 @@ def validate_run_record(report: dict[str, Any]) -> None:
     )
 
     cases = report["cases"]
-    require(
-        isinstance(cases, list) and len(cases) == EXPECTED_CASE_COUNT,
-        f"run must contain {EXPECTED_CASE_COUNT} cases",
-    )
+    if schema == RUN_SCHEMA_V1:
+        # v1 is read exactly as it was written: fourteen cases, whatever corpus it names.
+        case_count = V1_CASE_COUNT
+        require(
+            isinstance(cases, list) and len(cases) == case_count,
+            f"run must contain {case_count} cases",
+        )
+    else:
+        # The corpus first, so an unknown corpus is refused as unknown and not as a count.
+        case_count = expected_case_count(report["source_corpus_digest"])
+        require(isinstance(cases, list), "cases must be a list")
+        require(
+            len(cases) == case_count,
+            "run has %d cases; corpus %s has %d"
+            % (len(cases), report["source_corpus_digest"], case_count),
+        )
     require(all(isinstance(case, dict) for case in cases), "each case must be an object")
-    expected_ids = [f"case-{index:03d}" for index in range(1, EXPECTED_CASE_COUNT + 1)]
+    expected_ids = [f"case-{index:03d}" for index in range(1, case_count + 1)]
     require(
         [case.get("case_id") for case in cases] == expected_ids,
         "case ids must be complete and ordered",
