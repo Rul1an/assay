@@ -93,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           PACK="$RUNNER_TEMP/oci-downloads/privileged-mcp-action-v0-clean-room.tar.gz"
-          OUTPUT="$RUNNER_TEMP/oci-capture/candidate_capture.v0"
+          OUTPUT="$RUNNER_TEMP/oci-capture/candidate_capture.v1"
           mkdir -p "$(dirname "$OUTPUT")"
           python3 conformance/privileged-mcp-action-v0/scripts/oci_candidate_executor.py \
             --pack "$PACK" \
@@ -105,8 +105,8 @@ jobs:
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-capture-v0
-          path: ${{ runner.temp }}/oci-capture/candidate_capture.v0
+          name: candidate-capture-v1
+          path: ${{ runner.temp }}/oci-capture/candidate_capture.v1
           if-no-files-found: error
           retention-days: 7
 
@@ -186,7 +186,7 @@ jobs:
       - name: Download candidate capture
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate-capture-v0
+          name: candidate-capture-v1
           path: ${{ runner.temp }}/oci-score
 
       - name: Score candidate capture
@@ -194,8 +194,8 @@ jobs:
         run: |
           set -euo pipefail
           PACK="$RUNNER_TEMP/oci-downloads/privileged-mcp-action-v0-clean-room.tar.gz"
-          CAPTURE="$RUNNER_TEMP/oci-score/candidate_capture.v0"
-          OUTPUT="$RUNNER_TEMP/oci-score/conformance_run.v1"
+          CAPTURE="$RUNNER_TEMP/oci-score/candidate_capture.v1"
+          OUTPUT="$RUNNER_TEMP/oci-score/conformance_run.v2"
           mkdir -p "$(dirname "$OUTPUT")"
           set +e
           python3 conformance/privileged-mcp-action-v0/scripts/score_candidate.py \
@@ -215,7 +215,7 @@ jobs:
         if: always() && steps.score.outputs.upload == 'yes'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-run-record-v1
-          path: ${{ runner.temp }}/oci-score/conformance_run.v1
+          name: candidate-run-record-v2
+          path: ${{ runner.temp }}/oci-score/conformance_run.v2
           if-no-files-found: error
           retention-days: 7
