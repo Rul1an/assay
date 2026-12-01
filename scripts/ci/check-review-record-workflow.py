@@ -2,6 +2,7 @@
 """Structural contract for the non-required exact-head review-record workflow."""
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -187,9 +188,120 @@ def _root_problems(text: str, *, job_name: str, predecessor: str, label: str) ->
     return []
 
 
+HOST_BASE = ".trusted-base"
+# Both refs come from GitHub, not from anything the PR or an API answer supplies: the PR event's
+# own base commit, or the default branch on a dispatch.
+HOST_BASE_REF = "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
+HOST_CHECKER = f"{HOST_BASE}/scripts/ci/assay_host_capability_check.py"
+HOST_WITNESS_SCRIPT = (
+    "set -euo pipefail",
+    f'actual="$(git -C {HOST_BASE} rev-parse HEAD)"',
+    'expected="${{ github.event.pull_request.base.sha }}"',
+    'if [[ -n "$expected" && "$actual" != "$expected" ]]; then',
+    'echo "base checker checkout is ${actual}, expected ${expected}" >&2',
+    "exit 2",
+    "fi",
+    'echo "host-capability checker from ${actual}"',
+)
+
+
+HOST_VALIDATE_ENV = {
+    "EXPECTED_HEAD_SHA": "${{ inputs.expected_head_sha }}",
+    "GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+    "PR_NUMBER": "${{ github.event_name == 'workflow_dispatch' && inputs.pr_number"
+                 " || github.event.pull_request.number }}",
+}
+HOST_VALIDATE_SCRIPT = (
+    "set -euo pipefail",
+    'if [[ -n "$EXPECTED_HEAD_SHA" ]]; then',
+    'if [[ "$GITHUB_SHA" != "$EXPECTED_HEAD_SHA" ]]; then',
+    'echo "dispatched host-capability head ${GITHUB_SHA} does not match expected'
+    ' ${EXPECTED_HEAD_SHA}" >&2',
+    "exit 2",
+    "fi",
+    'pr_head="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq \'.head.sha\')"',
+    'if [[ "$pr_head" != "$EXPECTED_HEAD_SHA" ]]; then',
+    'echo "PR #${PR_NUMBER} moved from ${EXPECTED_HEAD_SHA} to ${pr_head}" >&2',
+    "exit 2",
+    "fi",
+    "fi",
+    f'python3 {HOST_CHECKER} --pr "$PR_NUMBER"',
+)
+
+
+def _host_base_checker_problems(text: str) -> list[str]:
+    """The host-capability gatekeeper runs from the PR's base, never from the PR it judges.
+
+    The workspace stays the PR checkout on purpose: the two contract steps after it read the
+    PR's own `ci.yml` and workflow files, which a base checkout would replace with main's.
+    """
+    try:
+        # Job keys exactly: a job-level `continue-on-error`, `if` or `strategy` could swallow a
+        # failed proof as surely as one on the step.
+        job_keys = frozenset(_direct_mapping(named_job(text, "check")))
+        if job_keys != frozenset({"name", "runs-on", "timeout-minutes", "steps"}):
+            raise AssertionError(f"host-capability check job keys drifted: {sorted(job_keys)}")
+        jobs = frozenset(_direct_mapping(_mapping_block(text, "jobs", 0)))
+        if jobs != frozenset({"check"}):
+            raise AssertionError(f"host-capability workflow must expose exactly one job: {sorted(jobs)}")
+        # Every mention of the checker anywhere in the file, whatever the run style (one-line,
+        # `|`, `>`, `|-`), must be the trusted-base path. Over-approximate on purpose: a comment
+        # naming another path is refused too, which can only be a false red.
+        for match in re.finditer(r"(\S*)assay_host_capability_check\.py", text):
+            if match.group(1) != f"{HOST_BASE}/scripts/ci/":
+                raise AssertionError(
+                    f"host-capability workflow names a checker outside {HOST_BASE}: "
+                    f"{match.group(0)!r}")
+        steps = _ordered_job_steps(text, "check")
+        names = [_step_name(step) for step in steps]
+        order = ["Check out trusted base", "Witness trusted base", "Checker self-test",
+                 "Validate host-capability proof"]
+        for name in order:
+            if names.count(name) != 1:
+                raise AssertionError(f"host-capability step {name!r} missing or duplicated")
+        at = [names.index(name) for name in order]
+        if at != sorted(at) or at[-1] - at[0] != len(order) - 1:
+            raise AssertionError("host-capability base-checker steps must run in order, together")
+
+        checkout = _direct_mapping(steps[at[0]])
+        if frozenset(checkout) != frozenset({"name", "uses", "with"}):
+            raise AssertionError("host base checkout keys drifted")
+        if _value(checkout["uses"]) != CHECKOUT_ACTION:
+            raise AssertionError("host base checkout action SHA drifted")
+        with_entries = _direct_mapping(_mapping_block(steps[at[0]], "with", 8))
+        if {key: _value(value) for key, value in with_entries.items()} != {
+            "ref": HOST_BASE_REF, "path": HOST_BASE, "persist-credentials": "false",
+        }:
+            raise AssertionError("host checkout must take the base, apart, without credentials")
+
+        _exact_run_step(steps[at[1]], "Witness trusted base", HOST_WITNESS_SCRIPT)
+        self_test = _direct_mapping(steps[at[2]])
+        if frozenset(self_test) != frozenset({"name", "shell", "run"}) or (
+            _value(self_test["shell"]), _value(self_test["run"])
+        ) != ("bash", f"python3 {HOST_CHECKER} --self-test"):
+            raise AssertionError("host checker self-test must run the base checker")
+        # The judging step is pinned whole: keys, environment and every run line. A run-line pin
+        # alone let `if: false` or `continue-on-error: true` on this step pass.
+        validate = steps[at[3]]
+        entries = _direct_mapping(validate)
+        if frozenset(entries) != frozenset({"name", "shell", "env", "run"}):
+            raise AssertionError(f"host-capability proof step keys drifted: {sorted(entries)}")
+        if _value(entries["shell"]) != "bash":
+            raise AssertionError("host-capability proof shell drifted")
+        env = _direct_mapping(_mapping_block(validate, "env", 8))
+        if {key: _value(value) for key, value in env.items()} != HOST_VALIDATE_ENV:
+            raise AssertionError("host-capability proof environment drifted")
+        if tuple(_active_run_lines(validate)) != HOST_VALIDATE_SCRIPT:
+            raise AssertionError("host-capability proof must be judged by the base checker, as pinned")
+    except (AssertionError, KeyError) as exc:
+        return [str(exc).strip() or "host-capability base-checker contract failed"]
+    return []
+
+
 def contract_problems(workflow: str, ci: str, host: str) -> list[str]:
     return (
         _workflow_problems(workflow)
+        + _host_base_checker_problems(host)
         + _root_problems(
             host, job_name="check",
             predecessor="Verify required CI aggregator scheduling", label="host-capability")
