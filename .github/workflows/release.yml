@@ -164,7 +164,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
         with:
-          toolchain: stable
+          toolchain: "1.98.0"
           targets: ${{ matrix.target }}
 
       - name: Ensure Rust target is installed
@@ -227,7 +227,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }} --package assay-cli --package assay-mcp-server
+        run: cargo build --release --locked --target ${{ matrix.target }} --package assay-cli --package assay-mcp-server
 
       - name: Package (Unix)
         if: matrix.archive == 'tar.gz'
@@ -319,7 +319,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
         with:
-          toolchain: stable
+          toolchain: "1.98.0"
           targets: ${{ matrix.target }}
 
       - name: Ensure Rust target is installed
@@ -375,7 +375,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build assay-mcp-server binary
-        run: cargo build --release --target ${{ matrix.target }} --package assay-mcp-server
+        run: cargo build --release --locked --target ${{ matrix.target }} --package assay-mcp-server
 
       - name: Package assay-mcp-server
         shell: bash
@@ -424,7 +424,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
         with:
-          toolchain: stable
+          toolchain: "1.98.0"
 
       - name: Install CycloneDX generator
         shell: bash
@@ -1014,7 +1014,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
         with:
-          toolchain: stable
+          toolchain: "1.98.0"
 
       - name: Verify LSM blocking (CI gate)
         run: |
@@ -1061,7 +1061,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
         with:
-          toolchain: stable
+          toolchain: "1.98.0"
 
       - name: Debug Cargo Version
         run: cargo --version
