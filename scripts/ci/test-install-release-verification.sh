@@ -114,6 +114,9 @@ EOF
   chmod +x "$bin_dir/uname"
 }
 
+# The stub answers the way real curl does under `-f --max-filesize -w '%{http_code}'`, measured
+# against a local server with curl 8.7.1: a missing asset prints 404 and exits 22, a body over
+# the cap prints its status and exits 63, a refused connection prints 000 and exits 7.
 make_curl_stub() {
   local bin_dir="$1"
   cat > "$bin_dir/curl" <<'EOF'
@@ -124,6 +127,12 @@ out=""
 wants_status=0
 max_filesize=""
 url=""
+answer() {
+  if [ "$wants_status" -eq 1 ]; then
+    printf '%s' "$1"
+  fi
+  exit "$2"
+}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -o)
@@ -156,11 +165,13 @@ case "$url" in
     fixture_sidecar="${fixture_archive}.sha256"
     printf '%s\n' "${max_filesize:-none}" >> "$CURL_LIMIT_LOG"
     case "${CURL_MODE:-ok}" in
-      missing-sidecar) exit 22 ;;
+      missing-sidecar) answer 404 22 ;;
       malformed-sidecar) printf '%s\n' 'not-a-sidecar' > "$out" ;;
       wrong-asset-sidecar)
+        # Another release's sidecar: the same length as the selected one, so it fits the cap
+        # and reaches the check that it names the selected archive.
         digest="$(cut -d' ' -f1 "$fixture_sidecar")"
-        printf '%s  %s\n' "$digest" 'assay-v5.5.2-aarch64-unknown-linux-gnu.tar.gz' > "$out"
+        printf '%s  %s\n' "$digest" 'assay-v5.5.3-x86_64-unknown-linux-gnu.tar.gz' > "$out"
         ;;
       trailing-garbage)
         cat "$fixture_sidecar" > "$out"
@@ -169,7 +180,7 @@ case "$url" in
       oversized-sidecar)
         if [ -n "$max_filesize" ] && [ "$max_filesize" -lt 4096 ]; then
           dd if=/dev/zero bs=1 count="$max_filesize" 2>/dev/null | tr '\000' a > "$out"
-          exit 63
+          answer 200 63
         fi
         dd if=/dev/zero bs=1 count=4096 2>/dev/null | tr '\000' a > "$out"
         ;;
@@ -183,29 +194,34 @@ case "$url" in
     cp "$FIXTURE_DIR/$(basename "$url")" "$out"
     if [ "${CURL_MODE:-ok}" = block-after-archive ]; then
       : > "$SIGNAL_MARKER"
-      sleep 2
+      /bin/sleep 2
     fi
     ;;
   */checksums.txt)
     printf '%s\n' "${max_filesize:-none}" >> "$CURL_LIMIT_LOG"
+    version="$(printf '%s\n' "$url" | awk -F/ '{print $(NF-1)}')"
+    manifest="$FIXTURE_DIR/checksums.txt"
+    if [ -f "$FIXTURE_DIR/manifests/$version/checksums.txt" ]; then
+      manifest="$FIXTURE_DIR/manifests/$version/checksums.txt"
+    fi
     case "${CURL_MODE:-ok}" in
-      missing-manifest) exit 22 ;;
-      network-failure) exit 7 ;;
-      *)
-        version="$(printf '%s\n' "$url" | awk -F/ '{print $(NF-1)}')"
-        if [ -f "$FIXTURE_DIR/manifests/$version/checksums.txt" ]; then
-          cp "$FIXTURE_DIR/manifests/$version/checksums.txt" "$out"
-        else
-          cp "$FIXTURE_DIR/checksums.txt" "$out"
-        fi
+      missing-manifest) answer 404 22 ;;
+      network-failure) answer 000 7 ;;
+      manifest-over-cap-undeclared)
+        # curl before 8.4 enforces --max-filesize only against a declared Content-Length, so a
+        # body sent without one arrives whole and curl exits 0: a signed manifest followed by
+        # padding past the cap.
+        cp "$manifest" "$out"
+        dd if=/dev/zero bs=1024 count=65 2>/dev/null | tr '\000' '#' >> "$out"
         ;;
+      *) cp "$manifest" "$out" ;;
     esac
     ;;
   */checksums.txt.sigstore.json)
     printf '%s\n' "${max_filesize:-none}" >> "$CURL_LIMIT_LOG"
     case "${CURL_MODE:-ok}" in
-      missing-bundle) exit 22 ;;
-      network-failure) exit 7 ;;
+      missing-bundle) answer 404 22 ;;
+      network-failure) answer 000 7 ;;
       *)
         version="$(printf '%s\n' "$url" | awk -F/ '{print $(NF-1)}')"
         if [ -f "$FIXTURE_DIR/manifests/$version/checksums.txt.sigstore.json" ]; then
@@ -312,12 +328,23 @@ fi
 if [ "${CHMOD_MODE:-ok}" = block-after-directory-change ]; then
   : > "$SIGNAL_MARKER"
   while :; do
-    sleep 1
+    /bin/sleep 1
   done
 fi
 exec /bin/chmod "$@"
 EOF
   chmod +x "$bin_dir/chmod"
+}
+
+# The installer's backoff, recorded instead of waited out. The stubs above that need a real
+# pause call /bin/sleep by path, so this one only ever sees the installer.
+make_sleep_stub() {
+  local bin_dir="$1"
+  cat > "$bin_dir/sleep" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "${SLEEP_LOG:-/dev/null}"
+EOF
+  chmod +x "$bin_dir/sleep"
 }
 
 new_case() {
@@ -328,7 +355,9 @@ new_case() {
   make_curl_stub "$case_dir/bin"
   make_gh_stub "$case_dir/bin"
   make_chmod_stub "$case_dir/bin"
+  make_sleep_stub "$case_dir/bin"
   printf '%s\n' 'old binary' > "$case_dir/install/assay"
+  : > "$case_dir/sleep.log"
   printf '%s\n' "$case_dir"
 }
 
@@ -345,8 +374,24 @@ run_installer() {
     CURL_LIMIT_LOG="$case_dir/curl-limit.log" \
     GH_LOG="$case_dir/gh.log" \
     COSIGN_LOG="$case_dir/cosign.log" \
+    SLEEP_LOG="$case_dir/sleep.log" \
     "$@" \
     sh "$INSTALLER"
+}
+
+# How many times the installer asked for URLs ending in $2.
+count_requests() {
+  local log="$1"
+  local suffix="$2"
+  if [ ! -f "$log" ]; then
+    printf '0\n'
+    return
+  fi
+  awk -v suffix="$suffix" '
+    { n = length($0) - length(suffix) }
+    n >= 0 && substr($0, n + 1) == suffix { count++ }
+    END { print count + 0 }
+  ' "$log"
 }
 
 assert_old_binary() {
@@ -591,7 +636,10 @@ assert_checksum_failure_preserves_binary() {
   case "$mode" in
     mismatch) expected_error='Archive checksum mismatch' ;;
     missing-sidecar|oversized-sidecar) expected_error='Download failed' ;;
-    malformed-sidecar|wrong-asset-sidecar|trailing-garbage) expected_error='Checksum sidecar must contain exactly one newline-terminated record' ;;
+    malformed-sidecar) expected_error='Checksum sidecar must contain exactly one newline-terminated record' ;;
+    wrong-asset-sidecar) expected_error='Checksum sidecar does not name the selected archive' ;;
+    # Past the 111-byte cap: refused when it is downloaded, before the record is parsed.
+    trailing-garbage) expected_error='response over the 111-byte limit' ;;
     *) fail "test bug: no expected error for checksum mode $mode" ;;
   esac
   local case_dir
@@ -820,6 +868,42 @@ assert_required_manifest_fetch_refuses() {
   if grep -F 'checksum_verified' "$case_dir/stdout" >/dev/null; then
     fail "$tag $mode continued to sidecar verification"
   fi
+  # A refused connection is transient and is asked again; a 404 is an answer and is not.
+  local expected_requests expected_status requests
+  case "$mode" in
+    network-failure) expected_requests=4 expected_status='no HTTP response, curl exit 7' ;;
+    missing-manifest) expected_requests=1 expected_status='HTTP 404, curl exit 22' ;;
+    *) fail "test bug: no expected request count for manifest mode $mode" ;;
+  esac
+  requests="$(count_requests "$case_dir/curl.log" /checksums.txt)"
+  if [ "$requests" -ne "$expected_requests" ]; then
+    cat "$case_dir/stdout" "$case_dir/stderr" >&2
+    fail "required manifest fetch ($tag $mode) asked for checksums.txt $requests times, expected $expected_requests"
+  fi
+  if ! grep -F "$expected_status" "$case_dir/stdout" "$case_dir/stderr" >/dev/null; then
+    cat "$case_dir/stdout" "$case_dir/stderr" >&2
+    fail "required manifest fetch ($tag $mode) refusal did not report '$expected_status'"
+  fi
+  assert_old_binary "$case_dir"
+}
+
+# A signed manifest that arrives past its 64 KiB cap is refused before anything reads it, even
+# when curl did not stop it (a body without a declared length, on curl before 8.4).
+assert_manifest_over_cap_is_refused() {
+  local case_dir
+  case_dir="$(new_case manifest-over-cap-undeclared)"
+  make_cosign_stub "$case_dir/bin"
+  if run_installer "$case_dir" ASSAY_VERSION=6.6.2 ASSAY_COSIGN="$case_dir/bin/cosign" \
+    CURL_MODE=manifest-over-cap-undeclared > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    fail 'manifest over its cap (undeclared length) was accepted and installed'
+  fi
+  if ! grep -F 'response over the 65536-byte limit' "$case_dir/stdout" "$case_dir/stderr" >/dev/null; then
+    cat "$case_dir/stdout" "$case_dir/stderr" >&2
+    fail 'manifest over its cap (undeclared length) was refused for an unrelated reason'
+  fi
+  if grep -sF 'verify-blob' "$case_dir/cosign.log" >/dev/null; then
+    fail 'manifest over its cap (undeclared length) reached cosign verify-blob'
+  fi
   assert_old_binary "$case_dir"
 }
 
@@ -880,9 +964,320 @@ assert_invalid_tag_digest_refuses() {
   fi
 }
 
+# --- Live transport: the real curl against a local HTTP server ---
+#
+# The stubs above model curl; these cases run it. On 2026-12-01 three CI installs of v8.0.2
+# failed with curl exit 63 ("Maximum file size exceeded") on the 111-byte checksum sidecar: the
+# release asset host answered an error whose page was larger than the cap, and curl applies
+# --max-filesize to the declared length before -f judges the status. Only the real curl shows
+# that ordering, so the server below answers the way GitHub does (a 302 from the release URL to
+# the asset host, then the asset or an error page) and a shim rewrites only the host.
+
+SERVER_PID=""
+REAL_CURL=""
+
+write_release_server() {
+  cat > "$TEST_TMP/release-server.py" <<'PY'
+import http.server
+import json
+import socket
+import struct
+import sys
+import threading
+from pathlib import Path
+
+root, plan_path, log_path, port_path = map(Path, sys.argv[1:5])
+plan = json.loads(plan_path.read_text(encoding="utf-8"))
+served = {}
+lock = threading.Lock()
+RELEASE_PREFIX = "/gh/Rul1an/assay/releases/download/"
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # curl stopping a capped transfer, or a scripted reset, ends the socket early.
+        pass
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, body, headers=()):
+        self.send_response(status)
+        for key, value in headers:
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith(RELEASE_PREFIX):
+            # GitHub redirects to a different host, so the asset never arrives on a reused
+            # connection; closing this one keeps curl from silently resending a reset request.
+            name = self.path.rsplit("/", 1)[-1]
+            self.reply(302, b"", [("Location", "/assets/" + name), ("Connection", "close")])
+            return
+        name = self.path[len("/assets/"):] if self.path.startswith("/assets/") else ""
+        if not name or "/" in name or name.startswith("."):
+            self.reply(400, b"unexpected path")
+            return
+        with lock:
+            steps = plan.get(name) or [{"status": 200}]
+            index = served.get(name, 0)
+            served[name] = index + 1
+            step = steps[min(index, len(steps) - 1)]
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(f"{name} {json.dumps(step, sort_keys=True)}\n")
+        if step.get("reset"):
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.close_connection = True
+            self.connection.close()
+            return
+        status = step.get("status", 200)
+        if "body_bytes" in step:
+            body = b"x" * step["body_bytes"]
+        elif status == 200:
+            body = (root / name).read_bytes()
+        else:
+            body = b"Not Found"
+        self.reply(status, body)
+
+
+server = Server(("127.0.0.1", 0), Handler)
+staged = port_path.with_suffix(".staged")
+staged.write_text(str(server.server_address[1]), encoding="utf-8")
+staged.rename(port_path)
+server.serve_forever()
+PY
+}
+
+make_curl_shim() {
+  local bin_dir="$1"
+  rm -f "$bin_dir/curl"
+  cat > "$bin_dir/curl" <<'EOF'
+#!/bin/sh
+# Send the installer's release requests to the local server. Every other argument reaches the
+# real curl exactly as the installer wrote it.
+for arg do
+  case "$arg" in
+    https://github.com/*)
+      printf '%s\n' "$arg" >> "$CURL_LOG"
+      arg="http://127.0.0.1:${RELEASE_SERVER_PORT:?}/gh/${arg#https://github.com/}"
+      ;;
+    http://*|https://*)
+      echo "curl shim: unexpected URL $arg" >&2
+      exit 2
+      ;;
+  esac
+  set -- "$@" "$arg"
+  shift
+done
+exec "${REAL_CURL:?}" "$@"
+EOF
+  chmod +x "$bin_dir/curl"
+}
+
+start_release_server() {
+  local case_dir="$1"
+  local plan="$2"
+  printf '%s\n' "$plan" > "$case_dir/server-plan.json"
+  : > "$case_dir/server.log"
+  python3 -I "$TEST_TMP/release-server.py" "$TEST_TMP" "$case_dir/server-plan.json" \
+    "$case_dir/server.log" "$case_dir/server.port" 2> "$case_dir/server.err" &
+  SERVER_PID=$!
+  local _
+  for _ in $(seq 1 200); do
+    if [ -s "$case_dir/server.port" ]; then
+      return 0
+    fi
+    sleep 0.05
+  done
+  cat "$case_dir/server.err" >&2
+  fail "local release server did not start for $(basename "$case_dir")"
+}
+
+stop_release_server() {
+  if [ -n "$SERVER_PID" ]; then
+    kill "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+    SERVER_PID=""
+  fi
+}
+
+run_live_installer() {
+  local case_dir="$1"
+  shift
+  env -u ASSAY_COSIGN -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
+    -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy -u CURL_HOME \
+    HOME="$case_dir/home" \
+    PATH="$case_dir/bin:/usr/bin:/bin" \
+    ASSAY_VERSION=5.5.2 \
+    ASSAY_INSTALL_DIR="$case_dir/install" \
+    CURL_LOG="$case_dir/curl.log" \
+    SLEEP_LOG="$case_dir/sleep.log" \
+    GH_LOG="$case_dir/gh.log" \
+    REAL_CURL="$REAL_CURL" \
+    RELEASE_SERVER_PORT="$(cat "$case_dir/server.port")" \
+    "$@" \
+    sh "$INSTALLER"
+}
+
+# How many times the server answered a request for asset $2.
+served_count() {
+  awk -v name="$2" '$1 == name { count++ } END { print count + 0 }' "$1/server.log"
+}
+
+new_live_case() {
+  local case_dir
+  case_dir="$(new_case "$1")"
+  make_curl_shim "$case_dir/bin"
+  printf '%s\n' "$case_dir"
+}
+
+dump_case() {
+  local case_dir="$1"
+  echo "--- $(basename "$case_dir") stdout ---" >&2
+  cat "$case_dir/stdout" >&2 || true
+  echo "--- $(basename "$case_dir") stderr ---" >&2
+  cat "$case_dir/stderr" >&2 || true
+  echo "--- $(basename "$case_dir") served ---" >&2
+  cat "$case_dir/server.log" >&2 || true
+}
+
+LIVE_ARCHIVE=assay-v5.5.2-x86_64-unknown-linux-gnu.tar.gz
+LIVE_SIDECAR=assay-v5.5.2-x86_64-unknown-linux-gnu.tar.gz.sha256
+
+# What the CI runners met: an error page larger than the sidecar cap, then the asset.
+assert_live_transient_error_is_retried() {
+  local case_dir
+  case_dir="$(new_live_case live-transient-oversized-error)"
+  start_release_server "$case_dir" \
+    "{\"$LIVE_SIDECAR\": [{\"status\": 503, \"body_bytes\": 512}, {\"status\": 502, \"body_bytes\": 512}, {\"status\": 200}]}"
+  if ! run_live_installer "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    stop_release_server
+    dump_case "$case_dir"
+    fail 'live: a transient HTTP 503 on the checksum sidecar was not retried to success'
+  fi
+  stop_release_server
+  grep -F 'assay 5.5.2 fixture' "$case_dir/install/assay" >/dev/null || \
+    fail 'live: install after a retried sidecar did not activate the fixture'
+  test "$(served_count "$case_dir" "$LIVE_SIDECAR")" -eq 3 || \
+    { dump_case "$case_dir"; fail 'live: retried sidecar was not asked for exactly three times'; }
+  grep -F 'HTTP 503, curl exit 63' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the retry warning did not name HTTP 503 behind the curl exit 63'; }
+  grep -F 'HTTP 502, curl exit 63' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the second retry warning did not name HTTP 502'; }
+  test "$(cat "$case_dir/sleep.log")" = "$(printf '2\n4')" || \
+    { dump_case "$case_dir"; fail "live: backoff between attempts was '$(cat "$case_dir/sleep.log")', expected 2 then 4 seconds"; }
+}
+
+# The same failure persisting: bounded, and the status reaches the message.
+assert_live_persistent_error_reports_status() {
+  local case_dir
+  case_dir="$(new_live_case live-persistent-oversized-error)"
+  start_release_server "$case_dir" "{\"$LIVE_SIDECAR\": [{\"status\": 503, \"body_bytes\": 512}]}"
+  if run_live_installer "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    stop_release_server
+    fail 'live: a sidecar that only ever answered HTTP 503 was installed'
+  fi
+  stop_release_server
+  assert_old_binary "$case_dir"
+  grep -F 'Download failed: HTTP 503, curl exit 63' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the final download failure did not report HTTP 503'; }
+  grep -F '(attempt 4 of 4)' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the final download failure did not say the attempts were used up'; }
+  test "$(served_count "$case_dir" "$LIVE_SIDECAR")" -eq 4 || \
+    { dump_case "$case_dir"; fail 'live: a persistent HTTP 503 was not asked for exactly four times'; }
+  test "$(cat "$case_dir/sleep.log")" = "$(printf '2\n4\n8')" || \
+    { dump_case "$case_dir"; fail "live: backoff was '$(cat "$case_dir/sleep.log")', expected 2, 4, 8 seconds"; }
+}
+
+# A missing asset is an answer, not a blip.
+assert_live_not_found_is_not_retried() {
+  local case_dir
+  case_dir="$(new_live_case live-not-found)"
+  start_release_server "$case_dir" "{\"$LIVE_SIDECAR\": [{\"status\": 404}]}"
+  if run_live_installer "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    stop_release_server
+    fail 'live: a sidecar answered with HTTP 404 was installed'
+  fi
+  stop_release_server
+  assert_old_binary "$case_dir"
+  test "$(served_count "$case_dir" "$LIVE_SIDECAR")" -eq 1 || \
+    { dump_case "$case_dir"; fail 'live: an HTTP 404 sidecar was asked for more than once'; }
+  test ! -s "$case_dir/sleep.log" || \
+    { dump_case "$case_dir"; fail 'live: an HTTP 404 sidecar was waited on as if transient'; }
+  grep -F 'Download failed: HTTP 404, curl exit 22' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the HTTP 404 sidecar failure did not report its status'; }
+}
+
+# A 200 one byte over the cap stops at the cap, inside curl, and is not retried. The exact
+# 111-byte sidecar every other case installs is the other side of that boundary.
+assert_live_oversized_asset_is_refused_at_the_cap() {
+  local case_dir
+  case_dir="$(new_live_case live-oversized-ok)"
+  start_release_server "$case_dir" "{\"$LIVE_SIDECAR\": [{\"status\": 200, \"body_bytes\": 112}]}"
+  if run_live_installer "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    stop_release_server
+    fail 'live: a 112-byte sidecar was installed past its 111-byte cap'
+  fi
+  stop_release_server
+  assert_old_binary "$case_dir"
+  grep -F 'Download failed: HTTP 200, curl exit 63, response over the 111-byte limit' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the oversized sidecar was not stopped by curl at the 111-byte cap'; }
+  test "$(served_count "$case_dir" "$LIVE_SIDECAR")" -eq 1 || \
+    { dump_case "$case_dir"; fail 'live: an oversized sidecar was asked for more than once'; }
+}
+
+# A connection cut before any response is transient; so is a rate limit on the archive.
+assert_live_reset_and_rate_limit_are_retried() {
+  local case_dir
+  case_dir="$(new_live_case live-reset-and-rate-limit)"
+  start_release_server "$case_dir" \
+    "{\"$LIVE_ARCHIVE\": [{\"status\": 429, \"body_bytes\": 64}, {\"status\": 200}], \"$LIVE_SIDECAR\": [{\"reset\": true}, {\"status\": 200}]}"
+  if ! run_live_installer "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    stop_release_server
+    dump_case "$case_dir"
+    fail 'live: a rate-limited archive and a reset sidecar were not retried to success'
+  fi
+  stop_release_server
+  grep -F 'assay 5.5.2 fixture' "$case_dir/install/assay" >/dev/null || \
+    fail 'live: install after a reset and a rate limit did not activate the fixture'
+  test "$(served_count "$case_dir" "$LIVE_ARCHIVE")" -eq 2 || \
+    { dump_case "$case_dir"; fail 'live: a rate-limited archive was not asked for exactly twice'; }
+  test "$(served_count "$case_dir" "$LIVE_SIDECAR")" -eq 2 || \
+    { dump_case "$case_dir"; fail 'live: a reset sidecar was not asked for exactly twice'; }
+  grep -F 'HTTP 429, curl exit 22' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the rate-limit retry did not name HTTP 429'; }
+  # The reset follows GitHub's 302, so the last status curl saw is the redirect's.
+  grep -F 'no HTTP response after an HTTP 302 redirect, curl exit' "$case_dir/stdout" >/dev/null || \
+    { dump_case "$case_dir"; fail 'live: the reset retry did not say no HTTP response arrived'; }
+}
+
+run_live_transport_cases() {
+  REAL_CURL="$(command -v curl)" || fail 'live transport cases need curl'
+  write_release_server
+  assert_live_transient_error_is_retried
+  assert_live_persistent_error_reports_status
+  assert_live_not_found_is_not_retried
+  assert_live_oversized_asset_is_refused_at_the_cap
+  assert_live_reset_and_rate_limit_are_retried
+}
+
 main() {
   TEST_TMP="$(mktemp -d)"
-  trap 'rm -rf "$TEST_TMP"' EXIT
+  trap 'stop_release_server; rm -rf "$TEST_TMP"' EXIT
+  if [ "$MODE" = "--live-only" ]; then
+    make_fixture "$TEST_TMP" x86_64-unknown-linux-gnu
+    run_live_transport_cases
+    echo 'install release verification: PASS (live transport cases only)'
+    return 0
+  fi
   assert_precommit_wiring
   make_fixture "$TEST_TMP" x86_64-unknown-linux-gnu
   make_fixture "$TEST_TMP" x86_64-apple-darwin
@@ -910,6 +1305,7 @@ main() {
   assert_required_manifest_fetch_refuses 6.10.0 missing-manifest
   assert_required_manifest_fetch_refuses 7.0.0 missing-manifest
   assert_required_manifest_fetch_refuses 10.0.0 missing-manifest
+  assert_manifest_over_cap_is_refused
   assert_malformed_version_refuses_before_network '6.6.2-rc.1' prerelease
   assert_malformed_version_refuses_before_network 'v6.6' two-part
   assert_malformed_version_refuses_before_network 'not-a-version' garbage
@@ -935,6 +1331,7 @@ main() {
   assert_activation_failure_preserves_binary
   assert_relative_install_dir_resolves_from_invocation_directory
   assert_relative_tmpdir_cleans_after_success
+  run_live_transport_cases
 
   echo 'install release verification: PASS'
 }
@@ -962,7 +1359,7 @@ old = """    _manifest_required=0
 
     if ! download_optional "$_manifest_url" "$_manifest_path" 65536; then
         if [ "$_manifest_required" -eq 1 ]; then
-            log_error "signed checksum verification refused: checksums.txt could not be fetched for $VERSION."
+            log_error "signed checksum verification refused: checksums.txt could not be fetched for $VERSION ($DOWNLOAD_FAILURE)."
         fi
         log_warn "verification=signed_manifest_unavailable reason=checksums.txt_not_published"
         return 0
@@ -979,7 +1376,7 @@ dest.write_text(text.replace(old, new, 1), encoding="utf-8")
 PY
 }
 
-if [ "$MODE" = "--no-mutations" ]; then
+if [ "$MODE" = "--no-mutations" ] || [ "$MODE" = "--live-only" ]; then
   main
   exit 0
 fi
@@ -1025,3 +1422,69 @@ if ! grep -F 'missing ASSAY_COSIGN unexpectedly installed (5.5.2)' "$MUTATION_DI
   fail 'named mutation missing-explicit-cosign-guard failed for an unrelated reason'
 fi
 echo 'install release verification: PASS (missing-explicit-cosign-guard mutation bites)'
+
+# Named download mutations. Each rewrites one line of the installer, runs the suite (or only the
+# live transport cases) against it, and requires the failure to come from the named assertion.
+run_named_mutation() {
+  local name="$1"
+  local mode="$2"
+  local expected="$3"
+  local old="$4"
+  local new="$5"
+  local mutant="$MUTATION_DIR/install-$name.sh"
+  python3 - "$INSTALLER" "$mutant" "$name" "$old" "$new" <<'PYMUT'
+import pathlib
+import sys
+
+src, dest, name, old, new = sys.argv[1:]
+text = pathlib.Path(src).read_text(encoding="utf-8")
+if text.count(old) != 1:
+    raise SystemExit(f"{name} mutation anchor matched {text.count(old)} times")
+pathlib.Path(dest).write_text(text.replace(old, new, 1), encoding="utf-8")
+PYMUT
+  if INSTALLER="$mutant" bash "$0" "$mode" >"$MUTATION_DIR/$name$mode.out" 2>"$MUTATION_DIR/$name$mode.err"; then
+    fail "named mutation $name stayed green ($mode)"
+  fi
+  if ! grep -F "FAIL: $expected" "$MUTATION_DIR/$name$mode.err" >/dev/null; then
+    cat "$MUTATION_DIR/$name$mode.err" >&2
+    fail "named mutation $name failed for an unrelated reason ($mode)"
+  fi
+  echo "install release verification: PASS ($name mutation bites $mode: $expected)"
+}
+
+run_named_mutation retry-removed --live-only \
+  'live: a transient HTTP 503 on the checksum sidecar was not retried to success' \
+  '        if [ "$_fetch_attempt" -ge "$DOWNLOAD_ATTEMPTS" ] || ! download_failure_is_transient "$_fetch_status" "$_fetch_exit"; then' \
+  '        if :; then'
+run_named_mutation retry-removed --no-mutations \
+  'required manifest fetch (v6.6.2 network-failure) asked for checksums.txt 1 times, expected 4' \
+  '        if [ "$_fetch_attempt" -ge "$DOWNLOAD_ATTEMPTS" ] || ! download_failure_is_transient "$_fetch_status" "$_fetch_exit"; then' \
+  '        if :; then'
+run_named_mutation not-found-retried --live-only \
+  'live: an HTTP 404 sidecar was asked for more than once' \
+  '        4[0-9][0-9]) return 1 ;;' \
+  '        4[0-9][0-9]) return 0 ;;'
+run_named_mutation not-found-retried --no-mutations \
+  'required manifest fetch (v6.6.2 missing-manifest) asked for checksums.txt 4 times, expected 1' \
+  '        4[0-9][0-9]) return 1 ;;' \
+  '        4[0-9][0-9]) return 0 ;;'
+run_named_mutation status-not-reported --live-only \
+  'live: the retry warning did not name HTTP 503 behind the curl exit 63' \
+  '            DOWNLOAD_FAILURE="HTTP $_fetch_status"' \
+  '            DOWNLOAD_FAILURE="download error"'
+run_named_mutation status-not-reported --no-mutations \
+  "required manifest fetch (v6.6.2 missing-manifest) refusal did not report 'HTTP 404, curl exit 22'" \
+  '            DOWNLOAD_FAILURE="HTTP $_fetch_status"' \
+  '            DOWNLOAD_FAILURE="download error"'
+run_named_mutation cap-loosened --live-only \
+  'live: the oversized sidecar was not stopped by curl at the 111-byte cap' \
+  'curl -fsSL --max-filesize "$_fetch_limit" ' \
+  'curl -fsSL --max-filesize "$((_fetch_limit + 1))" '
+run_named_mutation cap-loosened --no-mutations \
+  'sidecar download did not apply its exact pre-materialization byte ceiling' \
+  'curl -fsSL --max-filesize "$_fetch_limit" ' \
+  'curl -fsSL --max-filesize "$((_fetch_limit + 1))" '
+run_named_mutation size-check-removed --no-mutations \
+  'manifest over its cap (undeclared length) was accepted and installed' \
+  '            if [ "$_fetch_bytes" -le "$_fetch_limit" ]; then' \
+  '            if :; then'
