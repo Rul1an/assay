@@ -121,7 +121,9 @@ pages (200 comments) with `comments_limit`. A comments-API failure is
 `comments_api_failure`. The pre-commit hook is
 `assay-review-record-self-test`. The supersede rule is the checker's
 `resolve_supersedes`; `scripts/review/pr_landing_readiness.py` calls
-it rather than restating it.
+it rather than restating it. It applies the rule on the live head and on
+each earlier head a record names, as the checker does before it carries, so a
+record retired on its own head does not carry as a current row.
 
 The landing path answers through the same functions (#2958). `pr_landing_readiness.py`
 carries a record with the checker's `derive_carry`, and a carry counts only when the
