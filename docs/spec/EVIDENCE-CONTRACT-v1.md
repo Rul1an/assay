@@ -56,6 +56,7 @@
 - **No type change:** Changing the type of an existing field is breaking.
 - **Removal or rename:** Breaking. Allowed only after deprecation window and only in a new spec version (v2) or new bundle schema_version, with migration notes.
 - **Unknown fields (compatibility mode vs strict JSON):** Verify/reader MUST accept events that contain unknown JSON object keys, *unless* one of the following applies (closed list): duplicate keys at any nesting level, event line bytes not valid UTF-8 or invalid Unicode escapes (including lone surrogates)—event lines are UTF-8 NDJSON (events.ndjson), manifest or event size limit exceeded, event count limit exceeded, decompression limit exceeded. No other condition may be used to reject solely on “unknown” keys. **Compatibility mode:** Unknown keys MUST be ignored by consumers. **Strict JSON (parser hardening):** The conditions above are the only security overrides; this aligns with JCS/canonical JSON and fail-closed verification. Limit values used by security overrides MUST have a documented source of truth if intended to be normative across implementations; in the reference implementation these defaults live in `VerifyLimits`. Otherwise, such checks are implementation hardening behavior and MUST be documented by the verifier.
+- **Unknown manifest keys:** The same rule covers `manifest.json`: verify MUST accept keys schema_version 1 does not define. `manifest.json` is bound into neither `run_root` nor `bundle_id`, so such a key, an extra `files` entry, or an altered `producer` value is a producer's claim that verification does not check. The reference implementation names the keys it accepted without checking (`assay evidence verify` on stderr, `assay evidence show` in its table and as `manifest_unrecognised_keys` in JSON) and refuses none of them; strictness belongs to a future schema_version.
 
 ### 4.1 New event types (compatibility)
 
@@ -158,6 +159,7 @@ These IDs are stable; if a test is renamed, maintain a compatibility alias (e.g.
 | 1                        | 2026-04| Added optional `policy_snapshot_*` fields on stable `assay.tool.decision` payloads for P56a policy snapshot digest visibility; this is additive, visibility-only, and projects the existing `policy_digest` without adding policy truth. |
 | 1                        | 2026-04| Added optional atomic `tool_definition_*` fields on stable `assay.tool.decision` payloads for P56b bounded MCP `tools/list` tool-definition digest visibility; this is additive, visibility-only, and does not add tool safety, signature, signer, registry, or implementation-truth claims. |
 | 1 | 2026-10-20 | Added stable `assay.mcp.session.context.v1` for opt-in startup context in a separate file. Existing decision-log and payload meanings are unchanged. |
+| 1 | 2026-11-30 | Clarified that unknown `manifest.json` keys fall under §4's unknown-field rule: verify accepts them, and the reference implementation names them as unverified in `verify` and `show`. No bundle is accepted or refused differently. |
 
 ## 8. Normative checklist (summary)
 
