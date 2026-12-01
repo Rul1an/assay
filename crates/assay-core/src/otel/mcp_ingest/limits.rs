@@ -127,6 +127,9 @@ pub(crate) enum RecognizedAttribute {
     ToolName,
     RequestId,
     ErrorType,
+    /// `rpc.status_code`, the `v0.1.0` release name for the JSON-RPC error code.
+    RpcStatusCode,
+    /// `rpc.response.status_code`, the pinned commit's name for the same field.
     RpcResponseStatusCode,
 }
 
@@ -169,6 +172,10 @@ pub(crate) enum OtlpIngestError {
     /// A recognized MCP attribute carried a value type the pinned semconv does not define for it.
     #[error("recognized attribute {0:?} has unsupported value type")]
     RecognizedAttributeWrongType(RecognizedAttribute),
+    /// One recognized field was stated under two of its names with different values. Carries the
+    /// field's current name only, never either value.
+    #[error("recognized attribute {0:?} is stated under two names with different values")]
+    ConflictingRecognizedAttribute(RecognizedAttribute),
     /// The source reader failed for a reason other than a configured ceiling.
     #[error("source read failed")]
     Io,

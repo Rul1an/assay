@@ -103,7 +103,7 @@ Filled from **code inspection** of [`assay-adapter-a2a`](../../crates/assay-adap
 
 5. **Explicitly not G4 v1 without new work:** Typed **Agent Card document**, **discovery URL**, **signature verification**, **issuer trust** — see [Explicitly out of G4 v1](#explicitly-out-of-g4-v1). **Promoting** arbitrary **`attributes`** keys to first-class card/discovery fields is **out** until a **Phase 1 freeze** names producer-stable paths.
 
-6. **Spec vs adapter (`>=0.2 <1.0`)?** Capabilities advertise **`SUPPORTED_SPEC_VERSION_RANGE`** as `>=0.2 <1.0`. **Runtime validation** (`version.rs`) accepts **0.2+** (major `0`, minor ≥ `2`). That matches the P2b story: **shipped line is 0.x**, not a marketing claim of full **A2A v1.0** coverage. No code change required for this Phase 0 answer.
+6. **Spec vs adapter (`>=0.2 <1.0`)?** Capabilities advertise **`SUPPORTED_SPEC_VERSION_RANGE`** as `>=0.2 <1.0`. **Runtime validation** (`version.rs`) accepts **0.2+** (major `0`, minor ≥ `2`). That matches the P2b story: **shipped line is 0.x**, not a marketing claim of full **A2A v1.0** coverage. No code change required for this Phase 0 answer. (Superseded by #2889: the adapter now accepts only the closed set **`SUPPORTED_SPEC_VERSIONS`**, `0.2`, `0.2.0` and `0.3.1`.)
 
 **Phase 0 gate (historical):** Discovery matrices + record above were **complete for the adapter codebase snapshot**. Evidence/Product review preceded **G4-A Phase 1**; implementation followed [Option A](#open-decision-phase-1-path-a-or-b) and is **merged on `main`** ([G4-A-PHASE1-FREEZE.md](G4-A-PHASE1-FREEZE.md)).
 
@@ -238,7 +238,7 @@ Each bucket needs explicit **may imply** vs **must not imply** wording before an
 | **G3-auth clone for A2A** | Different protocol surface; no `assay.tool.decision` reuse theater |
 | **New pack** in the G4 wave | **P2c** is downstream |
 | **Engine bump** | Avoid unless strictly necessary |
-| Broad **“A2A v1.0” protocol coverage** marketing | Adapter remains on the **`>=0.2 <1.0`** line per PLAN-P2b (*Adapter & protocol version reality* section) |
+| Broad **“A2A v1.0” protocol coverage** marketing | Adapter accepts only the closed **`SUPPORTED_SPEC_VERSIONS`** set (`0.2`, `0.2.0`, `0.3.1`) and refuses A2A 1.x; see PLAN-P2b (*Adapter & protocol version reality* section) |
 
 ## Design rules
 
@@ -292,7 +292,7 @@ The review question is **not** “is G4 a good idea?” but:
 
 ### General checks
 
-- PLAN-G4 does **not** promise **full A2A v1.0 coverage** beyond current **shipped adapter** reality (`SUPPORTED_SPEC_VERSION_RANGE` / version gate).
+- PLAN-G4 does **not** promise **full A2A v1.0 coverage** beyond current **shipped adapter** reality (the closed `SUPPORTED_SPEC_VERSIONS` set and its version gate, which refuses A2A 1.x).
 - Hypothesis buckets are labeled as such in reviews; ROADMAP/RFC sequencing does not treat them as frozen scope.
 
 ## References
