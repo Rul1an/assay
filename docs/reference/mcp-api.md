@@ -9,8 +9,8 @@ Stdio invalid JSON lines are ignored and produce no JSON-RPC response; the
 server continues to the next line. On a valid `tools/call`, missing or malformed tool arguments
 are not a distinct client error: they are published as the
 fixed outer-dispatch payload `E_INTERNAL` / `Tool execution failed` with
-`allowed: false` and `isError: true`. Unknown JSON-RPC methods remain protocol
-error `-32601`.
+`allowed: false` and `isError: true`. `ping` is answered with an empty result
+(`{}`). Unknown JSON-RPC methods remain protocol error `-32601`.
 
 ### Error Shape
 
