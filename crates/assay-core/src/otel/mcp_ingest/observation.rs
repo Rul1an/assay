@@ -45,7 +45,9 @@ pub(crate) enum UpstreamField {
     McpProtocolVersion,
     /// Stable general attribute `error.type` (used by the Development MCP document).
     ErrorType,
-    /// Semconv attribute `rpc.response.status_code`.
+    /// Semconv attribute `rpc.status_code`, the `v0.1.0` release name for the JSON-RPC error code.
+    RpcStatusCode,
+    /// Semconv attribute `rpc.response.status_code`, the pinned commit's name for the same field.
     RpcResponseStatusCode,
 }
 
@@ -66,6 +68,7 @@ impl UpstreamField {
             UpstreamField::JsonRpcRequestId => "jsonrpc.request.id",
             UpstreamField::McpProtocolVersion => "mcp.protocol.version",
             UpstreamField::ErrorType => "error.type",
+            UpstreamField::RpcStatusCode => "rpc.status_code",
             UpstreamField::RpcResponseStatusCode => "rpc.response.status_code",
         }
     }
@@ -133,8 +136,10 @@ pub(crate) enum ErrorTypeObservation {
     Present(String),
 }
 
-/// What `rpc.response.status_code` said. The pinned semconv declares a string value; absence is
-/// ordinary when no JSON-RPC error code was reported.
+/// What the JSON-RPC error code said, read from [`UpstreamField::RpcStatusCode`] or
+/// [`UpstreamField::RpcResponseStatusCode`]. Both name a string value; absence is ordinary when
+/// no JSON-RPC error code was reported. A span stating both names with different values is
+/// refused at decode, so this never holds one of two contradicting codes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) enum RpcResponseStatusObservation {
     #[default]
