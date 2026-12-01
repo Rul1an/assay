@@ -232,3 +232,25 @@ fn a_hostile_key_is_escaped_and_sanitised() {
         );
     }
 }
+
+/// `evidence diff` compares each side's unrecognised manifest keys outside `run_root`: a key on
+/// one side only is named, though `run_root` is equal and the exit status stays 0.
+#[test]
+fn diff_names_a_manifest_key_present_on_one_side() {
+    let dir = tempdir().unwrap();
+    let forged_bundle = forged(dir.path());
+    let clean = dir.path().join("clean.tar.gz");
+    let out = assay(&[
+        "evidence",
+        "diff",
+        clean.to_str().unwrap(),
+        forged_bundle.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("manifest unrecognised keys"), "{stderr}");
+    assert!(
+        stderr.contains("by content id: run_root equal."),
+        "{stderr}"
+    );
+}
