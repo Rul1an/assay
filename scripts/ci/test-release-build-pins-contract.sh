@@ -249,7 +249,8 @@ RUBY
 
 self_test() {
   validate "${WORKFLOW}" "${TOOLCHAIN_FILE}" >/dev/null || fail "release.yml does not pass the contract"
-  local tmp
+  # Global, not local: the EXIT trap runs after self_test returns, when a local is gone and
+  # `set -u` would turn a passing self-test into exit 1.
   tmp="$(mktemp -d)"
   trap 'rm -rf "${tmp}"' EXIT
 
