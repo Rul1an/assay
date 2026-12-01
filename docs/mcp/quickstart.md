@@ -154,9 +154,29 @@ schemas:
       path:
         type: string
         pattern: "^/app/.*"
+        not: &invalid_path_components
+          pattern: '(^|/)\.{1,2}(/|$)|//|[\\\u0000-\u001F\u007F]'
+        minLength: 1
+    required: ["path"]
+
+  list_dir:
+    type: object
+    additionalProperties: false
+    properties:
+      path:
+        type: string
+        pattern: "^/app/.*"
+        not: *invalid_path_components
         minLength: 1
     required: ["path"]
 ```
+
+The `pattern` alone would admit `/app/../../etc/passwd`, which starts with `/app/`. The `not`
+clause rejects dot and parent components, doubled separators, backslashes and ASCII control
+characters, so both tools accept only literal POSIX paths beneath `/app/`. The policy judges the
+path string the client sends; the MCP server must enforce its own filesystem boundary when
+resolving paths, including symbolic links. The
+[quickstart example policy](../../examples/mcp-quickstart/policy.yaml) uses the same clause.
 
 Tool names and argument fields must match what your server returns from `tools/list`. The names
 and the `^/app/` path above are illustrative. The Filesystem server names its listing tool
