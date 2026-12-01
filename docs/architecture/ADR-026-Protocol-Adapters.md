@@ -157,7 +157,11 @@ Rationale:
 Current status on `main`:
 - `assay-adapter-api` exists as the shared adapter contract surface
 - `assay-adapter-acp` is implemented with strict/lenient conversion, fixtures, and conformance tests
-- `assay-adapter-a2a` is implemented with strict/lenient conversion, fixtures, and conformance tests
+- `assay-adapter-a2a` is implemented with strict/lenient conversion, fixtures, and conformance tests,
+  for the Assay-owned projection profile `assay.adapter.a2a.legacy-projection.v0` only. It accepts
+  exactly the A2A versions its fixtures cover (`0.2`, `0.2.0`, `0.3.1`) and refuses every other
+  version, including the released A2A 1.0.0 and 1.0.1, naming that set and stating that A2A 1.x is
+  not implemented. A 1.0 profile is deferred (#2752).
 - `assay-adapter-ucp` is implemented with strict/lenient conversion, fixtures, and conformance tests
 - Stabilization through E4 is merged:
   - E0: adapter identity metadata

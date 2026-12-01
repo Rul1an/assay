@@ -421,6 +421,14 @@ pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
             tracing::info!(event="initialized", rid=%rid);
             LineOutcome::Silent
         }
+        // `basic/utilities/ping` in every revision this server accepts: the receiver MUST answer
+        // with an empty result. The arm sits past the notification skip and the revision gate,
+        // so a ping notification stays silent and a ping declaring a revision this server does
+        // not implement is refused like any other request.
+        "ping" => LineOutcome::Respond(respond_json(JsonRpcResponse::ok(
+            response_id,
+            serde_json::json!({}),
+        ))),
         "tools/list" => {
             let tool_list = tools::list_tools();
             LineOutcome::Respond(respond_json(JsonRpcResponse::ok(
