@@ -603,6 +603,22 @@ To compare the resulting Trust Basis artifact against another run, use
 
 ---
 
+## Unverified Manifest Keys
+
+`manifest.json` is bound into neither `run_root` nor `bundle_id`, and the
+[Evidence Contract](../../spec/EVIDENCE-CONTRACT-v1.md) requires verify to accept keys it does not
+define. Such keys are therefore accepted and named, never refused:
+
+- `assay evidence verify` adds a stderr line after `OK`:
+  `Unverified manifest keys (accepted, not checked): /extra_unverified, /producer/certified`
+- `assay evidence show` adds an `Unverified:` line to its table and a `manifest_unrecognised_keys`
+  array to `--format json`.
+
+Keys are RFC 6901 JSON pointers. A `files` entry for any member other than `events.ndjson` is
+listed too, since a v1 archive holds no such member and nothing checks it. A bundle Assay wrote
+has no such keys and prints exactly what it did before. The values behind these keys are
+producer claims: naming them does not make them verified.
+
 ## Diff Two Bundles
 
 ```bash
@@ -614,17 +630,27 @@ Both bundles are verified first; a bundle that fails to open or verify is an err
 comparison covers the retained verified events of both bundles and nothing outside them:
 absence and completeness are not established.
 
-Two layers are compared and both are reported:
+Three layers are compared and all are reported:
 
 | Layer | Basis | Output |
 |---|---|---|
 | Retained events | verified per-event `content_hash` (JCS RFC 8785 + SHA-256 over the bound fields listed by `assay evidence show --format json` under `content_hash_scope`); `run_root` binds the ordered sequence | both `run_root`s; events on one side only, by content id, type and `seq`; `run_root_equal` in JSON |
+| Outside `run_root` | values `run_root` does not bind, compared by value and **not authenticated**: the manifest `producer`, each side's [unverified manifest keys](#unverified-manifest-keys), and per content id retained on both sides `source`, `assayproducer`, `assayproducerversion`, `assaygit`, `assaypolicyid`, `assaypii`, `assaysecrets`, `assaysemanticdigest`, `assaydigestprofile` | one sentence naming what differs; `outside_run_root.differing` in JSON |
 | Subject projections | `.net`, `.fs`, `.process` subjects as sets | `+`/`-` hosts, paths, process names |
 
-The human report (stderr) closes with exactly one of:
+Run identity (`id`, `assayrunid`, `assayseq`), event `time` and trace context are not compared:
+they differ between any two honest runs. Equal values outside `run_root` mean equal claims, not
+true ones; a producer that copies the baseline's values passes. Authenticity is the job of a
+signed attestation over the archive digest, not of this comparison.
+
+The human report (stderr) prints the outside sentence and then closes with exactly one of the
+three lines below:
 
 ```
-No differences in retained verified events: run_root equal.
+Outside run_root (compared by value, not authenticated): <fields> differ; run identity and event time not compared.
+Outside run_root (compared by value, not authenticated): no compared field differs; run identity and event time not compared.
+
+No differences in retained verified events by content id: run_root equal.
 Retained verified events differ: run_root differs; <n> added, <m> removed by content id.
 Retained verified events differ: run_root differs; no content id added or removed (order or multiplicity differs).
 ```
@@ -634,7 +660,8 @@ different order or multiplicity; the line says so. Equal subject projections nev
 differing `run_root` read as clean.
 
 Exit code `0` means the comparison completed, with or without differences. The exit code does
-not encode the result; read the closing line or `retained_events.run_root_equal` in JSON.
+not encode the result; read the closing line or `retained_events.run_root_equal` in JSON, and the
+outside sentence or `outside_run_root.differing` for values `run_root` does not bind.
 
 ## See Also
 
