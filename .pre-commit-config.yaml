@@ -318,6 +318,13 @@ repos:
         pass_filenames: false
         files: ^(scripts/ci/test-host-capability-proof-contract\.sh|\.github/workflows/host-capability-proof\.yml|docs/reference/runner/host-capability-proof\.md|\.pre-commit-config\.yaml)$
 
+      - id: release-build-pins-contract
+        name: Release builds are locked and on the pinned toolchain
+        entry: bash scripts/ci/test-release-build-pins-contract.sh --self-test
+        language: system
+        pass_filenames: false
+        files: ^(scripts/ci/test-release-build-pins-contract\.sh|\.github/workflows/release\.yml|rust-toolchain\.toml|\.pre-commit-config\.yaml)$
+
       - id: evidence-vocabulary-self-test
         name: Evidence vocabulary guard self-test
         entry: bash scripts/ci/test-evidence-vocabulary.sh

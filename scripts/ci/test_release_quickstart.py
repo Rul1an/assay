@@ -370,7 +370,7 @@ class ReleaseArchiveMemberInventory(unittest.TestCase):
         job = cli_build_job(workflow)
         build = package_step(workflow, "Build release binary")
         self.assertIn(
-            "cargo build --release --target ${{ matrix.target }} "
+            "cargo build --release --locked --target ${{ matrix.target }} "
             "--package assay-cli --package assay-mcp-server",
             build,
         )

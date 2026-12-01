@@ -894,6 +894,10 @@ pub(super) struct SpanAttrs {
     resource_uri: Option<DecodedValue>,
     session_id: Option<DecodedValue>,
     error_type: Option<DecodedValue>,
+    /// `rpc.status_code`, the name semantic-conventions-genai `v0.1.0` gives the JSON-RPC error
+    /// code.
+    rpc_status_code: Option<DecodedValue>,
+    /// `rpc.response.status_code`, the name the pinned commit gives the same field.
     rpc_response_status: Option<DecodedValue>,
 }
 
@@ -927,6 +931,7 @@ impl SpanAttrs {
             "gen_ai.tool.name" => self.tool_name = Some(value),
             "jsonrpc.request.id" => self.request_id = Some(value),
             "error.type" => self.error_type = Some(value),
+            "rpc.status_code" => self.rpc_status_code = Some(value),
             "rpc.response.status_code" => self.rpc_response_status = Some(value),
             _ => {}
         }
@@ -995,12 +1000,35 @@ impl SpanAttrs {
             Some(DecodedValue::Other) => return Err(wrong(RecognizedAttribute::ErrorType)),
             None => ErrorTypeObservation::Absent,
         };
-        let rpc_response_status = match self.rpc_response_status {
-            Some(DecodedValue::Str(s)) => RpcResponseStatusObservation::Present(s),
+        // One field under two names: `rpc.status_code` from the `v0.1.0` release and
+        // `rpc.response.status_code` from the pinned commit. A producer migrating between them may
+        // state both, so agreeing values are one observation. Disagreeing values are refused:
+        // either answer would report a code the same span also contradicts.
+        let rpc_status_code = match self.rpc_status_code {
+            Some(DecodedValue::Str(s)) => Some(s),
+            Some(DecodedValue::Other) => return Err(wrong(RecognizedAttribute::RpcStatusCode)),
+            None => None,
+        };
+        let rpc_response_status_code = match self.rpc_response_status {
+            Some(DecodedValue::Str(s)) => Some(s),
             Some(DecodedValue::Other) => {
                 return Err(wrong(RecognizedAttribute::RpcResponseStatusCode))
             }
-            None => RpcResponseStatusObservation::Absent,
+            None => None,
+        };
+        let rpc_response_status = match (rpc_status_code, rpc_response_status_code) {
+            (None, None) => RpcResponseStatusObservation::Absent,
+            (Some(code), None) | (None, Some(code)) => RpcResponseStatusObservation::Present(code),
+            (Some(current), Some(previous)) if current == previous => {
+                RpcResponseStatusObservation::Present(current)
+            }
+            (Some(_), Some(_)) => {
+                return Err(st
+                    .borrow_mut()
+                    .fail(OtlpIngestError::ConflictingRecognizedAttribute(
+                        RecognizedAttribute::RpcStatusCode,
+                    )))
+            }
         };
         Ok(Some(ProjectedSpanAttrs {
             method,

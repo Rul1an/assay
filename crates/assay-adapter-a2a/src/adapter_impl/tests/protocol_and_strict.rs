@@ -291,6 +291,54 @@ fn strict_version_1_0_is_rejected_before_mapping() {
     assert_eq!(err.kind, AdapterErrorKind::UnsupportedProtocolVersion);
 }
 
+/// A2A 1.0.0 (2026-03-12) and 1.0.1 (2026-05-28) are released; this profile stops at the
+/// 0.2/0.3 versions it has fixtures for, and a 1.0 profile is deferred (#2752). A 1.x packet,
+/// stated in the packet or by the host, is refused with the exact set the profile accepts and the
+/// statement that A2A 1.x is not implemented, so the refusal cannot read as a near-miss.
+#[test]
+fn strict_a2a_1_x_is_refused_with_the_supported_set_and_the_1x_limit() {
+    let adapter = A2aAdapter;
+    let writer = TestWriter;
+    let supported = SUPPORTED_SPEC_VERSIONS.join(", ");
+    for version in ["1.0.0", "1.0.1"] {
+        let in_packet = format!(
+            r#"{{"protocol":"a2a","version":"{version}","event_type":"task.requested","agent":{{"id":"agent-1"}},"task":{{"id":"task-1"}}}}"#
+        );
+        let from_host = r#"{"protocol":"a2a","event_type":"task.requested","agent":{"id":"agent-1"},"task":{"id":"task-1"}}"#;
+        for (route, payload, protocol_version) in [
+            ("packet", in_packet.as_str(), None),
+            ("host", from_host, Some(version)),
+        ] {
+            let input = AdapterInput {
+                payload: payload.as_bytes(),
+                media_type: "application/json",
+                protocol_version,
+            };
+            let err = adapter
+                .convert(input, &ConvertOptions::default(), &writer)
+                .expect_err("A2A 1.x must be refused");
+            assert_eq!(
+                err.kind,
+                AdapterErrorKind::UnsupportedProtocolVersion,
+                "{route}"
+            );
+            assert!(err.message.contains(version), "{route}: {}", err.message);
+            // Controls: both held before the 1.x statement was added.
+            assert!(err.message.contains(&supported), "{route}: {}", err.message);
+            assert!(
+                err.message.contains(PROFILE_NAME),
+                "{route}: {}",
+                err.message
+            );
+            assert!(
+                err.message.contains("A2A 1.x is not implemented"),
+                "{route}: the refusal does not state the 1.x limit: {}",
+                err.message
+            );
+        }
+    }
+}
+
 #[test]
 fn strict_undeclared_version_0_4_is_rejected_before_mapping() {
     let adapter = A2aAdapter;

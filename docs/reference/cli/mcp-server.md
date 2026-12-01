@@ -257,6 +257,10 @@ advertised input schemas. Remove it from clients that followed an older gateway
 example. `settings.on_error` remains available to `assay run`; it is not a
 server setting.
 
+`ping` is answered with an empty result (`{}`), as every MCP revision the server accepts
+requires. A ping notification (no `id`) gets no answer, and a ping that declares an
+unsupported revision in `_meta` is refused with `-32022` like any other request.
+
 Unknown methods remain JSON-RPC `-32601` with the fixed message `Method not
 found`. Unknown tool names currently return the fail-closed `CallToolResult`;
 this does not claim JSON-RPC `-32602` routing for unknown tools.

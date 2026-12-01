@@ -76,7 +76,7 @@ Extended discovery notes may live in a **local-only** Cursor plan under `.cursor
 
 ## Adapter & protocol version reality (0.x)
 
-The adapter ships **`SUPPORTED_SPEC_VERSION_RANGE`** consistent with **`>=0.2 <1.0`** and rejects upstream **`protocol_version`** with **major ≠ 0** at validation. **P2b v1** describes **Assay A2A adapter evidence as implemented today** (0.2.x-style upstream), **not** “full A2A v1.0 protocol coverage” or marketing labels the upstream spec may use.
+When this plan was written the adapter shipped **`SUPPORTED_SPEC_VERSION_RANGE`** consistent with **`>=0.2 <1.0`** and rejected upstream **`protocol_version`** with **major ≠ 0** at validation. Since #2889 it accepts only the closed set **`SUPPORTED_SPEC_VERSIONS`** (`0.2`, `0.2.0`, `0.3.1`) and refuses every other version, A2A 1.x included. **P2b v1** describes **Assay A2A adapter evidence as implemented today** (0.2.x-style upstream), **not** “full A2A v1.0 protocol coverage” or marketing labels the upstream spec may use.
 
 ## Non-goals (short)
 
