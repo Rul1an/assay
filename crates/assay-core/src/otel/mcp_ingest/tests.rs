@@ -280,6 +280,7 @@ fn provenance_mapping_is_pinned() {
         (UpstreamField::JsonRpcRequestId, "jsonrpc.request.id"),
         (UpstreamField::McpProtocolVersion, "mcp.protocol.version"),
         (UpstreamField::ErrorType, "error.type"),
+        (UpstreamField::RpcStatusCode, "rpc.status_code"),
         (
             UpstreamField::RpcResponseStatusCode,
             "rpc.response.status_code",
@@ -1024,6 +1025,11 @@ fn recognized_attribute_wrong_value_type_rejects_typed() {
             RecognizedAttribute::ErrorType,
         ),
         (
+            "rpc.status_code",
+            r#"{"intValue":"500"}"#,
+            RecognizedAttribute::RpcStatusCode,
+        ),
+        (
             "rpc.response.status_code",
             r#"{"intValue":"500"}"#,
             RecognizedAttribute::RpcResponseStatusCode,
@@ -1572,11 +1578,19 @@ fn both_status_code_names_disagreeing_are_refused() {
         attr_str("rpc.status_code", "-32602"),
         attr_str("rpc.response.status_code", "-32601"),
     ])]);
-    let result = decode_str(&doc, &corpus_limits());
-    assert!(
-        result.is_err(),
-        "disagreeing status-code names must not decode to one of the two values: {result:?}"
+    let err = decode_str(&doc, &corpus_limits())
+        .expect_err("disagreeing status-code names must not decode to one of the two values");
+    assert_eq!(
+        err,
+        OtlpIngestError::ConflictingRecognizedAttribute(RecognizedAttribute::RpcStatusCode)
     );
+    // Value-free: the refusal names the field, never either producer value.
+    for rendered in [err.to_string(), format!("{err:?}")] {
+        assert!(
+            !rendered.contains("32602") && !rendered.contains("32601"),
+            "the conflict refusal echoes a producer value: {rendered}"
+        );
+    }
 }
 
 /// Control: like every projection rule, the status-code rules bind MCP-shaped spans only. A
@@ -1602,10 +1616,10 @@ fn release_named_rpc_status_code_of_the_wrong_type_is_refused() {
     let doc = doc_with_spans(&[release_shaped_error_span(&[
         r#"{"key":"rpc.status_code","value":{"intValue":"-32602"}}"#.to_string(),
     ])]);
-    let result = decode_str(&doc, &corpus_limits());
-    assert!(
-        result.is_err(),
-        "a non-string rpc.status_code on an MCP span must be refused: {result:?}"
+    assert_eq!(
+        decode_str(&doc, &corpus_limits())
+            .expect_err("a non-string rpc.status_code on an MCP span must be refused"),
+        OtlpIngestError::RecognizedAttributeWrongType(RecognizedAttribute::RpcStatusCode)
     );
 }
 
