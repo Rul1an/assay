@@ -1,5 +1,6 @@
 use super::{
     BundleComparison, BundleSummary, DiffReport, DiffSet, DiffSummary, EventDiff, EventRef,
+    OutsideRunRoot, OUTSIDE_RUN_ROOT_COMPARED,
 };
 use crate::bundle::reader::BundleReader;
 use crate::bundle::writer::VerifyLimits;
@@ -20,9 +21,9 @@ pub fn diff_bundles<R1: Read, R2: Read>(
     compare_bundles(baseline, candidate, limits).map(|comparison| comparison.report)
 }
 
-/// Compare two verified bundles on both layers: the retained events by verified content id (with
-/// `run_root` as the whole-record witness), and the network, filesystem and process subject
-/// projections.
+/// Compare two verified bundles on three layers: the retained events by verified content id (with
+/// `run_root` as the whole-record witness), the network, filesystem and process subject
+/// projections, and the values outside `run_root`, compared by value and not authenticated.
 ///
 /// Both bundles are verified first (hard fail if either fails).
 pub fn compare_bundles<R1: Read, R2: Read>(
@@ -64,6 +65,13 @@ pub fn compare_bundles<R1: Read, R2: Read>(
         baseline_summary.run_root == candidate_summary.run_root,
     )?;
 
+    let outside_run_root = compare_outside_run_root(
+        &baseline_reader,
+        &baseline_events,
+        &candidate_reader,
+        &candidate_events,
+    )?;
+
     Ok(BundleComparison {
         report: DiffReport {
             baseline: baseline_summary,
@@ -77,7 +85,76 @@ pub fn compare_bundles<R1: Read, R2: Read>(
             processes,
         },
         retained_events,
+        outside_run_root,
     })
+}
+
+/// Compare the values `run_root` does not bind: the manifest producer, each side's unrecognised
+/// manifest keys, and, per content id retained on both sides, the set of values each field in
+/// [`OUTSIDE_RUN_ROOT_COMPARED`] takes across that id's occurrences.
+fn compare_outside_run_root(
+    baseline_reader: &BundleReader,
+    baseline: &[EvidenceEvent],
+    candidate_reader: &BundleReader,
+    candidate: &[EvidenceEvent],
+) -> Result<OutsideRunRoot> {
+    let mut differing = Vec::new();
+    if baseline_reader.manifest().producer != candidate_reader.manifest().producer {
+        differing.push("manifest producer".to_string());
+    }
+    if baseline_reader.unrecognised_manifest_keys() != candidate_reader.unrecognised_manifest_keys()
+    {
+        differing.push("manifest unrecognised keys".to_string());
+    }
+
+    let baseline_by_id = values_by_content_hash(baseline)?;
+    let candidate_by_id = values_by_content_hash(candidate)?;
+    let mut fields = BTreeSet::new();
+    for (content_hash, before) in &baseline_by_id {
+        let Some(after) = candidate_by_id.get(content_hash) else {
+            continue;
+        };
+        for field in OUTSIDE_RUN_ROOT_COMPARED {
+            if field_values(before, field) != field_values(after, field) {
+                fields.insert(field.to_string());
+            }
+        }
+    }
+    differing.extend(fields);
+    Ok(OutsideRunRoot { differing })
+}
+
+/// Every retained event's serialized form, grouped by content id. The same content can repeat
+/// under one id, so all occurrences are kept: comparing the first alone would hide a value that
+/// differs on a later copy. Fields are read by their wire names, the names the content-hash
+/// inventory lists.
+fn values_by_content_hash(
+    events: &[EvidenceEvent],
+) -> Result<BTreeMap<String, Vec<serde_json::Value>>> {
+    let mut index: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for event in events {
+        let content_hash = event
+            .content_hash
+            .clone()
+            .with_context(|| format!("verified event seq {} has no content_hash", event.seq))?;
+        index
+            .entry(content_hash)
+            .or_default()
+            .push(serde_json::to_value(event)?);
+    }
+    Ok(index)
+}
+
+/// The distinct values one field takes across a content id's occurrences, absence included.
+/// Compared as sets: order and repetition are the retained-event layer's business, not this one's.
+fn field_values(occurrences: &[serde_json::Value], field: &str) -> BTreeSet<String> {
+    occurrences
+        .iter()
+        .map(|event| match event.get(field) {
+            Some(value) => value.to_string(),
+            None => "<absent>".to_string(),
+        })
+        .collect()
 }
 
 /// Compare the retained events by content id. The ids were recomputed by verification, so they

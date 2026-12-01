@@ -10,7 +10,7 @@
 
 use assay_evidence::bundle::BundleWriter;
 use assay_evidence::sanitize::sanitize_terminal_line;
-use assay_evidence::types::EvidenceEvent;
+use assay_evidence::types::{EvidenceEvent, ProducerMeta};
 use assert_cmd::Command;
 use chrono::{TimeZone, Utc};
 use serde_json::Value;
@@ -19,7 +19,11 @@ use tempfile::tempdir;
 
 const SCOPE_SENTENCE: &str =
     "Comparison scope: retained verified events. Absence and completeness are not established.";
-const EQUAL_LINE: &str = "No differences in retained verified events: run_root equal.";
+const EQUAL_LINE: &str =
+    "No differences in retained verified events by content id: run_root equal.";
+/// The layer outside `run_root`: compared by value, never presented as authenticated.
+const OUTSIDE_EQUAL: &str = "Outside run_root (compared by value, not authenticated): \
+     no compared field differs; run identity and event time not compared.";
 const DIFFERS_PREFIX: &str = "Retained verified events differ: run_root differs;";
 
 fn write_bundle(path: &Path, run_id: &str, include_config: bool) {
@@ -185,6 +189,102 @@ fn empty_human_diff_prints_scope_before_no_differences_found() {
     assert!(
         !stderr.contains("No differences found."),
         "the unqualified clean line must not be printed:\n{stderr}"
+    );
+    // Two honest runs differ in run id and time; neither is reported, and the equal line closes.
+    let outside_at = stderr
+        .find(OUTSIDE_EQUAL)
+        .unwrap_or_else(|| panic!("the outside-run_root sentence is missing:\n{stderr}"));
+    assert!(outside_at < stderr.find(EQUAL_LINE).unwrap(), "{stderr}");
+    assert!(stderr.trim_end().ends_with(EQUAL_LINE), "{stderr}");
+}
+
+/// Same content, different envelope: the producer, source and privacy flag differ, and so do the
+/// run id and the time, which honest runs always do. `run_root` is equal, because none of these
+/// is bound; the diff must still name what differs, and only that.
+fn write_envelope_pair(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let write =
+        |path: &Path, run_id: &str, producer: &ProducerMeta, source: &str, pii: bool, at: i64| {
+            let mut file = std::fs::File::create(path).expect("create bundle");
+            let mut writer = BundleWriter::new(&mut file);
+            for seq in 0..2u64 {
+                let event = EvidenceEvent::new(
+                    "assay.profile.started",
+                    source,
+                    run_id,
+                    seq,
+                    serde_json::json!({"step": seq}),
+                )
+                .with_producer(producer)
+                .with_privacy(pii, false)
+                .with_time(Utc.timestamp_opt(at + seq as i64, 0).unwrap());
+                writer.add_event(event);
+            }
+            writer.finish().expect("finish bundle");
+        };
+    let baseline = dir.join("baseline.tar.gz");
+    let candidate = dir.join("candidate.tar.gz");
+    write(
+        &baseline,
+        "run_base",
+        &ProducerMeta::new("assay-test", "1.0.0"),
+        "urn:assay:test",
+        false,
+        1_700_000_000,
+    );
+    write(
+        &candidate,
+        "run_cand",
+        &ProducerMeta::new("someone-else", "9.9.9"),
+        "urn:assay:elsewhere",
+        true,
+        1_800_000_000,
+    );
+    (baseline, candidate)
+}
+
+const OUTSIDE_DIFFERS: &str = "Outside run_root (compared by value, not authenticated): \
+     manifest producer, assaypii, assayproducer, assayproducerversion, source differ; \
+     run identity and event time not compared.";
+
+#[test]
+fn envelope_and_producer_differences_are_named_outside_run_root() {
+    let dir = tempdir().expect("tempdir");
+    let (baseline, candidate) = write_envelope_pair(dir.path());
+    let output = run_diff(&baseline, &candidate, "human")
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "values outside run_root are not a verdict"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let outside_at = stderr
+        .find(OUTSIDE_DIFFERS)
+        .unwrap_or_else(|| panic!("the differing fields are not named:\n{stderr}"));
+    assert!(
+        outside_at < stderr.find(EQUAL_LINE).expect("equal line"),
+        "{stderr}"
+    );
+    assert!(stderr.trim_end().ends_with(EQUAL_LINE), "{stderr}");
+
+    let json = run_diff(&baseline, &candidate, "json")
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let doc: Value = serde_json::from_slice(&json).expect("json");
+    assert_eq!(
+        doc["outside_run_root"]["differing"],
+        serde_json::json!([
+            "manifest producer",
+            "assaypii",
+            "assayproducer",
+            "assayproducerversion",
+            "source"
+        ]),
+        "{doc}"
     );
 }
 
@@ -440,4 +540,77 @@ fn hostile_event_type_human_diff_sanitizes_terminal_output() {
         "stderr must contain the replacement character U+FFFD:\n{stderr}"
     );
     scope_appears_before(&stderr, DIFFERS_PREFIX);
+}
+
+/// Equal claims outside `run_root` still publish the layer: `outside_run_root` is present with an
+/// empty list, never omitted, so a consumer can tell "compared, none differ" from "not compared".
+#[test]
+fn equal_pair_json_publishes_an_empty_outside_layer() {
+    let dir = tempdir().expect("tempdir");
+    let baseline = dir.path().join("baseline.tar.gz");
+    let candidate = dir.path().join("candidate.tar.gz");
+    write_bundle(&baseline, "run_base", true);
+    write_bundle(&candidate, "run_cand", true);
+    let json = run_diff(&baseline, &candidate, "json")
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let doc: Value = serde_json::from_slice(&json).expect("json");
+    assert_eq!(
+        doc["outside_run_root"],
+        serde_json::json!({"differing": []}),
+        "{doc}"
+    );
+}
+
+/// The same content can repeat under one content id. A value that differs only on a later copy
+/// must still be named; comparing the first occurrence alone would hide it. The writer requires
+/// one source per bundle, so the varying value here is the per-event privacy flag.
+#[test]
+fn a_difference_on_a_repeated_content_id_is_not_hidden() {
+    let dir = tempdir().expect("tempdir");
+    let write = |path: &Path, pii: [bool; 2]| {
+        let mut file = std::fs::File::create(path).expect("create bundle");
+        let mut writer = BundleWriter::new(&mut file);
+        for (seq, pii) in pii.iter().enumerate() {
+            let event = EvidenceEvent::new(
+                "assay.profile.started",
+                "urn:assay:test",
+                "run_repeat",
+                seq as u64,
+                serde_json::json!({"same": "payload"}),
+            )
+            .with_privacy(*pii, false)
+            .with_time(Utc.timestamp_opt(1_700_000_000, 0).unwrap());
+            writer.add_event(event);
+        }
+        writer.finish().expect("finish bundle");
+    };
+    // The difference on the later copy and on the first: neither end of the occurrences may be
+    // the only one read.
+    for (label, candidate_pii) in [("later copy", [false, true]), ("first copy", [true, false])] {
+        let baseline = dir.path().join(format!("baseline-{label}.tar.gz"));
+        let candidate = dir.path().join(format!("candidate-{label}.tar.gz"));
+        write(&baseline, [false, false]);
+        write(&candidate, candidate_pii);
+        let output = run_diff(&baseline, &candidate, "human")
+            .success()
+            .get_output()
+            .clone();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(
+                "No differences in retained verified events by content id: run_root equal."
+            ),
+            "{label}: both bundles hold the same content twice: {stderr}"
+        );
+        assert!(
+            stderr.contains(
+                "Outside run_root (compared by value, not authenticated): assaypii differ; \
+                 run identity and event time not compared."
+            ),
+            "{label}: {stderr}"
+        );
+    }
 }
