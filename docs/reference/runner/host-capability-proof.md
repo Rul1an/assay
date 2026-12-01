@@ -137,6 +137,18 @@ permissions:
 There is no path filter. A required check that does not run blocks merges as pending, so the
 checker runs on every PR and passes immediately when no trigger path changed.
 
+The checker that judges the proof runs from the PR's base, not from the PR. The job checks out
+`pull_request.base.sha` (the default branch on a dispatch) apart under `.trusted-base` without
+credentials, witnesses the commit against `pull_request.base.sha` when there is one, and runs
+`.trusted-base/scripts/ci/assay_host_capability_check.py`. A PR that edits the checker is
+therefore still judged by the one on `main`. The workspace itself stays the PR checkout, because
+the two contract steps after the proof read this PR's own `ci.yml` and workflow files. Under
+`pull_request` the workflow file itself comes from the PR, so this separates code from what it
+checks; it does not stop a PR that rewrites the workflow. `check-review-record-workflow.py` pins
+the shape: one job and its keys, the trusted-base steps in order, the proof step whole (keys,
+environment and every run line), and that the workflow names the checker only by its
+`.trusted-base` path, in any run style.
+
 The job runs the checker and passes or fails; it posts no comment (a fork PR's `GITHUB_TOKEN` is
 read-only and must stay that way). No `pull_request_target` in v0: a write-token checker is exactly
 the workflow shape where mistakes become supply-chain risk, and the gate does not need one. An
