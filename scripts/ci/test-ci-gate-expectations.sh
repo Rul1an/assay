@@ -293,6 +293,124 @@ for mutated in mutations:
         continue
     raise SystemExit("release asset contract bypass mutation passed")
 PY
+# `installer-contract` runs scripts/install.sh's behavioural contracts, which reached CI only
+# through the advisory `Lint (pre-commit)` job before it existed. It is pinned as the object the
+# runner reads, not as lines of text: the text pin above accepts `exit 0` ahead of a command, and
+# neither form of text pin sees a step `env:` naming INSTALLER, which points both contracts at
+# another file while every command line stays active. Each of those parses to a different job.
+# Same load shape as scripts/ci/test-ci-job-timeouts-contract.sh. A workflow-level `env:` or
+# `defaults:` that would disarm every job alike is out of this pin's scope, as it is for the
+# golden-path job's pin, with one exception: the variables these two scripts read to choose what
+# they judge may not be set at workflow level either.
+ruby -EUTF-8:UTF-8 - "$WORKFLOW" <<'RUBY' \
+  || fail "installer-contract is not the closed job that runs both installer contracts"
+require "yaml"
+
+doc = YAML.safe_load_file(ARGV.fetch(0), aliases: false)
+abort "ci.yml must be a mapping" unless doc.is_a?(Hash)
+jobs = doc["jobs"]
+abort "ci.yml has no jobs mapping" unless jobs.is_a?(Hash)
+
+CONTRACT_STEPS = [
+  ["Verify installer version normalization contract",
+   "bash scripts/ci/test-install-version-normalization.sh"],
+  ["Verify installer release verification contract",
+   "bash scripts/ci/test-install-release-verification.sh"],
+].freeze
+# What the two scripts read from the environment to decide which installer, hook checker and
+# pre-commit config they judge.
+SUBJECT_VARIABLES = %w[INSTALLER HOOK_CHECKER PRECOMMIT_CONFIG].freeze
+
+def check(condition, message)
+  raise ArgumentError, "installer-contract: #{message}" unless condition
+end
+
+def validate(workflow, job)
+  workflow_env = workflow["env"].is_a?(Hash) ? workflow["env"] : {}
+  check((workflow_env.keys & SUBJECT_VARIABLES).empty?,
+        "workflow env may not set #{SUBJECT_VARIABLES.join('/')}")
+  check(job.is_a?(Hash), "job is not defined")
+  check(job.keys.sort == %w[name permissions runs-on steps timeout-minutes],
+        "keys must be exactly name/runs-on/timeout-minutes/permissions/steps, got #{job.keys.inspect}")
+  check(job["runs-on"] == "ubuntu-24.04", "must run on ubuntu-24.04, got #{job['runs-on'].inspect}")
+  check(job["permissions"] == { "contents" => "read" }, "permissions must be exactly contents: read")
+  steps = job["steps"]
+  check(steps.is_a?(Array) && steps.length == 2 + CONTRACT_STEPS.length,
+        "steps must be checkout, setup-python and the #{CONTRACT_STEPS.length} contract steps")
+  checkout, python = steps[0], steps[1]
+  check(checkout.is_a?(Hash) && checkout.keys.sort == %w[uses with] &&
+        checkout["uses"].to_s.start_with?("actions/checkout@") &&
+        checkout["with"] == { "persist-credentials" => false },
+        "step 0 must check out the tree under test with persist-credentials: false and nothing else")
+  check(python.is_a?(Hash) && python.keys.sort == %w[name uses with] &&
+        python["uses"].to_s.start_with?("actions/setup-python@") &&
+        python["with"] == { "python-version" => "3.12" },
+        "step 1 must set up python 3.12 and nothing else")
+  CONTRACT_STEPS.each_with_index do |(name, command), offset|
+    want = { "name" => name, "shell" => "bash", "run" => "set -euo pipefail\n#{command}\n" }
+    got = steps[2 + offset]
+    check(got == want, "step #{2 + offset} must be exactly #{want.inspect}, got #{got.inspect}")
+  end
+end
+
+begin
+  validate(doc, jobs["installer-contract"])
+rescue ArgumentError => e
+  abort e.message
+end
+
+# Every way found to keep the commands in place while the job stops judging the tree under test.
+# Each must be refused; a mutant this accepts is a hole in the pin.
+def mutant(doc)
+  copy = Marshal.load(Marshal.dump(doc))
+  yield copy, copy["jobs"]["installer-contract"]
+  copy
+end
+
+release = 3 # checkout, setup-python, normalization, then release verification
+release_run = "set -euo pipefail\nbash scripts/ci/test-install-release-verification.sh"
+mutants = {
+  "exit 0 ahead of the command" =>
+    mutant(doc) { |_, j| j["steps"][release]["run"] = "set -euo pipefail\nexit 0\nbash scripts/ci/test-install-release-verification.sh\n" },
+  "command made non-blocking with || true" =>
+    mutant(doc) { |_, j| j["steps"][release]["run"] = "#{release_run} || true\n" },
+  "command narrowed to --live-only" =>
+    mutant(doc) { |_, j| j["steps"][release]["run"] = "#{release_run} --live-only\n" },
+  "step env points the contract at another installer" =>
+    mutant(doc) { |_, j| j["steps"][release]["env"] = { "INSTALLER" => "scripts/install-known-good.sh" } },
+  "job env points the contract at another installer" =>
+    mutant(doc) { |_, j| j["env"] = { "INSTALLER" => "scripts/install-known-good.sh" } },
+  "workflow env points the contract at another installer" =>
+    mutant(doc) { |w, _| w["env"] = (w["env"] || {}).merge("INSTALLER" => "scripts/install-known-good.sh") },
+  "job defaults swap the shell" =>
+    mutant(doc) { |_, j| j["defaults"] = { "run" => { "shell" => "bash -c true {0}" } } },
+  "step shell swapped" =>
+    mutant(doc) { |_, j| j["steps"][release]["shell"] = "bash -c true {0}" },
+  "step continue-on-error" =>
+    mutant(doc) { |_, j| j["steps"][release]["continue-on-error"] = true },
+  "job continue-on-error" =>
+    mutant(doc) { |_, j| j["continue-on-error"] = true },
+  "job if: false" =>
+    mutant(doc) { |_, j| j["if"] = "false" },
+  "checkout of another ref" =>
+    mutant(doc) { |_, j| j["steps"][0]["with"]["ref"] = "main" },
+  "extra step restores the installer before the contracts run" =>
+    mutant(doc) { |_, j| j["steps"].insert(2, { "name" => "Restore", "shell" => "bash", "run" => "git checkout HEAD~1 -- scripts/install.sh\n" }) },
+  "contract step dropped" =>
+    mutant(doc) { |_, j| j["steps"].delete_at(release) },
+  "job removed" =>
+    mutant(doc) { |w, _| w["jobs"].delete("installer-contract") },
+}
+mutants.each do |label, mutated|
+  begin
+    validate(mutated, mutated["jobs"]["installer-contract"])
+  rescue ArgumentError
+    next
+  end
+  abort "installer-contract pin accepted the mutant: #{label}"
+end
+puts "installer-contract job pin=pass (#{mutants.size} mutants refused)"
+RUBY
 if sed -n '/^run_gate()/,/^}/p' "$0" | grep -qE '(PUBLIC_MSRV|RUSTDOC)_RESULT=success'; then
   fail "run_gate must not inject a successful MSRV or rustdoc result into every scenario"
 fi
@@ -308,6 +426,7 @@ run_gate() {
   local out rc=0 summary
   summary="$(mktemp)"
   out="$(env RELEASE_ASSET_CONTRACT_RESULT=success \
+             INSTALLER_CONTRACT_RESULT=success \
              PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT_RESULT=success \
              PUBLISH_SHAPE_CLI_RESULT=success \
              PUBLIC_CRATE_POLICY_RESULT=success \
@@ -437,7 +556,7 @@ echo "ok: aee-seal-producer-mutations red while touched fails the gate"
 # Unconditional jobs may never be skipped, whatever the scope says. `publish-shape-cli` and
 # `public-crate-policy` join the list with #2230: both were outside `needs:` entirely, so the gate
 # had no opinion about them at all, skipped or failed.
-for job in DISTRIBUTION_BOUNDARY VENDORED_PACKS RELEASE_ASSET_CONTRACT PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY \
+for job in DISTRIBUTION_BOUNDARY VENDORED_PACKS RELEASE_ASSET_CONTRACT INSTALLER_CONTRACT PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY \
   GENERATED_DRIFT EVIDENCEREF_LIVE_RESOLVE OSV_CARGO_LOCK; do
   out="$(run_gate fail "unconditional $job skipped" \
     SCOPE_RESULT=$ok LIGHTWEIGHT_ONLY=true DEPS_SECURITY_RESULT=skipped CLIPPY_RESULT=skipped RUSTDOC_RESULT=skipped \
@@ -451,7 +570,7 @@ done
 echo "ok: a job with no condition may not be skipped even on a docs-only run"
 
 # A red unconditional guardrail must turn the required context red.
-for job in PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT GENERATED_DRIFT OSV_CARGO_LOCK; do
+for job in PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY INSTALLER_CONTRACT PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT GENERATED_DRIFT OSV_CARGO_LOCK; do
   out="$(run_gate fail "$job failed" \
     SCOPE_RESULT=$ok LIGHTWEIGHT_ONLY=false DEPS_SECURITY_RESULT=$ok CLIPPY_RESULT=$ok RUSTDOC_RESULT=$ok \
     PUBLIC_MSRV_RESULT=$ok \

@@ -672,6 +672,39 @@ jobs:
         shell: bash
         run: bash scripts/ci/run-release-quickstart-contract.sh
 
+  installer-contract:
+    # scripts/install.sh's behavioural contracts: version normalization, checksum and
+    # signed-manifest verification, and retry of transient release downloads against a local
+    # HTTP server, each with named mutants that must bite. Before this job they ran only as
+    # pre-commit hooks, which CI reaches through the advisory `Lint (pre-commit)` job, so a
+    # broken installer could not fail a merge. Ubuntu only: install.sh is the POSIX installer
+    # for Linux and macOS, and the live cases serve from python3 on 127.0.0.1 and shim curl.
+    # It is not a step of `release-asset-contract`, whose Windows leg cannot run these and
+    # whose pin in test-ci-gate-expectations.sh forbids the `if:` that would scope a step.
+    name: Installer contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Verify installer version normalization contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/test-install-version-normalization.sh
+      - name: Verify installer release verification contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/test-install-release-verification.sh
+
   published-release-golden-path-contract:
     name: Published release golden-path contract
     runs-on: ubuntu-24.04
@@ -1714,7 +1747,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: always()
-    needs: [scope, deps-security, osv-cargo-lock, clippy, rustdoc, public-msrv, distribution-boundary, publish-shape-cli, public-crate-policy, vendored-packs, release-asset-contract, published-release-golden-path-contract, mcp-registry-foundation, aee-seal-producer-mutations, perf, test, python-sdk-tests, privileged-checkout-scan, ebpf-smoke-ubuntu, generated-drift, evidenceref-live-resolve, semver]
+    needs: [scope, deps-security, osv-cargo-lock, clippy, rustdoc, public-msrv, distribution-boundary, publish-shape-cli, public-crate-policy, vendored-packs, release-asset-contract, installer-contract, published-release-golden-path-contract, mcp-registry-foundation, aee-seal-producer-mutations, perf, test, python-sdk-tests, privileged-checkout-scan, ebpf-smoke-ubuntu, generated-drift, evidenceref-live-resolve, semver]
     permissions:
       contents: read
     steps:
@@ -1876,6 +1909,7 @@ jobs:
           PUBLIC_CRATE_POLICY_RESULT: ${{ needs.public-crate-policy.result }}
           VENDORED_PACKS_RESULT: ${{ needs.vendored-packs.result }}
           RELEASE_ASSET_CONTRACT_RESULT: ${{ needs.release-asset-contract.result }}
+          INSTALLER_CONTRACT_RESULT: ${{ needs.installer-contract.result }}
           PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT_RESULT: ${{ needs.published-release-golden-path-contract.result }}
           MCP_REGISTRY_FOUNDATION_RESULT: ${{ needs.mcp-registry-foundation.result }}
           AEE_SEAL_PRODUCER_MUTATIONS_RESULT: ${{ needs.aee-seal-producer-mutations.result }}
@@ -1998,6 +2032,7 @@ jobs:
             "public-crate-policy|${PUBLIC_CRATE_POLICY_RESULT}|required" \
             "vendored-packs|${VENDORED_PACKS_RESULT}|required" \
             "release-asset-contract|${RELEASE_ASSET_CONTRACT_RESULT}|required" \
+            "installer-contract|${INSTALLER_CONTRACT_RESULT}|required" \
             "published-release-golden-path-contract|${PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT_RESULT}|required" \
             "mcp-registry-foundation|${MCP_REGISTRY_FOUNDATION_RESULT}|${registry_expectation}" \
             "aee-seal-producer-mutations|${AEE_SEAL_PRODUCER_MUTATIONS_RESULT}|${aee_expectation}" \
