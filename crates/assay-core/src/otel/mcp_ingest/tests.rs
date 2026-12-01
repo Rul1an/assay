@@ -1514,6 +1514,101 @@ fn error_status_error_type_and_rpc_status_are_extracted() {
     );
 }
 
+/// A failed MCP tool call as semantic-conventions-genai `v0.1.0` (tag commit `d0e74ba6`,
+/// 2026-11-21) describes it: the release names the JSON-RPC error code `rpc.status_code`, where
+/// the pinned commit named it `rpc.response.status_code`.
+fn release_shaped_error_span(extra: &[String]) -> String {
+    let mut attrs = vec![
+        attr_str("mcp.method.name", "tools/call"),
+        attr_str("gen_ai.operation.name", "execute_tool"),
+        attr_str("gen_ai.tool.name", "read_file"),
+        attr_str("jsonrpc.request.id", "7"),
+        attr_str("mcp.protocol.version", "2025-06-18"),
+        attr_str("error.type", "-32602"),
+    ];
+    attrs.extend_from_slice(extra);
+    format!(
+        r#"{{"traceId":"{TRACE_ID}","spanId":"{SPAN_ID}","kind":3,"attributes":[{}],"status":{{"code":2}}}}"#,
+        attrs.join(",")
+    )
+}
+
+#[test]
+fn release_named_rpc_status_code_is_extracted() {
+    let doc = doc_with_spans(&[release_shaped_error_span(&[attr_str(
+        "rpc.status_code",
+        "-32602",
+    )])]);
+    let obs = decode_str(&doc, &corpus_limits()).expect("release-shaped error span");
+    assert_eq!(obs.spans.len(), 1);
+    assert_eq!(obs.spans[0].status, StatusObservation::Error);
+    assert_eq!(
+        obs.spans[0].rpc_response_status,
+        RpcResponseStatusObservation::Present("-32602".into()),
+        "the release name for the JSON-RPC error code was dropped"
+    );
+}
+
+/// A producer migrating between the two names may state both. Agreeing values are one
+/// observation; this held before the release name was read, because only the old name was.
+#[test]
+fn both_status_code_names_agreeing_are_one_observation() {
+    let doc = doc_with_spans(&[release_shaped_error_span(&[
+        attr_str("rpc.status_code", "-32602"),
+        attr_str("rpc.response.status_code", "-32602"),
+    ])]);
+    let obs = decode_str(&doc, &corpus_limits()).expect("agreeing names");
+    assert_eq!(
+        obs.spans[0].rpc_response_status,
+        RpcResponseStatusObservation::Present("-32602".into())
+    );
+}
+
+/// Two names for one field that disagree: either answer would report a code the same span also
+/// contradicts, so neither is picked.
+#[test]
+fn both_status_code_names_disagreeing_are_refused() {
+    let doc = doc_with_spans(&[release_shaped_error_span(&[
+        attr_str("rpc.status_code", "-32602"),
+        attr_str("rpc.response.status_code", "-32601"),
+    ])]);
+    let result = decode_str(&doc, &corpus_limits());
+    assert!(
+        result.is_err(),
+        "disagreeing status-code names must not decode to one of the two values: {result:?}"
+    );
+}
+
+/// Control: like every projection rule, the status-code rules bind MCP-shaped spans only. A
+/// generic span carrying either name, in conflict or with another type, is not an MCP fault.
+#[test]
+fn unrelated_spans_do_not_apply_the_status_code_name_rules() {
+    let cases = [
+        vec![
+            attr_str("rpc.status_code", "1"),
+            attr_str("rpc.response.status_code", "2"),
+        ],
+        vec![r#"{"key":"rpc.status_code","value":{"intValue":"500"}}"#.to_string()],
+    ];
+    for entries in cases {
+        let obs = decode_str(&doc_with_attrs(&entries), &corpus_limits())
+            .expect("generic status-code attributes on an unrelated span are not MCP faults");
+        assert!(obs.spans.is_empty());
+    }
+}
+
+#[test]
+fn release_named_rpc_status_code_of_the_wrong_type_is_refused() {
+    let doc = doc_with_spans(&[release_shaped_error_span(&[
+        r#"{"key":"rpc.status_code","value":{"intValue":"-32602"}}"#.to_string(),
+    ])]);
+    let result = decode_str(&doc, &corpus_limits());
+    assert!(
+        result.is_err(),
+        "a non-string rpc.status_code on an MCP span must be refused: {result:?}"
+    );
+}
+
 // --- Span protocol version: separate observation, never an era ------------------------------
 
 #[test]
