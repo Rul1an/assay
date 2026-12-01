@@ -238,7 +238,7 @@ Each bucket needs explicit **may imply** vs **must not imply** wording before an
 | **G3-auth clone for A2A** | Different protocol surface; no `assay.tool.decision` reuse theater |
 | **New pack** in the G4 wave | **P2c** is downstream |
 | **Engine bump** | Avoid unless strictly necessary |
-| Broad **“A2A v1.0” protocol coverage** marketing | Adapter remains on the **`>=0.2 <1.0`** line per PLAN-P2b (*Adapter & protocol version reality* section) |
+| Broad **“A2A v1.0” protocol coverage** marketing | Adapter accepts only the closed **`SUPPORTED_SPEC_VERSIONS`** set (`0.2`, `0.2.0`, `0.3.1`) and refuses A2A 1.x; see PLAN-P2b (*Adapter & protocol version reality* section) |
 
 ## Design rules
 
@@ -292,7 +292,7 @@ The review question is **not** “is G4 a good idea?” but:
 
 ### General checks
 
-- PLAN-G4 does **not** promise **full A2A v1.0 coverage** beyond current **shipped adapter** reality (`SUPPORTED_SPEC_VERSION_RANGE` / version gate).
+- PLAN-G4 does **not** promise **full A2A v1.0 coverage** beyond current **shipped adapter** reality (the closed `SUPPORTED_SPEC_VERSIONS` set and its version gate, which refuses A2A 1.x).
 - Hypothesis buckets are labeled as such in reviews; ROADMAP/RFC sequencing does not treat them as frozen scope.
 
 ## References
