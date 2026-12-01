@@ -67,7 +67,8 @@
 //! checks upstream drift for:
 //! - SDK and exporter versions (npm registry latest)
 //! - All 4 proto files (against opentelemetry-proto v1.11.0 tag)
-//! - MCP semconv (against semantic-conventions-genai commit 434c91dc)
+//! - MCP semconv (against semantic-conventions-genai commit 434c91dc), the newest commit on
+//!   main, and the latest release
 //!
 //! Drift findings are summary-only and non-required; they do not block required CI.
 //! Operational failure (network, API) may fail this informational run.
