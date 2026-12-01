@@ -18,7 +18,7 @@ import assay_review_record_check as CHECKER  # noqa: E402
 
 # Bump when adding a test method. The documented `python3 scripts/review/test_pr_landing_readiness.py`
 # invocation only collects what is defined above the entrypoint; this number is that collection.
-DECLARED_TEST_COUNT = 68
+DECLARED_TEST_COUNT = 71
 
 
 class EveryTestInThisFileActuallyRuns(unittest.TestCase):
@@ -712,6 +712,89 @@ class DerivedCarryBindsTheLandingGate(unittest.TestCase):
                 self.assertEqual(landing, ci, f"gates disagree on {name}")
                 self.assertEqual(landing, expected)
 
+
+def _two_record_pr(bound, *, supersede):
+    """A BLOCKED record and a later READY on the same reviewed head, as #3723 carried them.
+
+    With `supersede` the READY names the BLOCKED comment in `supersedes`, which retires it on
+    its own head under the checker's rule; without it both stay current there.
+    """
+    def record(verdict, **over):
+        row = {
+            "schema": "assay.review-record.v0", "head_sha": bound,
+            "builder": {"agent": "ruley", "instance": "writer"},
+            "reviewer": {"agent": "claude", "instance": "reviewer", "github_login": "Rul1an"},
+            "review_completed": True, "verdict": verdict, "findings": [], "no_findings": True,
+            "independence": {"did_not_build": True, "did_not_author_governing_spec": True},
+        }
+        row.update(over)
+        return row
+
+    blocked = record("BLOCKED", no_findings=False,
+                     findings=[{"id": "F1", "summary": "a finding", "disposition": "open"}])
+    ready = record("READY", **({"supersedes": 101} if supersede else {}))
+    comments = []
+    for cid, minute, rec in ((101, 11, blocked), (102, 19, ready)):
+        comments.append({
+            "author": {"login": "Rul1an"}, "authorAssociation": "OWNER",
+            "url": f"https://github.com/example/repo/pull/7#issuecomment-{cid}",
+            "createdAt": f"2026-09-12T00:{minute:02d}:00Z", "id": cid,
+            "body": "<!-- assay-review-record -->\n```json\n" + json.dumps(rec) + "\n```",
+        })
+    return {"reviews": [], "headRefName": "ruley/2958-landing-derived-carry", "comments": comments}
+
+
+class CarriedSupersedeTests(unittest.TestCase):
+    """A supersede between records on an earlier head holds after the carry, as in the CI gate.
+
+    #3723: the gate retires the superseded BLOCKED record on the reviewed head before it
+    carries, while the landing helper carried both rows and reported the BLOCKED one as current.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.root = pathlib.Path(cls._tmp.name)
+        cls.heads = _carry_fixture(cls.root)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def _current(self, supersede):
+        pr = _two_record_pr(self.heads["reviewed"], supersede=supersede)
+        rows = MODULE.review_candidates(pr, self.heads["clean"], git_root=self.root)
+        return [r for r in rows if r["current_head"]]
+
+    def _ci_passes(self, supersede):
+        import assay_review_record_check as checker
+        pr = _two_record_pr(self.heads["reviewed"], supersede=supersede)
+        comments = [{"body": c["body"], "user": {"login": "Rul1an", "type": "User"},
+                     "author_association": "OWNER", "created_at": c["createdAt"],
+                     "updated_at": c["createdAt"], "id": c["id"]} for c in pr["comments"]]
+        try:
+            checker.evaluate(self.heads["clean"], pr["headRefName"], comments,
+                             git_root=str(self.root))
+            return True
+        except MODULE.GateError:
+            return False
+
+    def test_a_superseded_record_does_not_carry_as_a_current_blocker(self):
+        current = self._current(supersede=True)
+        self.assertEqual([r["verdict"] for r in current], ["READY"], current)
+
+    def test_control_without_supersedes_the_carried_blocked_record_stays_current(self):
+        verdicts = sorted(r["verdict"] for r in self._current(supersede=False))
+        self.assertIn("BLOCKED", verdicts)
+
+    def test_both_gates_answer_the_same_on_a_carried_supersede(self):
+        for supersede in (True, False):
+            with self.subTest(supersede=supersede):
+                current = self._current(supersede)
+                landing = (any(r["verdict"] == "READY" for r in current)
+                           and not any(r["verdict"] == "BLOCKED" for r in current))
+                self.assertEqual(landing, self._ci_passes(supersede))
+                self.assertEqual(landing, supersede)
 
 class CarryWithoutACheckoutTests(unittest.TestCase):
     """The landing recipe allows a `git archive` extract, which has no `.git` to derive in."""
