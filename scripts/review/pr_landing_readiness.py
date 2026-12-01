@@ -363,7 +363,15 @@ def review_candidates(pr, head, git_root=None, repo=None, gate=None):
                 "source": "review",
             })
     comments = [c for c in pr.get("comments", []) if not outside_record_comment(c)]
-    retired, refused = supersede_resolution(comments, head, pr.get("headRefName") or "")
+    branch_ref = pr.get("headRefName") or ""
+    retired, refused = supersede_resolution(comments, head, branch_ref)
+    # Before it carries a record from an earlier head, the gate judges that head with the same
+    # supersede rule (`_evaluate_head`). Apply it per earlier head here too, or a record retired
+    # on its own head carries as a current row (#3723). A refused supersede there retires
+    # nothing, so its target stays, as on the live head.
+    for earlier in sorted({sha for sha in map(record_head_sha, (c.get("body") or "" for c in comments))
+                           if sha and sha.lower() != head.lower()}):
+        retired |= supersede_resolution(comments, earlier, branch_ref)[0]
     for n, comment in enumerate(comments):
         if n in retired:
             continue
