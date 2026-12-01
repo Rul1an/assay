@@ -53,7 +53,9 @@ fn expected_diagnosis(id: &str) -> ExpectedDiagnosis {
         | "ok-002-deny-observation-missing"
         | "ok-003-allow-no-outcome-observation"
         | "ok-004-allow-with-diagnostic-establish"
-        | "ok-005-allow-contradicted-by-denial" => ExpectedDiagnosis::Absent,
+        | "ok-005-allow-contradicted-by-denial"
+        | "ok-006-deny-observation-wrong-origin-inert"
+        | "ok-007-deny-observation-wrong-code-inert" => ExpectedDiagnosis::Absent,
         "bad-101-tampered-bundle" => ExpectedDiagnosis::Present {
             reason_code: "E_EVIDENCE_INTEGRITY",
             next_step: INTEGRITY_NEXT_STEP,
