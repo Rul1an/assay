@@ -5,12 +5,16 @@ The workflow is parsed with Ruby Psych (aliases refused), not matched as text. E
 own `run` script executes under the shell GitHub gives that step, with fake `curl`, `gh` and `npm`
 first on PATH and an environment built from scratch, so a developer's own token cannot leak in.
 
-Two properties are checked, each in its own subtest:
+Three properties are checked, each in its own test:
 
 - a GitHub API lookup presents the job token. Unauthenticated calls share a per-IP rate limit;
   run 46386965462 (30 Nov 2026) lost both lookups that way and could not say why;
 - a failed fetch writes ok=false, leaves the step green for the report step to judge, and keeps
-  the failure reason in the step log instead of discarding it.
+  the failure reason in the step log instead of discarding it;
+- the report names the latest semconv release next to the pinned commit, and a failed release
+  lookup counts as an operational failure. The pin is a commit, and the first release
+  (v0.1.0, 21 Nov 2026) renamed an attribute the ingest reads while the report showed only the
+  newest commit on main.
 """
 
 import json
@@ -34,10 +38,27 @@ LOCK_OUTPUTS = {
     "proto_tag": "v0.0.0-synthetic",
     "semconv_commit": "0" * 40,
 }
-FETCH_STEPS = ("latest", "proto_pin", "proto_latest", "semconv_pin", "semconv_latest")
+FETCH_STEPS = ("latest", "proto_pin", "proto_latest", "semconv_pin", "semconv_latest", "semconv_release")
 UPSTREAM_TAG = "v9.9.9-synthetic"
 UPSTREAM_SHA = "a" * 40
-API_STEPS = {"proto_latest": ("tag", UPSTREAM_TAG), "semconv_latest": ("commit", UPSTREAM_SHA)}
+API_STEPS = {
+    "proto_latest": ("tag", UPSTREAM_TAG),
+    "semconv_latest": ("commit", UPSTREAM_SHA),
+    "semconv_release": ("tag", UPSTREAM_TAG),
+}
+SUMMARY_STEP = "summary"
+SEMCONV_RELEASE_TAG = "v0.1.0-synthetic"
+# Step outputs a fully successful run hands the report step.
+HEALTHY_OUTPUTS = {
+    "lock": {"locked_sdk": "1.2.3", "locked_exporter": "1.2.3", "proto_tag": UPSTREAM_TAG,
+             "semconv_commit": "0" * 40},
+    "latest": {"ok": "true", "sdk": "1.2.3", "exporter": "1.2.3"},
+    "proto_pin": {"ok": "true", "drift": "false"},
+    "proto_latest": {"ok": "true", "tag": UPSTREAM_TAG},
+    "semconv_pin": {"ok": "true", "drift": "false"},
+    "semconv_latest": {"ok": "true", "commit": UPSTREAM_SHA},
+    "semconv_release": {"ok": "true", "tag": SEMCONV_RELEASE_TAG},
+}
 # GitHub's shell for a `run` step: unqualified on Linux, or an explicit `shell: bash`.
 SHELLS = {None: ["bash", "-e"], "bash": ["bash", "--noprofile", "--norc", "-eo", "pipefail"]}
 EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
@@ -113,7 +134,7 @@ def load_steps():
             if step["id"] in steps:
                 raise SystemExit(f"duplicate step id {step['id']!r}")
             steps[step["id"]] = step
-    missing = [name for name in FETCH_STEPS if name not in steps]
+    missing = [name for name in (*FETCH_STEPS, SUMMARY_STEP) if name not in steps]
     if missing:
         raise SystemExit(f"fetch steps missing from {JOB}: {missing}")
     return steps
@@ -177,6 +198,55 @@ class DriftFetchSteps(unittest.TestCase):
                 outputs[key] = value
             calls = [json.loads(line) for line in log.read_text().splitlines() if line]
         return done.returncode, done.stdout, outputs, calls
+
+    def run_summary(self, step_outputs):
+        """Run the report step with the given upstream step outputs; GitHub gives "" for a missing one."""
+        step = self.steps[SUMMARY_STEP]
+        shell = SHELLS.get(step.get("shell"))
+        self.assertIsNotNone(shell, f"{SUMMARY_STEP}: shell {step.get('shell')!r} is not modelled")
+
+        def resolve(match):
+            output = re.fullmatch(r"steps\.(\w+)\.outputs\.(\w+)", match.group(1))
+            if output is None:
+                raise AssertionError(f"expression the harness does not model: {match.group(1)!r}")
+            return step_outputs.get(output.group(1), {}).get(output.group(2), "")
+
+        with tempfile.TemporaryDirectory(prefix="drift-summary-") as td:
+            scratch = Path(td)
+            summary = scratch / "step_summary"
+            summary.write_text("")
+            output = scratch / "github_output"
+            output.write_text("")
+            script = scratch / "step.sh"
+            script.write_text(step["run"])
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(scratch),
+                "LANG": "C.UTF-8",
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }
+            for name, value in (step.get("env") or {}).items():
+                env[name] = EXPRESSION.sub(resolve, str(value))
+            done = subprocess.run([*shell, str(script)], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+            written = dict(line.partition("=")[::2] for line in output.read_text().splitlines())
+            return done.returncode, done.stdout, summary.read_text(), written
+
+    def test_report_names_the_latest_semconv_release(self):
+        code, log, summary, written = self.run_summary(HEALTHY_OUTPUTS)
+        self.assertEqual(code, 0, log)
+        # Positive control: a healthy run reports no operational failure, so the red case below
+        # is the release lookup and not a report that always fails.
+        self.assertEqual(written.get("had_op_failure"), "false", summary)
+        self.assertIn(SEMCONV_RELEASE_TAG, summary, "the report does not name the latest semconv release")
+
+        failed = {**HEALTHY_OUTPUTS, "semconv_release": {"ok": "false", "tag": ""}}
+        code, log, summary, written = self.run_summary(failed)
+        self.assertEqual(code, 0, log)
+        self.assertEqual(written.get("had_op_failure"), "true",
+                         f"a failed semconv release lookup was not counted as an operational failure\n{summary}")
+        self.assertNotIn(SEMCONV_RELEASE_TAG, summary)
 
     def test_harness_positive_control(self):
         # Proves the harness executes each step to completion, so the red cases below are about
