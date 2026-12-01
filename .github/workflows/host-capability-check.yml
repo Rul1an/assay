@@ -32,14 +32,37 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # The workspace is the PR on purpose: the two contract steps at the end read this PR's own
+      # ci.yml and workflow files. The checker that judges the proof comes from the PR's base (the
+      # default branch on a dispatch), checked out apart, so a PR that edits the checker is still
+      # judged by the one on main. Both refs come from GitHub, never from an API answer.
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
+      - name: Check out trusted base
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          path: .trusted-base
+          persist-credentials: false
+
+      - name: Witness trusted base
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git -C .trusted-base rev-parse HEAD)"
+          expected="${{ github.event.pull_request.base.sha }}"
+          if [[ -n "$expected" && "$actual" != "$expected" ]]; then
+            echo "base checker checkout is ${actual}, expected ${expected}" >&2
+            exit 2
+          fi
+          echo "host-capability checker from ${actual}"
+
       - name: Checker self-test
         shell: bash
-        run: python3 scripts/ci/assay_host_capability_check.py --self-test
+        run: python3 .trusted-base/scripts/ci/assay_host_capability_check.py --self-test
 
       - name: Validate host-capability proof
         shell: bash
@@ -60,7 +83,7 @@ jobs:
               exit 2
             fi
           fi
-          python3 scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"
+          python3 .trusted-base/scripts/ci/assay_host_capability_check.py --pr "$PR_NUMBER"
 
       - name: Verify required CI aggregator scheduling
         shell: bash
