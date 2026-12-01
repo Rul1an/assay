@@ -1,7 +1,7 @@
 # privileged-mcp-action/v0 conformance corpus
 
 Vectors for the [Privileged MCP Action Evidence Profile v0](../../docs/profiles/privileged-mcp-action/v0.md):
-14 evidence bundles (5 accept, 9 reject) plus a machine-readable profile descriptor.
+16 evidence bundles (7 accept, 9 reject) plus a machine-readable profile descriptor.
 
 - `MANIFEST.json` declares each vector's expected `bundle_integrity`, profile `verdict`, and (for
   accepts) the full expected claim matrix. That triple is the **normative comparison surface**; the
@@ -18,15 +18,18 @@ Vectors for the [Privileged MCP Action Evidence Profile v0](../../docs/profiles/
 
 ## What a reproduction establishes: read [ERRATA.md](ERRATA.md) first
 
-Reproducing all fourteen outcomes **can distinguish an implementation on at most five** of the
-profile's rules, and even those only at the points these vectors probe. **Twenty-five further rules
+Reproducing all sixteen outcomes **can distinguish an implementation on at most seven** of the
+profile's rules, and even those only at the points these vectors probe. **Twenty-three further rules
 that v0.md promises are not discriminated by any vector here**, so an implementation can omit them and
-still reproduce all fourteen expected outcomes. Two of the twenty-five cannot be closed by writing a
+still reproduce all sixteen expected outcomes. Two of the twenty-three cannot be closed by writing a
 better vector at all, and one cannot be isolated by any bundle that could exist.
 
-Five of thirty is 16.7%. The run and the expectations are unchanged and the exercise is still
-worth doing. What changes is the claim that can be made afterwards, by the implementer and by us, and
-the report template now carries a field for it. [ERRATA.md](ERRATA.md) names all thirty measured
+Seven of thirty. The fourteen vectors of `candidate.3` and `candidate.4` could distinguish at most
+five; the two added for `candidate.5` close the `origin` and `code` legs of the Stage 3 marker
+triple, which were recorded as known holes until then. They were contributed on
+[#1840](https://github.com/Rul1an/assay/issues/1840) by @hippoley. The exercise is still worth doing.
+What changes is the claim that can be made afterwards, by the implementer and by us, and the report
+template carries a field for it. [ERRATA.md](ERRATA.md) names all thirty measured
 rules with the profile sentence promising each, says which a new vector could close and which it could
 not, rules on whether it may be read before a freeze, and is pinned to the current corpus digest.
 
@@ -41,16 +44,24 @@ repinned to verified release bytes.
 
 ### Clean-room path
 
-The active release target is `privileged-mcp-action-v0-candidate.4`. Once its GitHub
+The active release target is `privileged-mcp-action-v0-candidate.5`. Once its GitHub
 [Releases](https://github.com/Rul1an/assay/releases) entry is published, it contains a
-deterministic, attested clean-room pack with `spec.md`, `descriptor.json`, fourteen opaque
+deterministic, attested clean-room pack with `spec.md`, `descriptor.json`, sixteen opaque
 cases, and the RFC 8785 canonicalization vectors. It omits expected outcomes, semantic case names,
-the vector generator, and Assay's implementation. `candidate.2` remains unchanged historical input
-for the superseded 13-case digest; do not use it for a new attempt against the current corpus.
+the vector generator, and Assay's implementation. Until that entry exists, the newest published pack
+is `candidate.4`.
 
-`candidate.4` re-releases the **same corpus** as `candidate.3` — identical digest, identical
-fourteen cases — and adds only onboarding. A reproduction against `candidate.3` remains valid and
-in scope; there is nothing to redo.
+`candidate.5` is a **new corpus**, not a re-release: two vectors are added and the digest moves from
+`sha256:cb58ce91…` to `sha256:37f6b868…`. The fourteen earlier cases are byte-identical, so a
+reproduction against `candidate.3` or `candidate.4`, including the 14 of 14 reported on #1840, stays
+valid for that digest and is not redone. It says nothing about the two new cases. `candidate.2`
+remains unchanged historical input for the superseded 13-case digest; do not use any of these for a
+new attempt against the current corpus.
+
+Scoring a `candidate.5` run writes a `conformance_run.v2` record, whose case count is read from the
+corpus digest it names ([`report.schema.json`](report.schema.json)). `conformance_run.v1`
+([`report.v1.schema.json`](report.v1.schema.json)) fixed fourteen cases, is unchanged, and is still
+accepted for records scored against the fourteen-case corpus.
 
 #### Start with the canonicalization vectors
 
@@ -61,7 +72,7 @@ The reason is empirical rather than tidy: the one completed cross-language repro
 ecosystem failed on its first attempt because native insertion-order serialization produced a
 different digest. Content ids, mandate ids and the bundle run root are all sha256 over canonical
 bytes, so a canonicalizer that is wrong makes every later result uninterpretable, and you find out
-fourteen bundles later.
+sixteen bundles later.
 
 **Passing them is not progress on the profile and agreement with them is not conformance.** They
 describe byte formation under a published RFC that `descriptor.json` already requires
@@ -69,7 +80,7 @@ describe byte formation under a published RFC that `descriptor.json` already req
 still yours to derive.
 
 ```bash
-tag=privileged-mcp-action-v0-candidate.4
+tag=privileged-mcp-action-v0-candidate.5
 source_digest="$(gh api "repos/Rul1an/assay/commits/$tag" --jq .sha)"
 gh release download "$tag" --repo Rul1an/assay \
   --pattern privileged-mcp-action-v0-clean-room.tar.gz \

@@ -24,10 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from artifact_io import content_sha256  # noqa: E402
 from strict_json import parse_strict_object  # noqa: E402
 from validate_run_record import (  # noqa: E402
-    EXPECTED_CASE_COUNT,
     FULL_SHA,
     PROFILE,
     SHA256,
+    expected_case_count,
     validate_normative_surface,
 )
 
@@ -42,13 +42,16 @@ from implementations import (  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adequacy"))
 import published_rows  # noqa: E402
 
-CAPTURE_SCHEMA = "assay.privileged_mcp_action.candidate_capture.v0"
+# v1 takes its observation count from the corpus it names (validate_run_record.CORPUS_CASE_COUNTS).
+# v0 fixed it at fourteen, and is refused rather than read under the new count.
+CAPTURE_SCHEMA = "assay.privileged_mcp_action.candidate_capture.v1"
 REPORT_SCHEMA = "assay.privileged_mcp_action.verify.report.v0"
 SUITE = "privileged-mcp-action-v0"
 
-# Fourteen bounded observations plus a fixed header. The ceiling is two orders
-# of magnitude of slack over the largest honest capture, and it exists so a
-# capture cannot be used to hand the trusted host an arbitrary payload.
+# One bounded observation per case of the largest known corpus (sixteen today) plus
+# a fixed header. The ceiling is two orders of magnitude of slack over the largest
+# honest capture, and it exists so a capture cannot be used to hand the trusted
+# host an arbitrary payload.
 MAX_CAPTURE_BYTES = 64 * 1024
 MAX_CAPTURE_DEPTH = 8
 # Error text is candidate-influenced. It is bounded here rather than trusted to
@@ -210,8 +213,18 @@ def review_warnings(observation: dict[str, Any]) -> list[str]:
     return warnings
 
 
-def expected_case_ids() -> list[str]:
-    return [f"case-{index:03d}" for index in range(1, EXPECTED_CASE_COUNT + 1)]
+def expected_case_ids(count: int) -> list[str]:
+    return [f"case-{index:03d}" for index in range(1, count + 1)]
+
+
+def capture_case_count(source_corpus_digest: object) -> int:
+    """The observation count a capture naming this corpus must carry."""
+    try:
+        return expected_case_count(
+            source_corpus_digest, document=f"{CAPTURE_SCHEMA} capture"
+        )
+    except ValueError as error:
+        raise CaptureError(str(error)) from None
 
 
 def validate_implementation(implementation: Any) -> None:
@@ -314,7 +327,10 @@ def validate_capture(capture: Any) -> None:
     """Whole-capture validation. All or nothing, before any comparison happens."""
     require(isinstance(capture, dict), "capture must be an object")
     require(set(capture) == TOP_LEVEL_KEYS, "capture has missing or surplus fields")
-    require(capture["schema"] == CAPTURE_SCHEMA, "capture schema mismatch")
+    require(
+        capture["schema"] == CAPTURE_SCHEMA,
+        "unsupported capture schema; a capture is read with the activation kit that wrote it",
+    )
     require(capture["profile"] == PROFILE, "capture profile mismatch")
     require(capture["suite"] == SUITE, "capture suite mismatch")
     for field in ("pack_sha256", "source_corpus_digest", "rendered_set_digest"):
@@ -328,12 +344,16 @@ def validate_capture(capture: Any) -> None:
         "capture pack_declared_source_commit is malformed",
     )
     validate_implementation(capture["implementation"])
+    # The corpus first, so an unknown corpus is refused as unknown and not as a count.
+    count = capture_case_count(capture["source_corpus_digest"])
     observations = capture["observations"]
+    require(isinstance(observations, list), "capture observations must be a list")
     require(
-        isinstance(observations, list) and len(observations) == EXPECTED_CASE_COUNT,
-        f"capture must contain {EXPECTED_CASE_COUNT} observations",
+        len(observations) == count,
+        "capture has %d observations; corpus %s has %d"
+        % (len(observations), capture["source_corpus_digest"], count),
     )
-    for index, (observation, case_id) in enumerate(zip(observations, expected_case_ids())):
+    for index, (observation, case_id) in enumerate(zip(observations, expected_case_ids(count))):
         validate_observation(observation, index, case_id)
     require(
         capture["capture_non_claims"] == list(CAPTURE_NON_CLAIMS),
