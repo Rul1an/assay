@@ -54,6 +54,13 @@ from capture_format import (  # noqa: E402
     validate_capture,
 )
 from score_candidate import STATE_TO_STATUS
+from validate_run_record import expected_case_count
+
+
+def _corpus() -> tuple[str, int]:
+    """The current corpus digest and the case count the run-record contract binds to it."""
+    digest = json.loads((CORPUS / "MANIFEST.json").read_text(encoding="utf-8"))["corpus_digest"]
+    return digest, expected_case_count(digest)
 
 DIGEST_IMAGE = (
     "ghcr.io/example/checker@sha256:"
@@ -1516,8 +1523,11 @@ class CaptureAdapterEquivalence(unittest.TestCase):
     """#199 capture_observations via the OCI adapter, no second loop."""
 
     def _pack(self, directory: Path) -> dict[str, Any]:
+        # A capture names the corpus its pack came from, and that corpus sets the case count, so a
+        # synthetic pack names the real corpus and carries exactly its number of cases.
+        digest, count = _corpus()
         cases = []
-        for index in range(1, 15):
+        for index in range(1, count + 1):
             case_id = f"case-{index:03d}"
             data = f"bundle-{index}".encode()
             path = directory / f"{case_id}.bundle.tar.gz"
@@ -1531,7 +1541,7 @@ class CaptureAdapterEquivalence(unittest.TestCase):
             )
         return {
             "declared_source_commit": "1" * 40,
-            "source_corpus_digest": "sha256:" + "ab" * 32,
+            "source_corpus_digest": digest,
             "rendered_set_digest": "sha256:" + "cd" * 32,
             "cases": cases,
         }
@@ -1742,7 +1752,7 @@ def _write_pack(directory: Path) -> Path:
 
 
 class PackCaptureCli(unittest.TestCase):
-    """Pack + registry id → validated candidate_capture.v0. No second loop."""
+    """Pack + registry id → validated candidate_capture.v1. No second loop."""
 
     def _fake_runner(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
         return {
@@ -1997,7 +2007,7 @@ class EvidenceBinding(unittest.TestCase):
                 timeout_seconds=5,
             )
             document = json.loads(output.read_text(encoding="utf-8"))
-        self.assertEqual(len(pulled), 14)
+        self.assertEqual(len(pulled), _corpus()[1])
         self.assertEqual(set(pulled), {DIGEST_IMAGE})
         self.assertNotIn(SWAPPED_IMAGE, pulled)
         self.assertEqual(document["implementation"]["image"], DIGEST_IMAGE)

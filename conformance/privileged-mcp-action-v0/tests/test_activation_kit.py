@@ -70,8 +70,8 @@ OCI_SIGNER_WORKFLOW = (
 OCI_PYTHON_VERSION = 'python-version: "3.13.8"'
 OCI_SOURCE_DIGEST_SHAPE = '[[ "$source_digest" =~ ^[0-9a-f]{40}$ ]]'
 OCI_SOURCE_DIGEST_GUARD = OCI_SOURCE_DIGEST_SHAPE + " || exit 2"
-OCI_CAPTURE_UPLOAD_PATH = "${{ runner.temp }}/oci-capture/candidate_capture.v0"
-OCI_SCORE_UPLOAD_PATH = "${{ runner.temp }}/oci-score/conformance_run.v1"
+OCI_CAPTURE_UPLOAD_PATH = "${{ runner.temp }}/oci-capture/candidate_capture.v1"
+OCI_SCORE_UPLOAD_PATH = "${{ runner.temp }}/oci-score/conformance_run.v2"
 OCI_IMPLEMENTATION_ID_ENV = "IMPLEMENTATION_ID: ${{ inputs.implementation_id }}"
 OCI_IMPLEMENTATION_ID_ARGV = '--implementation-id "$IMPLEMENTATION_ID"'
 OCI_UPLOAD_STEP = "Upload validated capture"
@@ -99,8 +99,8 @@ OCI_CAPTURE_JOB_KEYS = ("runs-on", "timeout-minutes", "steps")
 OCI_SCORE_JOB_KEYS = ("needs", "if", "runs-on", "timeout-minutes", "steps")
 OCI_DOCUMENT_KEYS = ("name", "on", "permissions", "concurrency", "jobs")
 OCI_TAG_BINDING = "TAG: ${{ steps.candidate.outputs.tag }}"
-OCI_ARTIFACT_NAME = "name: candidate-capture-v0"
-OCI_SCORE_ARTIFACT_NAME = "name: candidate-run-record-v1"
+OCI_ARTIFACT_NAME = "name: candidate-capture-v1"
+OCI_SCORE_ARTIFACT_NAME = "name: candidate-run-record-v2"
 OCI_SCORE_NEEDS = "needs: [capture]"
 OCI_STEP_KEYS = {
     "Check out current main": ("name", "uses", "with"),
@@ -194,7 +194,7 @@ OCI_PINNED_STEP_SEQUENCES = {
     "Capture candidate observations": (
         "set -euo pipefail",
         'PACK="$RUNNER_TEMP/oci-downloads/privileged-mcp-action-v0-clean-room.tar.gz"',
-        'OUTPUT="$RUNNER_TEMP/oci-capture/candidate_capture.v0"',
+        'OUTPUT="$RUNNER_TEMP/oci-capture/candidate_capture.v1"',
         'mkdir -p "$(dirname "$OUTPUT")"',
         f"python3 {OCI_EXECUTOR}"
         ' --pack "$PACK"'
@@ -236,8 +236,8 @@ OCI_SCORE_PINNED_STEP_SEQUENCES = {
     OCI_SCORE_STEP: (
         "set -euo pipefail",
         'PACK="$RUNNER_TEMP/oci-downloads/privileged-mcp-action-v0-clean-room.tar.gz"',
-        'CAPTURE="$RUNNER_TEMP/oci-score/candidate_capture.v0"',
-        'OUTPUT="$RUNNER_TEMP/oci-score/conformance_run.v1"',
+        'CAPTURE="$RUNNER_TEMP/oci-score/candidate_capture.v1"',
+        'OUTPUT="$RUNNER_TEMP/oci-score/conformance_run.v2"',
         'mkdir -p "$(dirname "$OUTPUT")"',
         "set +e",
         f"python3 {OCI_SCORER}"
@@ -290,6 +290,11 @@ def corpus_digest() -> str:
     branch has hit at every step.
     """
     return json.loads((CORPUS_DIR / "MANIFEST.json").read_text())["corpus_digest"]
+
+
+def corpus_case_count() -> int:
+    """The case count as the manifest's vector list states it. Read, never written out here."""
+    return len(json.loads((CORPUS_DIR / "MANIFEST.json").read_text())["vectors"])
 
 
 def sha256(data: bytes) -> str:
@@ -354,7 +359,7 @@ class CleanRoomPackTests(unittest.TestCase):
             loaded, bound = capture_candidate.load_pack_with_digest(pack_path, dest)
             pack_path.write_bytes(original + b"\x00")
             self.assertEqual(bound, digest_a)
-            self.assertEqual(loaded["case_count"], 14)
+            self.assertEqual(loaded["case_count"], corpus_case_count())
             self.assertNotEqual(bound, capture_candidate.sha256_file(pack_path))
 
     def test_pack_is_deterministic_opaque_and_inputs_only(self) -> None:
@@ -377,7 +382,7 @@ class CleanRoomPackTests(unittest.TestCase):
                 for name in names
                 if name.startswith("privileged-mcp-action-v0/cases/")
             ]
-            self.assertEqual(len(case_names), 14)
+            self.assertEqual(len(case_names), corpus_case_count())
             self.assertTrue(
                 all(
                     Path(name).name.startswith("case-")
@@ -403,7 +408,7 @@ class CleanRoomPackTests(unittest.TestCase):
             )
             self.assertRegex(cases["rendered_set_digest"], r"^sha256:[0-9a-f]{64}$")
             self.assertEqual(cases["declared_source_commit"], SOURCE_COMMIT)
-            self.assertEqual(cases["case_count"], 14)
+            self.assertEqual(cases["case_count"], corpus_case_count())
             self.assertNotIn("expected", json.dumps(cases))
             self.assertNotIn("description", json.dumps(cases))
 
@@ -416,6 +421,7 @@ class CleanRoomPackTests(unittest.TestCase):
                 "#1840",
                 "13-vector",
                 "14 vectors",
+                f"{corpus_case_count()} vectors",
             ):
                 self.assertNotIn(forbidden, packed_spec)
             for vector in manifest["vectors"]:
@@ -928,8 +934,8 @@ class CandidateScorerTests(CandidateHarness, unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(output.read_text())
         self.assertEqual(report["summary"], {
-            "total": 14,
-            "match": 14,
+            "total": corpus_case_count(),
+            "match": corpus_case_count(),
             "mismatch": 0,
             "execution_error": 0,
             "harness_error": 0,
@@ -942,7 +948,7 @@ class CandidateScorerTests(CandidateHarness, unittest.TestCase):
         self.assertRegex(report["rendered_set_digest"], r"^sha256:[0-9a-f]{64}$")
         self.assertEqual(
             {case["case_id"] for case in report["cases"]},
-            {f"case-{index:03d}" for index in range(1, 15)},
+            {f"case-{index:03d}" for index in range(1, corpus_case_count() + 1)},
         )
         self.assertEqual(
             report["implementation"]["reproduction_mode"],
@@ -1057,7 +1063,7 @@ class CandidateScorerTests(CandidateHarness, unittest.TestCase):
 
         self.assertEqual(result.returncode, 2)
         report = json.loads(output.read_text())
-        self.assertEqual(report["summary"]["match"], 14)
+        self.assertEqual(report["summary"]["match"], corpus_case_count())
         self.assertEqual(report["summary"]["harness_error"], 0)
         self.assertEqual(len(report["harness_errors"]), 1)
         self.assertEqual(run(str(VALIDATE_SCRIPT), str(output)).returncode, 0)
@@ -1215,7 +1221,7 @@ class CandidateScorerTests(CandidateHarness, unittest.TestCase):
             self.assertEqual(score_candidate.main(), 0)
 
         report = json.loads(output.read_text(encoding="utf-8"))
-        self.assertEqual(report["summary"]["match"], 14)
+        self.assertEqual(report["summary"]["match"], corpus_case_count())
         self.assertEqual(report["pack_sha256"], digest_a)
         self.assertEqual(reads["n"], 1)
         self.assertEqual(sha256(mutable.read_bytes()), digest_b)
@@ -1397,7 +1403,7 @@ class CandidateScorerTests(CandidateHarness, unittest.TestCase):
             self.assertEqual(score_candidate.main(), 2)
 
         report = json.loads(output.read_text(encoding="utf-8"))
-        self.assertEqual(report["summary"]["harness_error"], 14)
+        self.assertEqual(report["summary"]["harness_error"], corpus_case_count())
         self.assertEqual(report["summary"]["execution_error"], 0)
         self.assertTrue(
             all(case["status"] == "harness_error" for case in report["cases"])
@@ -1408,7 +1414,7 @@ class CandidateScorerTests(CandidateHarness, unittest.TestCase):
         result = self.score(self.candidate("reasonless"), output)
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(output.read_text())
-        self.assertEqual(report["summary"]["match"], 14)
+        self.assertEqual(report["summary"]["match"], corpus_case_count())
         self.assertGreater(report["summary"]["review_warnings"], 0)
         self.assertTrue(
             any(
@@ -1724,8 +1730,8 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
         result = self.score_capture(capture, output)
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(output.read_text())
-        self.assertEqual(report["summary"]["match"], 14)
-        self.assertEqual(report["summary"]["total"], 14)
+        self.assertEqual(report["summary"]["match"], corpus_case_count())
+        self.assertEqual(report["summary"]["total"], corpus_case_count())
 
     def test_capture_digest_binds_the_single_bounded_read(self) -> None:
         self.assertTrue(
@@ -1789,7 +1795,7 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
         document["schema"] = "unknown.capture.v0"
         capture.write_text(json.dumps(document), encoding="utf-8")
 
-        with self.assertRaisesRegex(ValueError, "capture schema mismatch"):
+        with self.assertRaisesRegex(ValueError, "unsupported capture schema"):
             capture_format.load_capture_with_digest(capture)
 
     def test_stale_run_record_does_not_bind_mutated_capture_bytes(self) -> None:
@@ -2020,13 +2026,17 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
         report = self.bound_report(capture, digest)
         swapped = json.loads(json.dumps(report))
         swapped["pack_sha256"] = "sha256:" + "b" * 64
-        swapped["source_corpus_digest"] = "sha256:" + "c" * 64
         swapped["rendered_set_digest"] = "sha256:" + "d" * 64
         swapped["pack_declared_source_commit"] = "e" * 40
         capture_format.validate_capture(capture)
         validate_run_record.validate_run_record(swapped)
         with self.assertRaisesRegex(ValueError, "does not bind the scored capture"):
             validate_run_record.require_run_record_binds_capture(swapped, capture, digest, self.expected_from(capture))
+        # A v2 record cannot carry a swapped corpus digest this far: the corpus it names sets its
+        # case count, so the record alone is refused before any binding is asked.
+        swapped["source_corpus_digest"] = "sha256:" + "c" * 64
+        with self.assertRaisesRegex(ValueError, "names no corpus"):
+            validate_run_record.validate_run_record(swapped)
         self.assertEqual(capture, original_capture)
         capture_format.validate_capture(capture)
 
@@ -2308,28 +2318,29 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
             "#/$defs/sha256",
         )
 
-    def test_run_record_schema_identity_is_v1(self) -> None:
+    def test_run_record_schema_identity_is_v2(self) -> None:
+        """The scorer writes v2. v1 is held by RunRecordSchemaVersionTests, for old records."""
         schema = json.loads((CORPUS_DIR / "report.schema.json").read_text(encoding="utf-8"))
         self.assertEqual(
             schema["$id"],
-            "urn:assay:schema:privileged-mcp-action:conformance-run:v1",
+            "urn:assay:schema:privileged-mcp-action:conformance-run:v2",
         )
         self.assertNotIn("getassay.dev", schema["$id"])
         self.assertNotIn("githubusercontent.com", schema["$id"])
         self.assertEqual(
             schema["properties"]["schema"]["const"],
-            "assay.privileged_mcp_action.conformance_run.v1",
+            "assay.privileged_mcp_action.conformance_run.v2",
         )
         self.assertEqual(
             validate_run_record.RUN_SCHEMA,
-            "assay.privileged_mcp_action.conformance_run.v1",
+            "assay.privileged_mcp_action.conformance_run.v2",
         )
         self.assertEqual(
             schema["properties"]["schema"]["const"],
             validate_run_record.RUN_SCHEMA,
         )
-        capture = self.valid_capture("schema-v1")
-        output = self.root / "schema-v1-report.json"
+        capture = self.valid_capture("schema-v2")
+        output = self.root / "schema-v2-report.json"
         self.assertEqual(self.score_capture(capture, output).returncode, 0)
         report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(report["schema"], validate_run_record.RUN_SCHEMA)
@@ -2350,15 +2361,26 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
             "| `candidate.3` | 14 | `571e35aed92ae0c23f78c81021cb1c604f307f1e9dd4700a6aedc884d6be0d16` |",
             "| `candidate.4` | 14 | `571e35aed92ae0c23f78c81021cb1c604f307f1e9dd4700a6aedc884d6be0d16` |",
         )
+        # candidate.5 is bound but not yet tagged, so its row states the bytes it will be cut
+        # from: today's report.schema.json. A schema change before the tag exists turns this red,
+        # which is the point. Once the tag exists, compare against the tag's blob instead.
+        current = hashlib.sha256((CORPUS_DIR / "report.schema.json").read_bytes()).hexdigest()
+        candidate5_row = f"| `candidate.5` | 16 | `{current}` |"
         for path in (CORPUS_DIR / "ERRATA.md.in", CORPUS_DIR / "ERRATA.md"):
             errata = path.read_text(encoding="utf-8")
             self.assertIn(historical_id, errata)
             for row in expected_rows:
                 self.assertIn(row, errata)
+            self.assertIn(candidate5_row, errata)
             self.assertIn("schema and validator from its exact candidate tag", errata)
             self.assertIn("Candidate tags and their assets remain immutable", errata)
             self.assertIn(
                 "[`urn:assay:schema:privileged-mcp-action:conformance-run:v1`]"
+                "(report.v1.schema.json)",
+                errata,
+            )
+            self.assertIn(
+                "[`urn:assay:schema:privileged-mcp-action:conformance-run:v2`]"
                 "(report.schema.json)",
                 errata,
             )
@@ -2391,15 +2413,19 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
         report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(report["profile"], "privileged-mcp-action/v0")
 
-    def test_workflow_score_output_is_v1_only(self) -> None:
+    def test_workflow_score_output_is_v2_only(self) -> None:
         text = OCI_CANDIDATE_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('OUTPUT="$RUNNER_TEMP/oci-score/conformance_run.v1"', text)
-        self.assertIn("name: candidate-run-record-v1", text)
-        self.assertIn("${{ runner.temp }}/oci-score/conformance_run.v1", text)
-        self.assertNotIn("conformance_run.v0", text)
-        self.assertNotIn("candidate-run-record-v0", text)
-        self.assertIn("name: candidate-capture-v0", text)
-        self.assertIn("candidate_capture.v0", text)
+        self.assertIn('OUTPUT="$RUNNER_TEMP/oci-score/conformance_run.v2"', text)
+        self.assertIn("name: candidate-run-record-v2", text)
+        self.assertIn("${{ runner.temp }}/oci-score/conformance_run.v2", text)
+        for older in ("conformance_run.v0", "conformance_run.v1"):
+            self.assertNotIn(older, text)
+        for older in ("candidate-run-record-v0", "candidate-run-record-v1"):
+            self.assertNotIn(older, text)
+        self.assertIn("name: candidate-capture-v1", text)
+        self.assertIn("candidate_capture.v1", text)
+        self.assertNotIn("candidate_capture.v0", text)
+        self.assertNotIn("candidate-capture-v0", text)
 
     def test_missing_or_duplicated_observation_is_refused_without_a_record(self) -> None:
         capture = self.valid_capture("cardinality")
@@ -2527,7 +2553,7 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
         valid_text = capture.read_text()
         cases = {
             "duplicate-key": valid_text.replace(
-                '"schema":', '"schema": "assay.privileged_mcp_action.candidate_capture.v0",\n  "schema":', 1
+                '"schema":', '"schema": "assay.privileged_mcp_action.candidate_capture.v1",\n  "schema":', 1
             ),
             "non-finite": valid_text.replace('"exit_code": 0', '"exit_code": NaN', 1),
             "float-exit-code": valid_text.replace('"exit_code": 0', '"exit_code": 0.0', 1),
@@ -2751,9 +2777,11 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
         schema = json.loads(CAPTURE_SCHEMA_DOC.read_text())
         self.assertEqual(schema["properties"]["schema"]["const"], capture_format.CAPTURE_SCHEMA)
         self.assertEqual(sorted(capture_format.TOP_LEVEL_KEYS), schema["required"])
+        # The count is the corpus's, stated per digest under `allOf`; see
+        # RunRecordSchemaVersionTests.test_capture_schema_document_binds_the_count_to_the_corpus.
         observations = schema["properties"]["observations"]
-        self.assertEqual(observations["minItems"], capture_format.EXPECTED_CASE_COUNT)
-        self.assertEqual(observations["maxItems"], capture_format.EXPECTED_CASE_COUNT)
+        self.assertNotIn("minItems", observations)
+        self.assertNotIn("maxItems", observations)
         self.assertEqual(
             schema["properties"]["capture_non_claims"]["prefixItems"],
             [{"const": text} for text in capture_format.CAPTURE_NON_CLAIMS],
@@ -2819,7 +2847,7 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
         split_observations = json.loads(marker.read_text())
         marker.unlink()
 
-        self.assertEqual(len(split_observations), 14)
+        self.assertEqual(len(split_observations), corpus_case_count())
         self.assertTrue(
             all(not seen["oracle_readable"] for seen in split_observations),
             "the capture phase must not carry the oracle on its filesystem",
@@ -2827,12 +2855,12 @@ class CandidateCaptureTests(CandidateHarness, unittest.TestCase):
 
         report = self.root / "oracle-absent-report.json"
         self.assertEqual(self.score_capture(capture, report).returncode, 1)
-        self.assertEqual(json.loads(report.read_text())["summary"]["total"], 14)
+        self.assertEqual(json.loads(report.read_text())["summary"]["total"], corpus_case_count())
 
         combined = self.root / "oracle-present-report.json"
         self.score(probe, combined)
         combined_observations = json.loads(marker.read_text())
-        self.assertEqual(len(combined_observations), 14)
+        self.assertEqual(len(combined_observations), corpus_case_count())
         self.assertTrue(
             all(seen["oracle_readable"] for seen in combined_observations),
             "positive control: the probe must be able to discriminate",
@@ -3418,7 +3446,7 @@ def oci_candidate_workflow_problems(
     ]
     if not omitted("score step missing id: score") and score_ids != ["id: score"]:
         problems.append("score step missing id: score")
-    if "candidate_capture.v0" not in active_text:
+    if "candidate_capture.v1" not in active_text:
         problems.append("missing fixed capture name")
     if OCI_CAPTURE_UPLOAD_PATH not in active_text:
         problems.append("missing exact capture upload path")
@@ -3961,7 +3989,7 @@ class PrivilegedMcpActionOciCandidateWorkflowContract(unittest.TestCase):
             (
                 "artifact_name",
                 f"          {OCI_ARTIFACT_NAME}\n",
-                "          name: candidate-capture-v0-extra\n",
+                "          name: candidate-capture-v1-extra\n",
                 "missing exact artifact name",
             ),
             (
@@ -4088,7 +4116,7 @@ class PrivilegedMcpActionOciCandidateWorkflowContract(unittest.TestCase):
             (
                 "score_artifact_name",
                 f"          {OCI_SCORE_ARTIFACT_NAME}\n",
-                "          name: candidate-run-record-v1-extra\n",
+                "          name: candidate-run-record-v2-extra\n",
                 "missing exact run-record artifact name",
             ),
         )

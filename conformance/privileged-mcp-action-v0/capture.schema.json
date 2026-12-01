@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/Rul1an/assay/main/conformance/privileged-mcp-action-v0/capture.schema.json",
+  "$id": "urn:assay:schema:privileged-mcp-action:candidate-capture:v1",
   "title": "Privileged MCP Action v0 candidate capture",
   "description": "What an untrusted capture host may record. It carries no expected value, no match or mismatch, no count of agreement, no score and no badge.",
   "type": "object",
@@ -17,9 +17,28 @@
     "source_corpus_digest",
     "suite"
   ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "source_corpus_digest": {
+            "const": "sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "observations": {
+            "minItems": 16,
+            "maxItems": 16
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "schema": {
-      "const": "assay.privileged_mcp_action.candidate_capture.v0"
+      "const": "assay.privileged_mcp_action.candidate_capture.v1"
     },
     "profile": {
       "const": "privileged-mcp-action/v0"
@@ -35,7 +54,10 @@
       "pattern": "^[0-9a-f]{40}$"
     },
     "source_corpus_digest": {
-      "$ref": "#/$defs/sha256"
+      "$ref": "#/$defs/sha256",
+      "enum": [
+        "sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5"
+      ]
     },
     "rendered_set_digest": {
       "$ref": "#/$defs/sha256"
@@ -45,8 +67,6 @@
     },
     "observations": {
       "type": "array",
-      "minItems": 14,
-      "maxItems": 14,
       "items": {
         "oneOf": [
           {
