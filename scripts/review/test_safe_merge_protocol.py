@@ -19,7 +19,7 @@ case=os.environ['CASE']
 if args[:2]==['pr','view']:
  record=dict(schema='assay.review-record.v0',head_sha='a'*40 if case=='stale' else head,review_completed=True,verdict='BLOCKED' if case=='blocked' else 'READY',builder=dict(agent='codex',instance='writer'),reviewer=dict(agent='claude',instance='other' if case=='identity-mismatch' else 'reviewer',github_login='reviewer'),independence=dict(did_not_build=True,did_not_author_governing_spec=True),findings=[],no_findings=True)
  body='<!-- assay-review-record -->\\n```json\\n'+json.dumps(record)+'\\n```'
- print(json.dumps(dict(number=30,author=dict(login='owner'),state='OPEN',isDraft=False,mergeable='MERGEABLE',headRefOid=head,headRefName='codex/review-fix',baseRefOid='a'*40,baseRefName='main',body=head+('\\n\\nDoes not '+'clo'+'se #7.' if case=='negated-keyword' else ''),comments=[] if case=='no-review' else [dict(author=dict(login='reviewer'),body=body)])))
+ print(json.dumps(dict(number=30,author=dict(login='owner'),state='OPEN',isDraft=False,mergeable='MERGEABLE',headRefOid=head,headRefName='codex/review-fix',baseRefOid='a'*40,baseRefName='main',body=head+('\\n\\nDoes not '+'clo'+'se #7.' if case=='negated-keyword' else ''),comments=[] if case=='no-review' else [dict(author=dict(login='reviewer'),authorAssociation='OWNER',body=body)])))
 elif args[:2]==['pr','checks']:
  print(json.dumps([dict(name='reproduce',state='SKIPPED' if case=='skipped' else 'SUCCESS',bucket='pass')]))
 elif args[:2]==['pr','merge']:
@@ -30,7 +30,7 @@ elif args[:2]==['api','repos/example/repo/issues/comments/123']:
 elif args[:2]==['api','repos/example/repo/issues/30/comments']:
  record=dict(schema='assay.review-record.v0',head_sha='a'*40 if case=='stale' else head,review_completed=True,verdict='BLOCKED' if case=='blocked' else 'READY',builder=dict(agent='codex',instance='writer'),reviewer=dict(agent='claude',instance='other' if case=='identity-mismatch' else 'reviewer',github_login='reviewer'),independence=dict(did_not_build=True,did_not_author_governing_spec=True),findings=[],no_findings=True)
  body='<!-- assay-review-record -->\\n```json\\n'+json.dumps(record)+'\\n```'
- print(json.dumps([[] if case=='no-review' else [dict(id=101,body=body,user=dict(login='reviewer',type='User'),created_at='2026-09-13T00:00:00Z',updated_at='2026-09-13T00:00:00Z')]]))
+ print(json.dumps([[] if case=='no-review' else [dict(id=101,body=body,user=dict(login='reviewer',type='User'),author_association='OWNER',created_at='2026-09-13T00:00:00Z',updated_at='2026-09-13T00:00:00Z')]]))
 elif args[:2]==['api','graphql']:
  print(json.dumps(dict(data=dict(repository=dict(ref=dict(branchProtectionRule=None if case=='ruleset' else dict(requiredStatusCheckContexts=['reproduce'])))))))
 elif '--slurp' in args:

@@ -21,6 +21,7 @@ from assay_review_record_check import (  # noqa: E402
     _loose_object,
     derive_carry,
     extract_record,
+    record_author_trusted,
     resolve_supersedes,
     validate_record,
 )
@@ -221,6 +222,20 @@ def head_record(body, head):
     return record if isinstance(bound, str) and bound.lower() == head.lower() else None
 
 
+def outside_record_comment(comment):
+    """A review-record comment whose author cannot push. The gate does not read it; neither do we.
+
+    An absent association counts as outside here: the report then lacks the row, and the gate
+    refuses the set itself with `missing_field`, which blocks landing on its own.
+    """
+    if REVIEW_RECORD_MARKER not in (comment.get("body") or ""):
+        return False
+    try:
+        return not record_author_trusted(comment.get("authorAssociation"))
+    except GateError:
+        return True
+
+
 def supersede_resolution(comments, head, branch_ref):
     """Map comment positions through the checker's own supersede rule."""
     entries, where = [], {}
@@ -347,7 +362,7 @@ def review_candidates(pr, head, git_root=None, repo=None, gate=None):
                 "current_head": bound == head,
                 "source": "review",
             })
-    comments = pr.get("comments", [])
+    comments = [c for c in pr.get("comments", []) if not outside_record_comment(c)]
     retired, refused = supersede_resolution(comments, head, pr.get("headRefName") or "")
     for n, comment in enumerate(comments):
         if n in retired:

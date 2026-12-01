@@ -23,7 +23,11 @@ MARKER = "<!-- assay-review-record -->"
 SCHEMA = "assay.review-record.v0"
 CHECKER = "scripts/ci/assay_review_record_check.py"
 HOOK_ID = "assay-review-record-self-test"
-PREFIXES = frozenset({"codex", "claude", "cursor", "ruley"})
+PREFIXES = frozenset({"codex", "claude", "cursor", "antigravity", "ruley"})
+# Who may carry a review record: an account that can push to the repository. GitHub states the
+# relation on every comment (`author_association` in REST, `authorAssociation` in GraphQL). A
+# comment from anyone else is not read at all, so it can neither pass a head nor turn one red.
+RECORD_AUTHOR_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 # `$` also matches before a trailing newline, so "<40 hex>\n" passed this and reached `git`
 # argv as an object id; `\Z` is the end of the string and nothing else.
 HEX40 = re.compile(r"\A[0-9a-f]{40}\Z")
@@ -83,6 +87,16 @@ def inferred_builder_prefix(ref: str) -> str | None:
         return None
     first = head.lower()
     return first if first in PREFIXES else None
+
+
+def record_author_trusted(association: Any) -> bool:
+    """Whether a comment's author may carry a review record. The gate and landing share this rule.
+
+    An absent or empty association is a broken API answer, not an outside author, so it refuses.
+    """
+    if not isinstance(association, str) or not association.strip():
+        raise GateError("missing_field", "author_association")
+    return association in RECORD_AUTHOR_ASSOCIATIONS
 
 
 def _loose_object(text: str) -> dict[str, Any] | None:
@@ -355,7 +369,11 @@ def derive_carry(git: Git, reviewed: str, live: str) -> str:
 
 
 def _carry_candidates(live_sha: str, comments: list[dict[str, Any]]) -> list[str]:
-    """Reviewed heads named by records on this PR, newest carrier first, live head excluded."""
+    """Reviewed heads named by records on this PR, newest carrier first, live head excluded.
+
+    A head named only by an outside account is listed too and never carries: `evaluate` judges
+    each candidate with `_evaluate_head`, which reads trusted carriers only, and moves on.
+    """
     seen: dict[str, int] = {}
     for position, comment in enumerate(comments):
         if not isinstance(comment, dict):
@@ -388,6 +406,8 @@ def _evaluate_head(live_sha: str, branch_ref: str, comments: list[dict[str, Any]
             continue
         body = str(comment.get("body") or "")
         if MARKER not in body:
+            continue
+        if not record_author_trusted(comment.get("author_association")):
             continue
         try:
             record = extract_record(body)
@@ -519,7 +539,7 @@ def _rec(**over: Any) -> dict[str, Any]:
 
 
 def _cmt(record, *, extra="", second=False, bot=False, edited=False, login="Rul1an", body=None,
-         user_type="User", created="t0", updated="keep", cid=None):
+         user_type="User", created="t0", updated="keep", cid=None, association="OWNER"):
     if body is None:
         fence = "```json\n" + json.dumps(record) + "\n```"
         body = MARKER + "\nplease review\n" + fence + extra if extra else MARKER + "\n" + fence
@@ -533,6 +553,8 @@ def _cmt(record, *, extra="", second=False, bot=False, edited=False, login="Rul1
     if updated == "keep":
         updated = "t1" if edited else created
     row: dict[str, Any] = {"body": body, "user": user}
+    if association is not None:
+        row["author_association"] = association
     if cid is not None:
         row["id"] = cid
     if created is not None:
@@ -674,6 +696,7 @@ def _self_test_comment_case_groups(
     self_review = _rec(builder={"agent": "ruley", "instance": "w1"},
                        reviewer={"agent": "ruley", "instance": "w1", "github_login": "Rul1an"})
     as_builder = {"agent": "ruley", "instance": "w1", "github_login": "Rul1an"}
+    stranger = {"agent": "codex", "instance": "x", "github_login": "stranger"}
     reds = [
         ("no_current_record on other sha", "no_current_record", "c" * 40, ref, [_cmt(green)]),
         ("no_current_record prose READY", "no_current_record", live, ref, [_cmt(None, body="READY " + live)]),
@@ -697,6 +720,8 @@ def _self_test_comment_case_groups(
         ("blocked verdict", "blocked", live, ref, [_cmt(_rec(verdict="BLOCKED"))]),
         ("builder prefix vs ruley branch", "branch_prefix_mismatch", live, ref,
          [_cmt(_rec(builder={"agent": "codex", "instance": "w1"}))]),
+        ("builder prefix vs antigravity branch", "branch_prefix_mismatch", live, "antigravity/foo",
+         [_cmt(_rec(builder={"agent": "codex", "instance": "w1"}))]),
         ("builder prefix vs codex branch", "branch_prefix_mismatch", live, "codex/foo",
          [_cmt(_rec(builder={"agent": "cursor", "instance": "w1"}))]),
         ("extra prose", "extra_prose", live, ref, [_cmt(green, extra="\nplease look\n")]),
@@ -704,8 +729,26 @@ def _self_test_comment_case_groups(
         ("independence not bool", "missing_field", live, ref, [_cmt(_rec(independence={
             "did_not_build": "true", "did_not_author_governing_spec": True}))]),
         ("reviewer not object", "missing_field", live, ref, [_cmt(_rec(reviewer=[]))]),
+        # A record counts only when its comment comes from someone who can push to the repository.
+        ("record from an outside account", "no_current_record", live, ref,
+         [_cmt(_rec(reviewer=stranger), login="stranger", association="NONE")]),
+        ("record from a past contributor", "no_current_record", live, ref,
+         [_cmt(green, association="CONTRIBUTOR")]),
+        ("record without author_association", "missing_field", live, ref,
+         [_cmt(green, association=None)]),
     ]
     greens = [
+        # An outside account can no longer turn a passing head red: its comments are not read.
+        ("outside second READY is not ambiguous",
+         [_cmt(green), _cmt(_rec(reviewer=stranger), login="stranger", association="NONE")]),
+        ("outside malformed record is not read",
+         [_cmt(green), _cmt(None, body=MARKER + "\n```json\n{not " + live + "\n```\n",
+                            login="stranger", association="FIRST_TIME_CONTRIBUTOR")]),
+        ("outside BLOCKED record is not read",
+         [_cmt(green), _cmt(_rec(verdict="BLOCKED", reviewer=stranger), login="stranger",
+                            association="NONE")]),
+        ("outside login mismatch is not read",
+         [_cmt(green), _cmt(green, login="stranger", association="NONE")]),
         ("supersede malformed same-head", [by(bad, 101, 11), by(fix, 102, 19)]),
         ("supersede valid BLOCKED", [by(_rec(verdict="BLOCKED"), 101, 11), by(fix, 102, 19)]),
         ("supersede chain", [by(bad, 101, 11), by(_rec(verdict="BLOCKED", findings=found,
@@ -848,9 +891,13 @@ def self_test() -> int:
             return _cmt(_rec(head_sha=head, **over))
 
         older = posted(reviewed)
+        outside_older = _cmt(_rec(head_sha=reviewed, reviewer={
+            "agent": "codex", "instance": "x", "github_login": "stranger"}),
+            login="stranger", association="NONE")
         claims = posted(live, carry={"conditions_hold": True, "note": "both conditions checked"})
         carry_cases = [
             ("an upstream-advance merge carries", "pass", carried(live, older)),
+            ("an outside record does not carry", "no_current_record", carried(live, outside_older)),
             ("an unobtainable reviewed head", "carry_objects_unavailable",
              carried(live, posted("e" * 40))),
             ("a further push is not an upstream merge", "carry_not_upstream_merge",
