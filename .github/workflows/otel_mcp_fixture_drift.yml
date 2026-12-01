@@ -203,6 +203,26 @@ jobs:
             echo "Latest semantic-conventions-genai commit: $LATEST"
           fi
 
+      - name: Check Semconv Latest Release
+        id: semconv_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The pin is a commit, and a release can rename an attribute the ingest reads (v0.1.0
+          # renamed rpc.response.status_code to rpc.status_code). Report the latest release
+          # beside the pin so a new one is seen, not only the newest commit on main.
+          LATEST=$(gh api repos/open-telemetry/semantic-conventions-genai/releases/latest --jq '.tag_name') || LATEST=""
+          if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "GitHub API fetch failed (operational failure)"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$LATEST" >> "$GITHUB_OUTPUT"
+            echo "Latest semantic-conventions-genai release: $LATEST"
+          fi
+
       - name: Report to Summary
         if: always()
         id: summary
@@ -222,6 +242,8 @@ jobs:
           SEMCONV_COMMIT: ${{ steps.lock.outputs.semconv_commit }}
           SEMCONV_LATEST_OK: ${{ steps.semconv_latest.outputs.ok }}
           SEMCONV_LATEST_COMMIT: ${{ steps.semconv_latest.outputs.commit }}
+          SEMCONV_RELEASE_OK: ${{ steps.semconv_release.outputs.ok }}
+          SEMCONV_RELEASE_TAG: ${{ steps.semconv_release.outputs.tag }}
         run: |
           set -euo pipefail
           HAD_OP_FAILURE=false
@@ -329,6 +351,23 @@ jobs:
               echo ""
               echo "- Pinned: \`$SEMCONV_COMMIT\`"
               echo "- Latest: \`$SEMCONV_LATEST_COMMIT\`"
+              echo ""
+            fi
+
+            # Semconv Latest Release
+            if [ "$SEMCONV_RELEASE_OK" != "true" ]; then
+              HAD_OP_FAILURE=true
+              echo "## Semconv Latest Release: Unknown (operational failure)"
+              echo ""
+              echo "GitHub API fetch failed. This is not drift."
+              echo ""
+            else
+              echo "## Semconv Latest Release"
+              echo ""
+              echo "- Pinned commit: \`$SEMCONV_COMMIT\`"
+              echo "- Latest release: \`$SEMCONV_RELEASE_TAG\`"
+              echo ""
+              echo "A release can rename attributes the ingest reads. Compare its tables with the pinned commit's before moving the pin."
               echo ""
             fi
 

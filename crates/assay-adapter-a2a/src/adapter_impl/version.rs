@@ -25,7 +25,7 @@ pub(super) fn validate_supported_version(version: &str) -> AdapterResult<()> {
         return Err(AdapterError::new(
             AdapterErrorKind::UnsupportedProtocolVersion,
             format!(
-                "unsupported A2A version: {version}; supported versions for profile '{PROFILE_NAME}' are: {}",
+                "unsupported A2A version: {version}; supported versions for profile '{PROFILE_NAME}' are: {}; A2A 1.x is not implemented by this profile",
                 SUPPORTED_SPEC_VERSIONS.join(", ")
             ),
         ));
