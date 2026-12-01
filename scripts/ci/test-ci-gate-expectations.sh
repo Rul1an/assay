@@ -222,13 +222,15 @@ if required in rustdoc_commands(mutated):
     sys.exit(1)
 PY
 python3 - "$WORKFLOW" <<'PY' \
-  || fail "the release asset contract job does not actively run both contract tests"
+  || fail "a release or installer contract job does not actively run its contract tests"
 import sys
 
 lines = open(sys.argv[1]).read().splitlines()
 
 
 def job_section(source, name):
+    if f"  {name}:" not in source:
+        raise ValueError(f"ci.yml defines no job {name}")
     start = source.index(f"  {name}:")
     end = next(
         (
@@ -243,55 +245,77 @@ def job_section(source, name):
     return source[start:end]
 
 
-def active_commands(source):
+def active_commands(source, job):
     return {
         line.strip()
-        for line in job_section(source, "release-asset-contract")
+        for line in job_section(source, job)
         if line.startswith("          ") and not line.lstrip().startswith("#")
     }
 
 
-def validate_release_contract(source):
-    section = job_section(source, "release-asset-contract")
-    commands = active_commands(source)
-    if any(command not in commands for command in required):
-        raise ValueError("release asset contract command is not active")
+def validate_contract(source, job, required):
+    section = job_section(source, job)
+    commands = active_commands(source, job)
+    missing = [command for command in required if command not in commands]
+    if missing:
+        raise ValueError(f"{job}: contract command is not active: {missing}")
     for line in section:
         key = line.strip().split(":", 1)[0]
         if key in {"if", "continue-on-error"}:
-            raise ValueError(f"release asset contract may not use {key}")
+            raise ValueError(f"{job} may not use {key}")
 
 
-required = (
-    "bash scripts/ci/test-write-sha256-sidecar.sh",
-    "bash scripts/ci/test-release-assets.sh",
+# Each required contract job, the heading of a step in it, and the commands that must run there.
+# `installer-contract` runs scripts/install.sh's behavioural contracts, which reached CI only
+# through the advisory `Lint (pre-commit)` job before it existed. It is a job of its own rather
+# than a step of `release-asset-contract`: that job's Windows leg cannot run the installer's live
+# transport cases, and the rule below forbids the `if:` that would scope a step to one leg.
+contracts = (
+    (
+        "release-asset-contract",
+        "      - name: Verify portable checksum production and flat download layout",
+        (
+            "bash scripts/ci/test-write-sha256-sidecar.sh",
+            "bash scripts/ci/test-release-assets.sh",
+        ),
+    ),
+    (
+        "installer-contract",
+        "      - name: Verify installer version normalization contract",
+        (
+            "bash scripts/ci/test-install-version-normalization.sh",
+            "bash scripts/ci/test-install-release-verification.sh",
+        ),
+    ),
 )
-validate_release_contract(lines)
 
-# Pin the no-op failure mode: a commented command is documentation, not an
-# executed contract. The independent gate self-test must notice even though
-# the release-asset-contract job would still exit successfully.
-commented = [
-    line.replace(command, f"# {command}", 1) if line.strip() == command else line
-    for line in lines
-    for command in (required[0],)
-]
-mutations = [commented]
-
-# A present command can still be skipped or made non-blocking by step/job
-# controls. Both are fail-open for a required contract and must be rejected.
-step_at = lines.index(
-    "      - name: Verify portable checksum production and flat download layout"
-)
-for control in ("        if: false", "        continue-on-error: true"):
-    mutations.append(lines[: step_at + 1] + [control] + lines[step_at + 1 :])
-
-for mutated in mutations:
+for job, heading, required in contracts:
     try:
-        validate_release_contract(mutated)
-    except ValueError:
-        continue
-    raise SystemExit("release asset contract bypass mutation passed")
+        validate_contract(lines, job, required)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+
+    # Pin the no-op failure mode: a commented command is documentation, not an
+    # executed contract. The independent gate self-test must notice even though
+    # the job would still exit successfully. Every command, not only the first.
+    mutations = [
+        [line.replace(command, f"# {command}", 1) if line.strip() == command else line
+         for line in lines]
+        for command in required
+    ]
+
+    # A present command can still be skipped or made non-blocking by step/job
+    # controls. Both are fail-open for a required contract and must be rejected.
+    step_at = lines.index(heading)
+    for control in ("        if: false", "        continue-on-error: true"):
+        mutations.append(lines[: step_at + 1] + [control] + lines[step_at + 1 :])
+
+    for mutated in mutations:
+        try:
+            validate_contract(mutated, job, required)
+        except ValueError:
+            continue
+        raise SystemExit(f"{job}: contract bypass mutation passed")
 PY
 if sed -n '/^run_gate()/,/^}/p' "$0" | grep -qE '(PUBLIC_MSRV|RUSTDOC)_RESULT=success'; then
   fail "run_gate must not inject a successful MSRV or rustdoc result into every scenario"
@@ -308,6 +332,7 @@ run_gate() {
   local out rc=0 summary
   summary="$(mktemp)"
   out="$(env RELEASE_ASSET_CONTRACT_RESULT=success \
+             INSTALLER_CONTRACT_RESULT=success \
              PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT_RESULT=success \
              PUBLISH_SHAPE_CLI_RESULT=success \
              PUBLIC_CRATE_POLICY_RESULT=success \
@@ -437,7 +462,7 @@ echo "ok: aee-seal-producer-mutations red while touched fails the gate"
 # Unconditional jobs may never be skipped, whatever the scope says. `publish-shape-cli` and
 # `public-crate-policy` join the list with #2230: both were outside `needs:` entirely, so the gate
 # had no opinion about them at all, skipped or failed.
-for job in DISTRIBUTION_BOUNDARY VENDORED_PACKS RELEASE_ASSET_CONTRACT PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY \
+for job in DISTRIBUTION_BOUNDARY VENDORED_PACKS RELEASE_ASSET_CONTRACT INSTALLER_CONTRACT PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY \
   GENERATED_DRIFT EVIDENCEREF_LIVE_RESOLVE OSV_CARGO_LOCK; do
   out="$(run_gate fail "unconditional $job skipped" \
     SCOPE_RESULT=$ok LIGHTWEIGHT_ONLY=true DEPS_SECURITY_RESULT=skipped CLIPPY_RESULT=skipped RUSTDOC_RESULT=skipped \
@@ -451,7 +476,7 @@ done
 echo "ok: a job with no condition may not be skipped even on a docs-only run"
 
 # A red unconditional guardrail must turn the required context red.
-for job in PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT GENERATED_DRIFT OSV_CARGO_LOCK; do
+for job in PUBLISH_SHAPE_CLI PUBLIC_CRATE_POLICY INSTALLER_CONTRACT PUBLISHED_RELEASE_GOLDEN_PATH_CONTRACT GENERATED_DRIFT OSV_CARGO_LOCK; do
   out="$(run_gate fail "$job failed" \
     SCOPE_RESULT=$ok LIGHTWEIGHT_ONLY=false DEPS_SECURITY_RESULT=$ok CLIPPY_RESULT=$ok RUSTDOC_RESULT=$ok \
     PUBLIC_MSRV_RESULT=$ok \
