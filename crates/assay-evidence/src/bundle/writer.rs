@@ -251,7 +251,7 @@ pub(crate) fn classify_member_reader_io(
 // The ceiling vocabulary, so the reader names its limits with the same constants the verifier
 // classifies them by.
 pub use writer_next::limits::{VerifyLimits, VerifyLimitsOverrides};
-pub use writer_next::manifest::{AlgorithmMeta, FileMeta, Manifest};
+pub use writer_next::manifest::{unrecognised_manifest_keys, AlgorithmMeta, FileMeta, Manifest};
 /// Crate-internal: the verification pass plus the time window the published result cannot carry.
 pub(crate) use writer_next::verify::VerifiedBundle;
 pub use writer_next::verify::VerifyResult;
@@ -277,6 +277,50 @@ pub fn verify_bundle<R: Read>(reader: R) -> Result<VerifyResult> {
 /// Verify a bundle with explicit resource limits.
 pub fn verify_bundle_with_limits<R: Read>(reader: R, limits: VerifyLimits) -> Result<VerifyResult> {
     writer_next::verify::verify_bundle_with_limits(reader, limits)
+}
+
+/// A verification result, plus the manifest keys the verifier accepted without checking.
+///
+/// EVIDENCE-CONTRACT-v1 requires verify to accept unknown keys, and `manifest.json` is bound into
+/// neither `run_root` nor `bundle_id`, so those keys are named rather than refused. See
+/// [`unrecognised_manifest_keys`]. The list is empty for every bundle Assay writes.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct VerifyOutcome {
+    pub result: VerifyResult,
+    pub unrecognised_manifest_keys: Vec<String>,
+}
+
+/// [`verify_bundle`], also naming the manifest keys it accepted without checking.
+pub fn verify_bundle_outcome<R: Read>(reader: R) -> Result<VerifyOutcome> {
+    verify_bundle_outcome_with_limits(reader, VerifyLimits::default())
+}
+
+/// [`verify_bundle_with_limits`], also naming the manifest keys it accepted without checking.
+///
+/// The keys are read from the same manifest text the verifier checked, captured during the pass,
+/// not from a second read of the archive.
+pub fn verify_bundle_outcome_with_limits<R: Read>(
+    reader: R,
+    limits: VerifyLimits,
+) -> Result<VerifyOutcome> {
+    let mut manifest_text: Option<String> = None;
+    let result = {
+        let mut capture = |kind: BundleJsonKind, text: &str| -> anyhow::Result<()> {
+            if kind == BundleJsonKind::Manifest && manifest_text.is_none() {
+                manifest_text = Some(text.to_owned());
+            }
+            Ok(())
+        };
+        verify_bundle_with_json_preflight(reader, limits, &mut capture)?
+    };
+    // A verified bundle always has a manifest; its absence here is a broken pass, not "no keys".
+    let text = manifest_text
+        .ok_or_else(|| anyhow::anyhow!("verification passed without reading manifest.json"))?;
+    Ok(VerifyOutcome {
+        result,
+        unrecognised_manifest_keys: unrecognised_manifest_keys(&text)?,
+    })
 }
 
 pub(crate) fn verify_bundle_with_json_preflight<R: Read>(

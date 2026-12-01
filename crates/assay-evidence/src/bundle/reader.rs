@@ -13,8 +13,10 @@ use crate::bundle::writer::{
     check_entry_path_len, classify_member_reader_io, classify_reader_io, classify_strict_json,
     read_events_bounded, ErrorClass, ErrorCode, MemberLimitBudget, VerifyError,
 };
-use crate::bundle::writer::{verify_bundle_with_json_preflight, BundleJsonPreflight};
-use crate::bundle::writer::{verify_bundle_with_limits, Manifest, VerifyLimits};
+use crate::bundle::writer::{
+    verify_bundle_with_json_preflight, BundleJsonKind, BundleJsonPreflight,
+};
+use crate::bundle::writer::{Manifest, VerifyLimits};
 use crate::json_strict::validate_json_strict_with_depth;
 use crate::ndjson::NdjsonEvents;
 use crate::types::EvidenceEvent;
@@ -52,6 +54,7 @@ enum Verify {
 /// ```
 pub struct BundleReader {
     manifest: Manifest,
+    unrecognised_manifest_keys: Vec<String>,
     events_content: Vec<u8>,
 }
 
@@ -135,25 +138,39 @@ impl BundleReader {
             .read_to_end(&mut buffer)
             .map_err(classify_reader_io)?;
 
+        // The manifest text the keys are reported from is the text this pass checked: captured
+        // from the verifier's own preflight on the verified path, and from the single peek on the
+        // unverified one. No further decode of the archive is needed for it.
+        let mut manifest_text: Option<String> = None;
+        let mut external = preflight;
         let manifest = match verify {
-            Verify::Yes => match preflight {
-                Some(callback) => {
-                    verify_bundle_with_json_preflight(Cursor::new(&buffer), limits, callback)
-                        .context("Bundle verification failed")?
-                        .manifest
-                }
-                None => {
-                    verify_bundle_with_limits(Cursor::new(&buffer), limits)
-                        .context("Bundle verification failed")?
-                        .manifest
-                }
-            },
-            Verify::No => {
-                BundleInfo::peek_with_limits(Cursor::new(&buffer), limits)
-                    .context("Failed to peek bundle manifest")?
+            Verify::Yes => {
+                let mut capture = |kind: BundleJsonKind, text: &str| -> anyhow::Result<()> {
+                    if kind == BundleJsonKind::Manifest && manifest_text.is_none() {
+                        manifest_text = Some(text.to_owned());
+                    }
+                    match external.as_deref_mut() {
+                        Some(callback) => callback(kind, text),
+                        None => Ok(()),
+                    }
+                };
+                verify_bundle_with_json_preflight(Cursor::new(&buffer), limits, &mut capture)
+                    .context("Bundle verification failed")?
                     .manifest
             }
+            Verify::No => {
+                let (manifest, text) = peek_manifest_with_text(Cursor::new(&buffer), limits)
+                    .context("Failed to peek bundle manifest")?;
+                manifest_text = Some(text);
+                manifest
+            }
         };
+        // Keys the contract makes verify accept and nothing checks. Empty for every bundle Assay
+        // writes. A pass that produced a manifest without reading its text is broken, not clean.
+        let manifest_text = manifest_text
+            .ok_or_else(|| anyhow::anyhow!("bundle opened without reading manifest.json"))?;
+        let unrecognised_manifest_keys =
+            crate::bundle::writer::unrecognised_manifest_keys(&manifest_text)?;
 
         // Second pass: extract events content.
         //
@@ -204,6 +221,7 @@ impl BundleReader {
 
         Ok(Self {
             manifest,
+            unrecognised_manifest_keys,
             events_content,
         })
     }
@@ -211,6 +229,13 @@ impl BundleReader {
     /// Get the bundle manifest.
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// Manifest keys accepted without being checked, as sorted JSON pointers.
+    ///
+    /// See [`crate::bundle::unrecognised_manifest_keys`]. Empty for every bundle Assay writes.
+    pub fn unrecognised_manifest_keys(&self) -> &[String] {
+        &self.unrecognised_manifest_keys
     }
 
     /// Get the run ID.
@@ -278,62 +303,77 @@ impl BundleInfo {
     /// and per-file ceilings even though it verifies nothing. Left unbounded, this was the one
     /// public entrypoint where a bomb met no guard at all.
     pub fn peek_with_limits<R: Read>(reader: R, limits: VerifyLimits) -> Result<Self> {
-        // Snapshot the whole source before parsing, exactly as the verifier does. A `LimitReader`
-        // placed under gzip and tar only ever sees the bytes a decoder asks for, and peek returns
-        // the moment it has read `manifest.json` — so a valid bundle followed by an arbitrarily
-        // large suffix never had its tail requested and passed a ceiling it plainly exceeds. The
-        // ceiling has to bound the artifact, not the prefix a parser happened to consume.
-        let mut source = Vec::new();
-        LimitReader::new(reader, limits.max_bundle_bytes, LimitKind::SourceBytes)
-            .read_to_end(&mut source)
-            .map_err(classify_reader_io)
-            .context("Bundle source")?;
+        Ok(Self {
+            manifest: peek_manifest_with_text(reader, limits)?.0,
+        })
+    }
+}
 
-        let decoder = LimitReader::new(
-            GzDecoder::new(std::io::Cursor::new(&source)),
-            limits.max_decode_bytes,
-            LimitKind::DecodedBytes,
-        );
-        let mut archive = tar::Archive::new(decoder);
+/// The one reading of `manifest.json` out of an archive: the parsed manifest and its exact text.
+///
+/// [`BundleInfo::peek_with_limits`] and [`BundleReader`] both use it, so the text that keys are
+/// reported from is the text the manifest was parsed from.
+pub(crate) fn peek_manifest_with_text<R: Read>(
+    reader: R,
+    limits: VerifyLimits,
+) -> Result<(Manifest, String)> {
+    // Snapshot the whole source before parsing, exactly as the verifier does. A `LimitReader`
+    // placed under gzip and tar only ever sees the bytes a decoder asks for, and peek returns
+    // the moment it has read `manifest.json` — so a valid bundle followed by an arbitrarily
+    // large suffix never had its tail requested and passed a ceiling it plainly exceeds. The
+    // ceiling has to bound the artifact, not the prefix a parser happened to consume.
+    let mut source = Vec::new();
+    LimitReader::new(reader, limits.max_bundle_bytes, LimitKind::SourceBytes)
+        .read_to_end(&mut source)
+        .map_err(classify_reader_io)
+        .context("Bundle source")?;
 
-        // Raw, like the verifier: peek returns the manifest a reader finds under that name in the
-        // archive's own headers, not one an extension record renamed into place.
-        for entry in archive.entries().map_err(classify_reader_io)?.raw(true) {
-            let entry = entry.map_err(classify_reader_io)?;
-            check_entry_path_len(entry.path_bytes().len(), limits.max_path_len)?;
-            let path = entry.path()?.to_string_lossy().to_string();
+    let decoder = LimitReader::new(
+        GzDecoder::new(std::io::Cursor::new(&source)),
+        limits.max_decode_bytes,
+        LimitKind::DecodedBytes,
+    );
+    let mut archive = tar::Archive::new(decoder);
 
-            if path == "manifest.json" {
-                // Read manifest to string for strict validation
-                let mut entry =
-                    LimitReader::new(entry, limits.max_manifest_bytes, LimitKind::MemberBytes);
-                let mut content = String::new();
-                entry
-                    .read_to_string(&mut content)
-                    .map_err(|error| {
-                        classify_member_reader_io(
-                            error,
-                            MemberLimitBudget::Manifest,
-                            limits.max_manifest_bytes,
-                        )
-                    })
-                    .context("Failed to read manifest.json")?;
+    // Raw, like the verifier: peek returns the manifest a reader finds under that name in the
+    // archive's own headers, not one an extension record renamed into place.
+    for entry in archive.entries().map_err(classify_reader_io)?.raw(true) {
+        let entry = entry.map_err(classify_reader_io)?;
+        check_entry_path_len(entry.path_bytes().len(), limits.max_path_len)?;
+        let path = entry.path()?.to_string_lossy().to_string();
 
-                // The caller's ceiling, not the module constant: peek validated the manifest but
-                // ignored `max_json_depth`, so an unverified read applied a different budget than
-                // a verified one on the same document.
-                validate_json_strict_with_depth(&content, limits.max_json_depth)
-                    .map_err(|e| classify_strict_json(e, "Manifest", limits.max_json_depth))?;
+        if path == "manifest.json" {
+            // Read manifest to string for strict validation
+            let mut entry =
+                LimitReader::new(entry, limits.max_manifest_bytes, LimitKind::MemberBytes);
+            let mut content = String::new();
+            entry
+                .read_to_string(&mut content)
+                .map_err(|error| {
+                    classify_member_reader_io(
+                        error,
+                        MemberLimitBudget::Manifest,
+                        limits.max_manifest_bytes,
+                    )
+                })
+                .context("Failed to read manifest.json")?;
 
-                let manifest: Manifest =
-                    serde_json::from_str(&content).context("Failed to parse manifest.json")?;
-                return Ok(Self { manifest });
-            }
+            // The caller's ceiling, not the module constant: peek validated the manifest but
+            // ignored `max_json_depth`, so an unverified read applied a different budget than
+            // a verified one on the same document.
+            validate_json_strict_with_depth(&content, limits.max_json_depth)
+                .map_err(|e| classify_strict_json(e, "Manifest", limits.max_json_depth))?;
+
+            let manifest: Manifest =
+                serde_json::from_str(&content).context("Failed to parse manifest.json")?;
+            return Ok((manifest, content));
         }
-
-        anyhow::bail!("Bundle missing manifest.json")
     }
 
+    anyhow::bail!("Bundle missing manifest.json")
+}
+
+impl BundleInfo {
     /// Apply event-member ceilings and return the manifest without retaining `events.ndjson`.
     ///
     /// Use this when the caller needs the identifier (or other manifest fields) and must still
