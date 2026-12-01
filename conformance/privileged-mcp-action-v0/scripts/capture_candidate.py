@@ -48,10 +48,11 @@ from capture_format import (  # noqa: E402
 )
 from pack_format import BoundedReader, opaque_case_id  # noqa: E402
 from validate_run_record import (  # noqa: E402
-    EXPECTED_CASE_COUNT,
     FULL_SHA,
+    MAX_CASE_COUNT,
     PROFILE,
     SHA256,
+    expected_case_count,
     validate_normative_surface,
 )
 
@@ -61,8 +62,12 @@ MAX_PACK_BYTES = 100 * 1024 * 1024
 MAX_MEMBER_BYTES = 16 * 1024 * 1024
 # README, cases.json, descriptor.json, spec.md, plus the two canonicalization members added in
 # candidate.4 (#1990). Counted rather than derived so a pack that grew a member fails here instead
-# of being accepted because the scorer was taught to expect whatever it was handed.
-EXPECTED_PACK_MEMBERS = EXPECTED_CASE_COUNT + 6
+# of being accepted because the scorer was taught to expect whatever it was handed. The case
+# count comes from the corpus the pack names (validate_run_record.CORPUS_CASE_COUNTS), never from
+# the pack's own `case_count`; while streaming, before cases.json is read, the bound is the
+# largest known corpus.
+NON_CASE_PACK_MEMBERS = 6
+MAX_PACK_MEMBERS = MAX_CASE_COUNT + NON_CASE_PACK_MEMBERS
 MAX_PACK_ARCHIVE_BYTES = 32 * 1024 * 1024
 MAX_MEMBER_NAME_BYTES = 512
 MAX_OUTPUT_BYTES = 1024 * 1024
@@ -108,7 +113,7 @@ def load_pack_from_bytes(data: bytes, destination: Path) -> dict[str, Any]:
             bounded = BoundedReader(decoded, MAX_PACK_ARCHIVE_BYTES)
             with tarfile.open(fileobj=bounded, mode="r|") as archive:
                 for index_number, member in enumerate(archive):
-                    if index_number >= EXPECTED_PACK_MEMBERS:
+                    if index_number >= MAX_PACK_MEMBERS:
                         raise ValueError("pack contains surplus members")
                     if len(member.name.encode("utf-8")) > MAX_MEMBER_NAME_BYTES:
                         raise ValueError("pack member name is too long")
@@ -121,8 +126,6 @@ def load_pack_from_bytes(data: bytes, destination: Path) -> dict[str, Any]:
                         )
                     files[member.name] = read_member(archive, member)
 
-    if len(files) != EXPECTED_PACK_MEMBERS:
-        raise ValueError("pack member count is invalid")
     index_name = f"{PACK_ROOT}/cases.json"
     if index_name not in files:
         raise ValueError("pack is missing cases.json")
@@ -135,10 +138,15 @@ def load_pack_from_bytes(data: bytes, destination: Path) -> dict[str, Any]:
         raise ValueError("pack source_corpus_digest is malformed")
     if not SHA256.fullmatch(index.get("rendered_set_digest", "")):
         raise ValueError("pack rendered_set_digest is malformed")
+    case_count = expected_case_count(
+        index["source_corpus_digest"], document="clean-room pack"
+    )
+    if len(files) != case_count + NON_CASE_PACK_MEMBERS:
+        raise ValueError("pack member count is invalid")
     cases = index.get("cases")
     if (
         not isinstance(cases, list)
-        or len(cases) != EXPECTED_CASE_COUNT
+        or len(cases) != case_count
         or index.get("case_count") != len(cases)
     ):
         raise ValueError("pack case count is invalid")

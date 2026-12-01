@@ -53,14 +53,16 @@ canonical expectation. Do not replace the original implementation commit or firs
 
 ## Scope of what this establishes
 
-Pre-filled from [ERRATA.md](ERRATA.md), pinned to corpus digest `sha256:cb58ce91…`. Do not widen it.
+Pre-filled from [ERRATA.md](ERRATA.md), pinned to corpus digest `sha256:37f6b868…` (`candidate.5`).
+Do not widen it. A run against `candidate.3` or `candidate.4` (`sha256:cb58ce91…`) uses the template
+from its own tag, where the figures are at most five and twenty-five.
 
-- This reproduction can distinguish this implementation on **at most five** of the profile's rules,
+- This reproduction can distinguish this implementation on **at most seven** of the profile's rules,
   and even those only at the points these vectors probe. It does not establish agreement on the
-  profile. Twenty-five promised rules are not discriminated by any vector in this corpus.
+  profile. Twenty-three promised rules are not discriminated by any vector in this corpus.
 - Was `ERRATA.md` read before the implementation was frozen? (yes/no; reading it is permitted and
   disclosed, not disqualifying):
-- Which of the twenty-five undiscriminated rules did you implement anyway? List them. No vector can
+- Which of the twenty-three undiscriminated rules did you implement anyway? List them. No vector can
   extract this and it is the only evidence those rules can get before a later corpus exists:
 
 ## Non-claims
