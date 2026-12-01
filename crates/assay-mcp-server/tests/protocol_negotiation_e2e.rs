@@ -266,6 +266,91 @@ fn discovery_is_an_explicit_legacy_fallback_signal() {
     assert!(response.get("result").is_none());
 }
 
+fn ping_request(id: Value, params: Option<Value>) -> Value {
+    let mut request = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "ping"});
+    if let Some(params) = params {
+        request["params"] = params;
+    }
+    request
+}
+
+/// `basic/utilities/ping` in every revision this server advertises: "The receiver MUST respond
+/// promptly with an empty response". The whole response is compared, so a result that carries
+/// anything, or an error next to it, fails as surely as `-32601` does.
+///
+/// Ping has no handshake precondition, so it is asked before `initialize` and after each
+/// advertised one. A params object may only carry `_meta`; one that declares a supported
+/// revision is still answered.
+#[test]
+fn ping_is_answered_with_an_empty_result_in_every_advertised_revision() {
+    let mut requests = vec![ping_request(serde_json::json!(1), None)];
+    let mut expected_ids = vec![serde_json::json!(1)];
+    for (index, version) in EXPECTED_ECHOED_REVISIONS.iter().enumerate() {
+        let base = 10 * (index as u64 + 1);
+        requests.push(initialize_request(Value::String(version.to_string()), base));
+        requests.push(ping_request(
+            serde_json::json!(format!("ping-{version}")),
+            Some(serde_json::json!({})),
+        ));
+        expected_ids.push(serde_json::json!(format!("ping-{version}")));
+        requests.push(ping_request(
+            serde_json::json!(base + 1),
+            Some(serde_json::json!({
+                "_meta": { "io.modelcontextprotocol/protocolVersion": version }
+            })),
+        ));
+        expected_ids.push(serde_json::json!(base + 1));
+    }
+
+    let parsed = responses(&run_session(&requests));
+    let pings: Vec<&Value> = parsed
+        .iter()
+        .filter(|response| {
+            response
+                .get("result")
+                .and_then(|r| r.get("protocolVersion"))
+                .is_none()
+        })
+        .collect();
+    assert_eq!(
+        pings.len(),
+        expected_ids.len(),
+        "one response per ping: {parsed:?}"
+    );
+    for (response, id) in pings.into_iter().zip(expected_ids) {
+        assert_eq!(
+            response,
+            &serde_json::json!({"jsonrpc": "2.0", "id": id, "result": {}}),
+            "ping must be answered with exactly an empty result"
+        );
+    }
+}
+
+/// Controls for the ping answer: the revision gate still runs first, and a ping notification
+/// (no `id`) is still not answered. Both held before ping was answered; they pin that answering
+/// it did not move the arm ahead of either rule.
+#[test]
+fn ping_keeps_the_revision_gate_and_the_notification_rule() {
+    let requests = [
+        serde_json::json!({"jsonrpc": "2.0", "method": "ping"}),
+        ping_request(
+            serde_json::json!(2),
+            Some(serde_json::json!({
+                "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" }
+            })),
+        ),
+    ];
+    let parsed = responses(&run_session(&requests));
+    assert_eq!(
+        parsed.len(),
+        1,
+        "a ping notification must stay silent: {parsed:?}"
+    );
+    assert_eq!(parsed[0]["id"], 2);
+    assert_eq!(parsed[0]["error"]["code"].as_i64(), Some(-32022));
+    assert!(parsed[0].get("result").is_none());
+}
+
 #[test]
 fn a_modern_revision_claim_is_refused_with_the_legacy_set() {
     let request = serde_json::json!({
