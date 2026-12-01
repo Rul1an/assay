@@ -313,9 +313,10 @@ fn cmd_verify(args: EvidenceVerifyArgs) -> Result<i32> {
         // be checked against beforehand. `verify_bundle` bounds the reader it is given, so hand
         // it the pipe rather than a buffer already filled from it.
         let stdin = io::stdin();
-        assay_evidence::bundle::verify_bundle(stdin.lock())
+        let outcome = assay_evidence::bundle::verify_bundle_outcome(stdin.lock())
             .context("bundle verification failed")?;
         eprintln!("Bundle verified (stdin): OK");
+        report_unrecognised_manifest_keys(&outcome.unrecognised_manifest_keys);
         return Ok(0);
     }
 
@@ -328,10 +329,31 @@ fn cmd_verify(args: EvidenceVerifyArgs) -> Result<i32> {
     // bounded by `max_events_bytes` (500 MiB), five times the bundle ceiling, so a small,
     // compressible bundle made `verify` hold hundreds of megabytes to answer yes or no: 530 MB
     // against this path's 33 MB on the same 5.7 MB file. Verification never needed the buffer.
-    assay_evidence::bundle::verify_bundle(f).context("bundle verification failed")?;
+    let outcome =
+        assay_evidence::bundle::verify_bundle_outcome(f).context("bundle verification failed")?;
 
     eprintln!("Bundle verified ({}): OK", args.bundle.display());
+    report_unrecognised_manifest_keys(&outcome.unrecognised_manifest_keys);
     Ok(0)
+}
+
+/// Manifest keys are producer-written text: each is sanitised before it reaches the terminal.
+fn joined_manifest_keys(keys: &[String]) -> String {
+    keys.iter()
+        .map(|key| assay_evidence::sanitize::sanitize_terminal_line(key, SHOW_CELL_MAX))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The contract makes verify accept these keys and nothing checks them; say so rather than drop
+/// them. Prints nothing for a bundle Assay wrote.
+fn report_unrecognised_manifest_keys(keys: &[String]) {
+    if !keys.is_empty() {
+        eprintln!(
+            "Unverified manifest keys (accepted, not checked): {}",
+            joined_manifest_keys(keys)
+        );
+    }
 }
 
 /// Longest rendering of one bundle string in the `show` table. Longer fields end in `...`; the
@@ -364,12 +386,17 @@ fn cmd_show(args: EvidenceShowArgs) -> Result<i32> {
         // Output complete bundle as JSON: manifest + events + additive content-hash scope.
         // Embed `content_hash_scope()` unchanged — do not rebuild fields from CLI literals.
         let events = br.events().collect::<Result<Vec<_>>>()?;
-        let bundle_json = serde_json::json!({
+        let mut bundle_json = serde_json::json!({
             "manifest": manifest,
             "events": events,
             "verify_mode": assay_core::report::summary::verification_mode(verified),
             "content_hash_scope": assay_evidence::crypto::id::content_hash_scope(),
         });
+        // Added only when present, so a bundle Assay wrote prints exactly what it did before.
+        if !br.unrecognised_manifest_keys().is_empty() {
+            bundle_json["manifest_unrecognised_keys"] =
+                serde_json::json!(br.unrecognised_manifest_keys());
+        }
         println!("{}", serde_json::to_string_pretty(&bundle_json)?);
         return Ok(0);
     }
@@ -395,6 +422,12 @@ fn cmd_show(args: EvidenceShowArgs) -> Result<i32> {
         cell(&manifest.producer.name),
         cell(&manifest.producer.version)
     );
+    if !br.unrecognised_manifest_keys().is_empty() {
+        println!(
+            "Unverified:  {}",
+            joined_manifest_keys(br.unrecognised_manifest_keys())
+        );
+    }
     println!("Run ID:      {}", cell(&manifest.run_id));
     println!("Events:      {}", manifest.event_count);
     let run_root_display: String = manifest.run_root.chars().take(16).collect();

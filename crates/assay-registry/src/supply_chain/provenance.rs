@@ -151,6 +151,24 @@ fn unsupported_provenance(kind: UnsupportedProvenance) -> ProvenanceOutcome {
     }
 }
 
+/// Whether a SLSA v1 provenance predicate says how the artifact was built.
+///
+/// SLSA v1 requires `buildDefinition.buildType` (what kind of build) and
+/// `buildDefinition.externalParameters` (the inputs a caller chose, such as the source repository
+/// and workflow). A statement without them names a builder and nothing about the build, so it
+/// reaches no SLSA level. This checks their presence and shape only: matching them against an
+/// expected source repository needs a policy field the registry does not have yet.
+fn describes_its_build(predicate: &serde_json::Value) -> bool {
+    let build_type_named = predicate
+        .pointer("/buildDefinition/buildType")
+        .and_then(|v| v.as_str())
+        .is_some_and(|t| !t.trim().is_empty());
+    let parameters_given = predicate
+        .pointer("/buildDefinition/externalParameters")
+        .is_some_and(|v| v.is_object());
+    build_type_named && parameters_given
+}
+
 fn verify_pinned_key_dsse(input: &VerifyInput<'_>, env: &DsseEnvelope) -> ProvenanceOutcome {
     let na = CheckStatus::NotApplicable;
     let dsse_signature = verify_dsse_signature(env, input.trust_store);
@@ -189,12 +207,15 @@ fn verify_pinned_key_dsse(input: &VerifyInput<'_>, env: &DsseEnvelope) -> Proven
         (None, None) => na,
     };
     let binds = subject_digest_binding == CheckStatus::Verified;
+    let describes_build = statement
+        .as_ref()
+        .is_some_and(|s| describes_its_build(&s.predicate));
     let signed_ok = dsse_signature == CheckStatus::Verified;
     let identity_ok = matches!(
         builder_identity,
         CheckStatus::Verified | CheckStatus::NotApplicable
     );
-    let verified_level = if !is_slsa || !binds {
+    let verified_level = if !is_slsa || !binds || !describes_build {
         SlsaLevel(0)
     } else if signed_ok && identity_ok {
         SlsaLevel(2)
