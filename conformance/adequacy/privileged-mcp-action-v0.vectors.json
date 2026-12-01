@@ -55,6 +55,14 @@
     {
       "vector_id": "ok-005-allow-contradicted-by-denial",
       "path": "conformance/privileged-mcp-action-v0/vectors/ok-005-allow-contradicted-by-denial.bundle.tar.gz"
+    },
+    {
+      "vector_id": "ok-006-deny-observation-wrong-origin-inert",
+      "path": "conformance/privileged-mcp-action-v0/vectors/ok-006-deny-observation-wrong-origin-inert.bundle.tar.gz"
+    },
+    {
+      "vector_id": "ok-007-deny-observation-wrong-code-inert",
+      "path": "conformance/privileged-mcp-action-v0/vectors/ok-007-deny-observation-wrong-code-inert.bundle.tar.gz"
     }
   ]
 }

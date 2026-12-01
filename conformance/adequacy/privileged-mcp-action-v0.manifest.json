@@ -257,6 +257,7 @@
   "equivalent": {},
   "corpus_digest_file": "../privileged-mcp-action-v0/candidate-release.json",
   "corpus_digest_key": "corpus_digest",
+  "_known_holes_why": "Both acknowledgements below are keyed to the candidate.4 digest sha256:cb58ce91863f52e0568742b977f0642158453ec11bbcd25821f9171dccd03342 and were true of that corpus. The tool applies an acknowledgement only to the digest that corpus_digest_file declares, and candidate-release.json now declares candidate.5, sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5. Nothing is acknowledged against that digest, so neither entry is in force. They are kept unchanged as the record of what candidate.4 could not transmit. candidate.5 adds ok-006 (wrong origin) and ok-007 (wrong code) for the two legs, contributed on assay#1840 by hippoley; whether they discriminate is results.json's to say, not this note's.",
   "known_holes": {
     "sha256:cb58ce91863f52e0568742b977f0642158453ec11bbcd25821f9171dccd03342": [
       {

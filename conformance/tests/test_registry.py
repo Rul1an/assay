@@ -187,8 +187,9 @@ class CompletenessMutations(unittest.TestCase):
         pinned = {
             "examples/mcp-jsonrpc-id-conformance/SHA256SUMS":
                 "19443e513ea29b1d83c8f184fae65a056cd7c50f2f0fef9a9a54c224673ae5ac",
+            # candidate.5 (16 vectors); candidate.4's manifest was 15a726d1...
             "conformance/privileged-mcp-action-v0/MANIFEST.json":
-                "15a726d1ecd3dec624d0224c5137921f55962a6dcdeefba2cf85041356858569",
+                "0826791d2a5427c26f8adc311797f02c1c5aa847e49f00975968bc2e0bc35273",
             "conformance/privileged-mcp-action-v1/MANIFEST.json":
                 "dafa33394e1d93869dbd17bdde3b6191ca237598429134c951aeec4e916a35b3",
             "crates/assay-canonical/tests/vectors/rfc8785.json":

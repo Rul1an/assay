@@ -5,9 +5,9 @@
   "generator": "gen_vectors.py (single generator; byte-deterministic)",
   "normative_surface": "expected.bundle_integrity, expected.verdict and expected.claims are the normative comparison surface; first_failure_informative is this generator's own vocabulary and is informative only",
   "corpus_digest_method": "sha256 over concat(vector sha256 + \"\\n\") in listed order, mirroring the bundle run_root construction",
-  "corpus_digest": "sha256:cb58ce91863f52e0568742b977f0642158453ec11bbcd25821f9171dccd03342",
+  "corpus_digest": "sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5",
   "counts": {
-    "accept": 5,
+    "accept": 7,
     "reject": 9
   },
   "vectors": [
@@ -128,6 +128,56 @@
           "caller_visible_denial": {
             "status": "refuted",
             "source_class": "producer_reported"
+          },
+          "upstream_delivery": {
+            "status": "incomplete"
+          },
+          "external_side_effect": {
+            "status": "incomplete"
+          }
+        }
+      }
+    },
+    {
+      "id": "ok-006-deny-observation-wrong-origin-inert",
+      "file": "vectors/ok-006-deny-observation-wrong-origin-inert.bundle.tar.gz",
+      "sha256": "sha256:0c064604825c48a090599dac3ce1399a04da2803529b1b2d63e59b30f5d45c6d",
+      "description": "A valid denial observation with a non-Assay origin is inert, not an Assay caller-denial marker.",
+      "expected": {
+        "bundle_integrity": "pass",
+        "verdict": "valid",
+        "claims": {
+          "policy_decision_recorded": {
+            "status": "confirmed",
+            "source_class": "producer_reported"
+          },
+          "caller_visible_denial": {
+            "status": "incomplete"
+          },
+          "upstream_delivery": {
+            "status": "incomplete"
+          },
+          "external_side_effect": {
+            "status": "incomplete"
+          }
+        }
+      }
+    },
+    {
+      "id": "ok-007-deny-observation-wrong-code-inert",
+      "file": "vectors/ok-007-deny-observation-wrong-code-inert.bundle.tar.gz",
+      "sha256": "sha256:e54ec61a6d79ccef8368d4a67e066047d263a9f691752d440b765d076863b321",
+      "description": "A valid denial observation with a non-marker code is inert, not an Assay caller-denial marker.",
+      "expected": {
+        "bundle_integrity": "pass",
+        "verdict": "valid",
+        "claims": {
+          "policy_decision_recorded": {
+            "status": "confirmed",
+            "source_class": "producer_reported"
+          },
+          "caller_visible_denial": {
+            "status": "incomplete"
           },
           "upstream_delivery": {
             "status": "incomplete"

@@ -41,7 +41,7 @@ MAX_GIT_ERROR_BYTES = 64 * 1024
 README = """\
 # Privileged MCP Action v0 clean-room pack
 
-This pack contains the specification, machine-readable descriptor, and fourteen
+This pack contains the specification, machine-readable descriptor, and sixteen
 opaque evidence-bundle cases. It deliberately omits expected outcomes, semantic
 case names, the vector generator, and Assay's implementation.
 
@@ -59,14 +59,14 @@ Start with `canonicalization/`. A canonicalizer that is wrong makes every later
 result uninterpretable, and it is the first thing a cross-language attempt has
 been observed to fail on. Read `canonicalization/README.md` before the spec.
 
-## What matching all fourteen cases establishes
+## What matching all sixteen cases establishes
 
 Less than the profile, and you should know the size of it before you start.
 
-These fourteen cases can distinguish an implementation on **at most five** of the
-profile's rules, and even those only at the points the cases probe. **Twenty-five
+These sixteen cases can distinguish an implementation on **at most seven** of the
+profile's rules, and even those only at the points the cases probe. **Twenty-three
 rules that `spec.md` promises are not discriminated by any case in this pack**, so
-an implementation that omits them matches all fourteen expected outcomes anyway.
+an implementation that omits them matches all sixteen expected outcomes anyway.
 That was measured by deleting each rule from a reference implementation and
 checking whether these cases noticed; most do not.
 
@@ -76,8 +76,8 @@ per-case attributions, is published as `ERRATA.md` in the source repository and
 is safe to read only after your implementation is frozen.
 
 Two consequences for your report. A match establishes agreement on at most those
-five rules and not on the profile, so do not write more than that and neither
-will we. And if you implemented any of the twenty-five anyway, say which: no case
+seven rules and not on the profile, so do not write more than that and neither
+will we. And if you implemented any of the twenty-three anyway, say which: no case
 here can extract that, and it is the only evidence those rules can get.
 """
 
