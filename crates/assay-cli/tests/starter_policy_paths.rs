@@ -66,12 +66,34 @@ fn quickstart_paths() {
     }
 }
 
+/// A fenced code block's opening line: three or more backticks or tildes after any indentation.
+/// Returns the fence character, its length and the first word of the info string, lowercased.
+fn fence_open(line: &str) -> Option<(char, usize, String)> {
+    let rest = line.trim_start();
+    let fence = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let len = rest.chars().take_while(|c| *c == fence).count();
+    if len < 3 {
+        return None;
+    }
+    // The fence characters are ASCII, so `len` is also a byte offset.
+    let info = rest[len..].split_whitespace().next().unwrap_or("");
+    Some((fence, len, info.to_lowercase()))
+}
+
+/// A line that closes a block opened with `len` of `fence`: only that character, at least as many.
+fn fence_closes(line: &str, fence: char, len: usize) -> bool {
+    let line = line.trim();
+    line.chars().count() >= len && line.chars().all(|c| c == fence)
+}
+
 /// The YAML block under the MCP quickstart's "Step 2: Write a Policy" heading.
 ///
 /// Readers copy that block, not the shipped example above, so the guide's own policy is held to
-/// the same table. The section is read as Markdown (headings and fences, with a `## ` line inside a
-/// fence left alone) and must hold exactly one `yaml` block: with two, the test would judge
-/// whichever came first and the other would go unread.
+/// the same table. The section is read as Markdown: headings, and fenced blocks opened by
+/// backticks or tildes at any indentation, with a `## ` line inside a fence left alone. Every
+/// fence must name a language, and exactly one may be `yaml` or `yml`: with two, the test would
+/// judge one and the other would go unread, and a fence without a language could hold a policy
+/// nobody checks. An indented code block without a fence is not read.
 fn quickstart_guide_policy() -> String {
     const GUIDE: &str = include_str!("../../../docs/mcp/quickstart.md");
     const HEADING: &str = "## Step 2: Write a Policy";
@@ -81,26 +103,32 @@ fn quickstart_guide_policy() -> String {
         "docs/mcp/quickstart.md has no {HEADING:?} heading"
     );
     let mut blocks: Vec<(String, Vec<&str>)> = Vec::new();
-    let mut open: Option<(String, Vec<&str>)> = None;
+    let mut open: Option<(char, usize, String, Vec<&str>)> = None;
     for line in lines {
         match open.take() {
-            Some((info, body)) if line.trim_end() == "```" => blocks.push((info, body)),
-            Some((info, mut body)) => {
+            Some((fence, len, info, body)) if fence_closes(line, fence, len) => {
+                blocks.push((info, body))
+            }
+            Some((fence, len, info, mut body)) => {
                 body.push(line);
-                open = Some((info, body));
+                open = Some((fence, len, info, body));
             }
             None if line.starts_with("## ") => break,
             None => {
-                if let Some(info) = line.strip_prefix("```") {
-                    open = Some((info.trim().to_string(), Vec::new()));
+                if let Some((fence, len, info)) = fence_open(line) {
+                    open = Some((fence, len, info, Vec::new()));
                 }
             }
         }
     }
     assert!(open.is_none(), "{HEADING:?} ends inside an open fence");
+    assert!(
+        blocks.iter().all(|(info, _)| !info.is_empty()),
+        "{HEADING:?} has a code fence with no language; a policy in it would go unread"
+    );
     let mut yaml: Vec<String> = blocks
         .into_iter()
-        .filter(|(info, _)| info == "yaml")
+        .filter(|(info, _)| info == "yaml" || info == "yml")
         .map(|(_, body)| body.join("\n"))
         .collect();
     assert_eq!(
