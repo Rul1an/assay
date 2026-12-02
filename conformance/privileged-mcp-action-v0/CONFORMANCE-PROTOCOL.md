@@ -190,10 +190,18 @@ against the recomputed ones and never adopted. A capture that does not bind is
 refused before any comparison, exit status `2`, and no run record is written:
 a partial record would publish agreement that was never measured.
 
-`capture.schema.json` documents the capture format. It carries no expected value,
-no match or mismatch, no count of agreement, no score and no badge.
+`capture.schema.json` documents the capture format, `candidate_capture.v1`. It carries no
+expected value, no match or mismatch, no count of agreement, no score and no badge. Its number of
+observations is the case count of the corpus its `source_corpus_digest` names, and a capture naming
+a corpus the scorer does not know is refused. `candidate_capture.v0` fixed fourteen observations and
+is refused rather than read under a different count; read a v0 capture with the activation kit that
+wrote it.
 
-Historical v0 run records are read with the validator from their exact
+The scorer writes `conformance_run.v2` ([`report.schema.json`](report.schema.json)). A v2 record
+takes its case count from the corpus digest it names, so a record cannot claim a count that nothing
+binds. `conformance_run.v1` ([`report.v1.schema.json`](report.v1.schema.json)) fixed fourteen cases;
+it is unchanged and the current validator still accepts it, which keeps the published fourteen-case
+records valid. Historical v0 run records are read with the validator from their exact
 activation-kit tag.
 
 ### What the split does and does not buy
@@ -231,7 +239,7 @@ steps:
     env:
       GH_TOKEN: ${{ github.token }}
     run: |
-      tag=privileged-mcp-action-v0-candidate.4
+      tag=privileged-mcp-action-v0-candidate.5
       source_digest="$(gh api "repos/Rul1an/assay/commits/$tag" --jq .sha)"
       gh release download "$tag" \
         --repo Rul1an/assay \
@@ -247,7 +255,7 @@ steps:
         --source-ref refs/heads/main
 
   - name: Run conformance
-    uses: Rul1an/assay/.github/actions/privileged-mcp-action-conformance@0c055ead5a2661569d544df4a0df40df90b98e18
+    uses: Rul1an/assay/.github/actions/privileged-mcp-action-conformance@bf83f96eaf57acecd150b5e2d27b3f6ba4e37af4
     with:
       pack: privileged-mcp-action-v0-clean-room.tar.gz
       entrypoint: ./target/release/my-verifier
@@ -262,10 +270,14 @@ The release controller runs only from `main`, validates `candidate-release.json`
 checked-out corpus, and creates the annotated tag after the pack, transformation check, and
 attestation succeed. Pack verification resolves that tag to the attested source commit. The
 composite action runs the scorer and reads `MANIFEST.json` from the commit it is pinned to, not from
-the release, so it is pinned to the full commit the `candidate.4` tag resolves to. CI compares the
+the release, so it must be pinned to the full commit the release tag resolves to. CI compares the
 scoring path at the pinned commit with the release source and fails when they differ
 (`scripts/ci/check_clean_room_pack_reachable.py`, check 3). Keep full-commit pinning when updating
 the action used by a long-lived workflow.
+
+Until 1 December 2026 this example pinned `0c055ead5a2661569d544df4a0df40df90b98e18`, the commit
+`candidate.4` resolves to. That commit cannot score a `candidate.5` pack; a run against `candidate.4`
+keeps using it.
 
 Until 9 October 2026 this example pinned `16ea2b84e472412e3e5c4d9dcabff61b7fac72f8`, a commit from
 before `candidate.4` added the two canonicalization members to the pack. Its loader stops every
@@ -276,7 +288,8 @@ the first outside reproduction attempt ([#1840](https://github.com/Rul1an/assay/
 
 ## Claim ceiling
 
-A matching run demonstrates agreement on the pinned 14-case corpus. It does not establish
+A matching run demonstrates agreement on the pinned corpus it names, sixteen cases for
+`candidate.5` and fourteen for `candidate.3` and `candidate.4`. It does not establish
 implementation independence, security, compliance, complete profile determinacy, or any provider
 outcome. Those claims require separate evidence.
 

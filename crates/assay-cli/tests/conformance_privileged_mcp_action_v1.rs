@@ -1,7 +1,8 @@
 //! Focused conformance for privileged-mcp-action/v1.
 //!
 //! Default invocation stays v0. v1 requires `--profile-version v1`.
-//! Historical v0 corpus digest remains byte-exact.
+//! The v0 corpus digest stays byte-exact: v1 work must not move it. It is pinned to
+//! `candidate.5`, the corpus that gained the Stage 3 origin and code vectors.
 
 use assay_evidence::bundle::BundleReader;
 use assay_evidence::{BundleWriter, EvidenceEvent};
@@ -14,7 +15,7 @@ const REPORT_SCHEMA: &str = "assay.privileged_mcp_action.verify.report.v0";
 const PROFILE_V0: &str = "privileged-mcp-action/v0";
 const PROFILE_V1: &str = "privileged-mcp-action/v1";
 const V0_CORPUS_DIGEST: &str =
-    "sha256:cb58ce91863f52e0568742b977f0642158453ec11bbcd25821f9171dccd03342";
+    "sha256:37f6b8689799543de97e89449090492e7f068a75ebcf8bb7c341b25403895ba5";
 
 const REPORT_NON_CLAIMS: [&str; 4] = [
     "allow does not prove upstream delivery",
@@ -66,7 +67,7 @@ fn v0_corpus_digest_remains_pinned() {
     )
     .expect("parse v0 MANIFEST");
     assert_eq!(manifest["corpus_digest"], V0_CORPUS_DIGEST);
-    assert_eq!(manifest["vectors"].as_array().map(Vec::len), Some(14));
+    assert_eq!(manifest["vectors"].as_array().map(Vec::len), Some(16));
 }
 
 #[test]

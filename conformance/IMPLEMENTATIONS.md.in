@@ -1,6 +1,7 @@
 # Public implementation runs
 
-This page lists reviewed, digest-addressed `conformance_run.v1` records.
+This page lists reviewed, digest-addressed `conformance_run.v1` and `conformance_run.v2` records.
+A v1 record has fourteen cases; a v2 record has the case count of the corpus it names.
 It is not a leaderboard, badge, certification, or trust score.
 
 A digest addresses bytes. It does not authenticate a publisher.
