@@ -203,8 +203,8 @@ fn verify_pinned_key_dsse(input: &VerifyInput<'_>, env: &DsseEnvelope) -> Proven
         (Some(req), Some(got)) if req == got => CheckStatus::Verified,
         (Some(_), Some(_)) => CheckStatus::IdentityMismatch,
         (Some(_), None) => CheckStatus::IdentityMismatch,
-        (None, Some(_)) => CheckStatus::Verified,
-        (None, None) => na,
+        // Nothing was required, so a builder id the statement names was compared with nothing.
+        (None, _) => na,
     };
     let binds = subject_digest_binding == CheckStatus::Verified;
     let describes_build = statement

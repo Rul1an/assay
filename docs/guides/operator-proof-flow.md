@@ -198,6 +198,12 @@ cd release-proof-kit
 echo $?
 ```
 
+With only one platform's archive downloaded, verify that archive alone:
+
+```bash
+./verify-offline.sh --asset /path/to/release-assets/assay-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz
+```
+
 Expected behavior:
 
 - success returns exit code `0`

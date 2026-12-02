@@ -46,6 +46,8 @@ exclude = [
     "tests/evidence_verify_coverage_attestation_cli.rs",
     "tests/mcp_preflight_contract.rs",
     "tests/recovery_argv_publisher_parity.rs",
+    # Workspace-only: runs the installed-release guide's driver against a cargo-built server.
+    "tests/installed_journey_deny_rerun.rs",
 ]
 
 [lints]
