@@ -21,8 +21,9 @@
 #   uses-pin         every `uses:` is one of the two SHA-pinned actions this job needs;
 #   remote-fetch     no `run:` in any job names a URL or calls curl or wget;
 #   triggers         the trigger set is closed (push, pull_request, workflow_dispatch), so no
-#                    privileged trigger such as pull_request_target can be added; pull_request
-#                    stays unfiltered and push re-runs on an installer change.
+#                    privileged trigger such as pull_request_target can be added; pull_request and
+#                    workflow_dispatch stay bare (no branch, type or path filter), and push filters
+#                    on paths only, naming scripts/install.sh so an installer change re-runs it.
 # `remote-fetch` is a backstop with an open list of spellings. The closed property is the step
 # sequence plus the exact install and tag steps; the SARIF contract executes the other two runs.
 #
@@ -145,12 +146,12 @@ problems_for = lambda do |doc|
   end
   # Psych reads the bare key `on` as the boolean true (YAML 1.1).
   triggers = doc.key?(true) ? doc[true] : doc['on']
-  push_paths = triggers.is_a?(Hash) && triggers['push'].is_a?(Hash) ? triggers['push']['paths'] : nil
-  pr = triggers.is_a?(Hash) ? triggers['pull_request'] : :missing
+  push = triggers.is_a?(Hash) ? triggers['push'] : nil
   trigger_names = triggers.is_a?(Hash) ? triggers.keys.map(&:to_s).sort : []
-  unless trigger_names == TRIGGERS && Array(push_paths).include?('scripts/install.sh') &&
-         (pr.nil? || (pr.is_a?(Hash) && !pr.key?('paths') && !pr.key?('paths-ignore')))
-    add.call('triggers', "triggers must be exactly #{TRIGGERS.inspect} with scripts/install.sh in push.paths and an unfiltered pull_request; got #{trigger_names.inspect} push.paths=#{push_paths.inspect} pull_request=#{pr.inspect}")
+  unless trigger_names == TRIGGERS && push.is_a?(Hash) && push.keys == ['paths'] &&
+         push['paths'].is_a?(Array) && push['paths'].include?('scripts/install.sh') &&
+         triggers['pull_request'].nil? && triggers['workflow_dispatch'].nil?
+    add.call('triggers', "triggers must be exactly #{TRIGGERS.inspect}: push with only paths, naming scripts/install.sh, and bare pull_request and workflow_dispatch; got #{triggers.inspect}")
   end
   out
 end
@@ -227,6 +228,9 @@ mutants = {
   'pull-request-filtered' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['pull_request'] = {'paths' => ['assay.yaml']} }],
   'pull-request-target-added' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['pull_request_target'] = nil }],
   'workflow-run-added' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['workflow_run'] = {'workflows' => ['CI']} }],
+  'push-branches-filtered' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['push']['branches'] = ['never-this-branch'] }],
+  'pull-request-branches-filtered' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['pull_request'] = {'branches' => ['never-this-branch']} }],
+  'pull-request-types-narrowed' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['pull_request'] = {'types' => ['closed']} }],
 }
 failures = []
 mutants.each do |name, (expected, mutate)|

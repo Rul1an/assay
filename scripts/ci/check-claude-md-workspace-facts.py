@@ -19,7 +19,8 @@ so it is refused rather than approximated. So is a CLAUDE.md that no longer carr
 rewording it is a reason to update this check, not a pass.
 
 `--self-test` applies named mutants to a scratch copy of the inputs and requires each to fail with
-the rule that names it.
+the rule that names it. The check always reads the checkout this file sits in. It takes no path
+argument, so nothing a caller passes can choose which files it opens.
 """
 
 from __future__ import annotations
@@ -226,16 +227,15 @@ def self_test() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--self-test", action="store_true")
-    parser.add_argument("--root", type=Path, default=REPO)
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    found = problems(args.root)
+    found = problems(REPO)
     for rule, message in found:
         print(f"FAIL [{rule}] {message}", file=sys.stderr)
     if found:
         return 1
-    facts = derive(args.root)
+    facts = derive(REPO)
     print(
         "claude-md workspace facts match: "
         f"version {facts['version']}, {facts['members']} members ({facts['crates']} under crates/), "
