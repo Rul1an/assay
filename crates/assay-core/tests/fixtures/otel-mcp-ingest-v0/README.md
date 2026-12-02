@@ -37,7 +37,7 @@ Hostile fixtures are **locked inputs only** -- Slice B will define rejection sem
 - SDK: `@opentelemetry/sdk-trace-node@2.10.0`
 - Exporter: `@opentelemetry/exporter-trace-otlp-http@0.221.0`
 - Proto files: 4 vendored `.proto` files from `opentelemetry-proto v1.11.0` with SHA-256
-- MCP semconv: `semantic-conventions-genai` commit 434c91dc, `docs/gen-ai/mcp.md` with SHA-256
+- MCP semconv: `semantic-conventions-genai` commit d0e74ba6 (the `v0.1.0` tag commit), `docs/gen-ai/mcp.md` with SHA-256
 - Generator: `package.json`, `package-lock.json`, `generate.js`, `check-runtime.cjs`, `.node-version` with SHA-256
 - Runtime pair: `node_version` (22.23.4) and `npm_version` (10.9.2) in lock
 - Corpus: Every fixture with sidecar, hash, byte count, span kind, MCP method
@@ -72,7 +72,7 @@ Verify hashes match lock. CI never runs the generator -- it only validates the l
 ## Vendor
 
 - `vendor/opentelemetry-proto-v1.11.0/`: 4 `.proto` files from tag v1.11.0
-- `vendor/semantic-conventions-genai-434c91dc/`: MCP semconv markdown
+- `vendor/semantic-conventions-genai-d0e74ba6/`: MCP semconv markdown (`v0.1.0`)
 
 ## Validation
 
