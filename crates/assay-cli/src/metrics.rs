@@ -129,4 +129,47 @@ mod tests {
         let metrics = get_all();
         assert_eq!(metrics.get("test_add"), Some(&8));
     }
+
+    /// The counter tests above must never write where a real run keeps its counters. Run them
+    /// again in a child of this test binary whose home and data directories are fresh temporary
+    /// ones, then require both to be still empty. The child must name each counter test as passed,
+    /// so a filter that selects nothing cannot pass for one that wrote nothing.
+    #[test]
+    fn counter_tests_leave_the_data_directories_untouched() {
+        let scratch = tempfile::tempdir().expect("scratch directory");
+        let home = scratch.path().join("home");
+        let data_home = scratch.path().join("data");
+        fs::create_dir(&home).expect("temporary home");
+        fs::create_dir(&data_home).expect("temporary data home");
+
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["metrics::tests::test_", "--test-threads=1"])
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", &data_home)
+            .output()
+            .expect("re-run the counter tests");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "counter tests failed in the child:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        for name in ["test_increment", "test_add"] {
+            assert!(
+                stdout.contains(&format!("test metrics::tests::{name} ... ok")),
+                "the child did not run {name}:\n{stdout}"
+            );
+        }
+        for dir in [&home, &data_home] {
+            let written: Vec<_> = fs::read_dir(dir)
+                .expect("read temporary directory")
+                .map(|entry| entry.expect("directory entry").path())
+                .collect();
+            assert!(
+                written.is_empty(),
+                "the counter tests wrote into {}: {written:?}",
+                dir.display()
+            );
+        }
+    }
 }
