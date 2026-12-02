@@ -29,6 +29,17 @@ not invent local policy, does not fall back to online verification, and fails
 closed if the manifest, trusted root snapshot, bundles, or release artifacts are
 missing.
 
+`--assets-dir` verifies every archive the manifest lists and needs all of them in
+that directory. To verify the one archive you downloaded, name it instead:
+
+```bash
+./verify-offline.sh --asset /path/to/assay-vX.Y.Z-<target>.tar.gz
+```
+
+The archive's file name must be one the manifest lists; any other name is
+refused. It is verified under the same policy, with its own bundle and the same
+trusted root, and the result says nothing about archives it was not given.
+
 ## Convenience Online Cross-Check
 
 `verify-release-online.sh` is convenience-only. It wraps:

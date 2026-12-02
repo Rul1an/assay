@@ -182,6 +182,9 @@ import threading
 
 server, example = sys.argv[1:]
 example = pathlib.Path(example).resolve()
+# A rerun replaces these records: proxy-enforce appends, and the bundle takes one call.
+for record in ("decisions.ndjson", "denied-observations.ndjson"):
+    pathlib.Path(record).unlink(missing_ok=True)
 argv = [server, "proxy-enforce", "--upstream-command", sys.executable,
         "--upstream-arg", "-u", "--upstream-arg", str(example / "mock_github_mcp.py"),
         "--enforce-policy", str(example / "policies/no-allowance.yaml"),
@@ -241,6 +244,10 @@ python deny.py "$Server" "$Example"
 
 The mock is local; a denied request
 is not a claim about a real provider action. Keep `decisions.ndjson` and `denied-observations.ndjson`.
+
+Running `deny.py` again in the same directory replaces both records, as it replaces
+`proxy.stderr`. `proxy-enforce` itself appends to an existing record file, and the bundle
+below must hold exactly one decision, so records from two runs in one file would not verify.
 
 ## Import, inspect and verify the produced bundle
 
