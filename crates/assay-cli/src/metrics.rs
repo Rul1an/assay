@@ -41,9 +41,17 @@ impl Metrics {
 
 static METRICS: Lazy<Mutex<Metrics>> = Lazy::new(|| Mutex::new(Metrics::open(metrics_path())));
 
-/// Get metrics file path
+/// Where the process-wide counters are kept: `<data home>/assay/metrics.json`.
+///
+/// In this crate's own unit tests they are kept under a temporary directory of the test process
+/// instead, so nothing a unit test does through `increment`, `add` or `get_all` reaches the file a
+/// real run keeps. The branch compiles out of every non-test build.
 fn metrics_path() -> PathBuf {
-    data_home().join("assay").join("metrics.json")
+    #[cfg(test)]
+    let base = std::env::temp_dir().join(format!("assay-unit-tests-{}", std::process::id()));
+    #[cfg(not(test))]
+    let base = data_home();
+    base.join("assay").join("metrics.json")
 }
 
 /// The user's data directory: `XDG_DATA_HOME`, else `~/.local/share`.
