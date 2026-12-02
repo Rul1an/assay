@@ -1,4 +1,4 @@
-use super::identity::ToolIdentity;
+use super::identity::{select_relayed_tool_identity, ToolIdentity};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +22,7 @@ impl McpInputFormat {
 }
 
 /// Minimal MCP tool definition (enough for tools/list).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct McpToolDef {
     pub name: String,
     #[serde(default)]
@@ -33,6 +33,33 @@ pub struct McpToolDef {
     /// Cryptographic identity (computed at runtime or pinned in policy)
     #[serde(default)]
     pub tool_identity: Option<ToolIdentity>,
+}
+
+impl<'de> Deserialize<'de> for McpToolDef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            name: String,
+            description: Option<String>,
+            input_schema: Option<serde_json::Value>,
+            #[serde(rename = "_meta")]
+            meta: Option<serde_json::Value>,
+            tool_identity: Option<serde_json::Value>,
+        }
+
+        let wire = Wire::deserialize(deserializer)?;
+        let tool_identity =
+            select_relayed_tool_identity(wire.meta.as_ref(), wire.tool_identity.as_ref())
+                .map(|value| serde_json::from_value(value.clone()))
+                .transpose()
+                .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            name: wire.name,
+            description: wire.description,
+            input_schema: wire.input_schema,
+            tool_identity,
+        })
+    }
 }
 
 /// Wrapper for MCP events with metadata needed for deterministic sorting (P0.3).
@@ -119,4 +146,30 @@ pub enum McpPayload {
     Other {
         raw: serde_json::Value,
     },
+}
+
+#[cfg(test)]
+mod tool_definition_tests {
+    use super::*;
+    use crate::mcp::identity::TOOL_IDENTITY_META_KEY;
+    use serde_json::json;
+
+    #[test]
+    fn relayed_identity_prefers_meta_and_accepts_legacy_when_absent() {
+        let legacy = ToolIdentity::new("legacy", "example", &None, &None);
+        let preferred = ToolIdentity::new("preferred", "example", &None, &None);
+        let old = json!({"name": "example", "tool_identity": legacy});
+        let mut new = old.clone();
+        new["_meta"] = json!({ (TOOL_IDENTITY_META_KEY): preferred });
+
+        let decode = |tool| serde_json::from_value::<McpToolDef>(tool).map(|d| d.tool_identity);
+        assert_eq!(decode(old).unwrap(), Some(legacy));
+        assert_eq!(decode(new.clone()).unwrap(), Some(preferred.clone()));
+        new.as_object_mut().unwrap().remove("tool_identity");
+        assert_eq!(decode(new.clone()).unwrap(), Some(preferred));
+        new["_meta"][TOOL_IDENTITY_META_KEY] = serde_json::Value::Null;
+        new["tool_identity"] =
+            serde_json::to_value(ToolIdentity::new("legacy", "example", &None, &None)).unwrap();
+        assert!(decode(new).is_err());
+    }
 }

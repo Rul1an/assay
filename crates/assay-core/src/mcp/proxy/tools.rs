@@ -1,4 +1,4 @@
-use crate::mcp::identity::ToolIdentity;
+use crate::mcp::identity::{ToolIdentity, TOOL_IDENTITY_META_KEY};
 use crate::mcp::tool_definition::{binding_from_tools_list_tool, ToolDefinitionBinding};
 
 pub(super) struct ToolDefinitionObservation {
@@ -33,13 +33,18 @@ pub(super) fn observe_tool_definition(
         .ok()
         .flatten();
 
-    // Augment the response with the computed identity for downstream/logging.
-    tool.as_object_mut().and_then(|m| {
-        m.insert(
-            "tool_identity".to_string(),
-            serde_json::to_value(&identity).unwrap(),
-        )
-    });
+    // Emit both locations during the compatibility window, from one computed value.
+    if let Some(fields) = tool.as_object_mut() {
+        let wire_identity = serde_json::to_value(&identity).unwrap();
+        let meta = fields
+            .entry("_meta")
+            .or_insert_with(|| serde_json::json!({}));
+        if !meta.is_object() {
+            *meta = serde_json::json!({});
+        }
+        meta[TOOL_IDENTITY_META_KEY] = wire_identity.clone();
+        fields.insert("tool_identity".to_string(), wire_identity);
+    }
 
     Some(ToolDefinitionObservation {
         name,
@@ -73,6 +78,21 @@ mod tests {
     }
 
     #[test]
+    fn relayed_identity_is_identical_in_meta_and_legacy_locations() {
+        let mut tool = serde_json::json!({
+            "name": "read_file",
+            "inputSchema": {"type": "object"},
+            "_meta": {"example.org/hint": "keep", "dev.assay/tool_identity": "upstream"}
+        });
+        let observed = observe_tool_definition(&mut tool, "server-a").unwrap();
+        let expected = serde_json::to_value(observed.identity).unwrap();
+
+        assert_eq!(tool["_meta"][TOOL_IDENTITY_META_KEY], expected);
+        assert_eq!(tool["tool_identity"], expected);
+        assert_eq!(tool["_meta"]["example.org/hint"], "keep");
+    }
+
+    #[test]
     fn proxy_contract_observe_tool_definition_rejects_empty_names() {
         let mut tool = serde_json::json!({
             "name": "   ",
@@ -89,15 +109,15 @@ mod tests {
     /// The four leaves Assay writes into a `tools/list` response, and nothing else.
     const TOOL_IDENTITY_LEAVES: [&str; 4] = ["meta_hash", "schema_hash", "server_id", "tool_name"];
 
-    /// ADR-043 §2 (#2232): `tool_identity` is the one object Assay itself adds to a `tools/list`
+    /// ADR-043 §2 (#2232): tool identity is the only extension Assay adds to a `tools/list`
     /// response, so it is the surface where an unearned status claim would ride out to a client.
     /// The guard pins the exact key set and the exact reflection of the supplied names rather
     /// than scanning for words: the object also reflects upstream tool and server names, which
     /// are the producer's data and not Assay's assertion, so a word denylist over it would
     /// censor content instead of guarding the injection.
     ///
-    /// Digest equality with the returned observation is a consistency check between the two
-    /// places the identity is emitted; it is not evidence that the digests are correct. That is
+    /// Digest equality with the returned observation checks consistency across both wire
+    /// locations and the identity cache; it is not evidence that the digests are correct. That is
     /// pinned by the identity conformance tests, which are a separate layer.
     fn assert_tool_identity_injection(
         tool: &serde_json::Value,
@@ -142,6 +162,10 @@ mod tests {
                 "{leaf} on the wire equals the digest handed to the identity cache"
             );
         }
+        assert_eq!(
+            tool["_meta"][TOOL_IDENTITY_META_KEY], tool["tool_identity"],
+            "the new and legacy fields must publish the same four leaves"
+        );
     }
 
     #[test]
@@ -164,6 +188,13 @@ mod tests {
             .as_object_mut()
             .expect("tool object")
             .remove("tool_identity");
+        let meta = without_injection["_meta"]
+            .as_object_mut()
+            .expect("Assay adds tool metadata");
+        meta.remove(TOOL_IDENTITY_META_KEY);
+        if meta.is_empty() && upstream.get("_meta").is_none() {
+            without_injection.as_object_mut().unwrap().remove("_meta");
+        }
         assert_eq!(
             without_injection, upstream,
             "upstream leaves are reflected unchanged"
