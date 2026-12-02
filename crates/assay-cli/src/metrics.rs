@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use once_cell::sync::Lazy;
@@ -18,8 +18,28 @@ pub struct MetricsStore {
     pub version: u32,
 }
 
-static METRICS: Lazy<Mutex<MetricsStore>> =
-    Lazy::new(|| Mutex::new(load_metrics().unwrap_or_default()));
+/// Counters together with the one file they are loaded from and saved to.
+///
+/// The path is fixed when the counters are opened, so a test opens its own under a temporary
+/// directory and never reaches the file a real run keeps.
+struct Metrics {
+    path: PathBuf,
+    store: MetricsStore,
+}
+
+impl Metrics {
+    fn open(path: PathBuf) -> Self {
+        let store = load_metrics(&path).unwrap_or_default();
+        Self { path, store }
+    }
+
+    fn add(&mut self, name: &str, value: u64) {
+        *self.store.counters.entry(name.to_string()).or_default() += value;
+        save_metrics(&self.path, &self.store);
+    }
+}
+
+static METRICS: Lazy<Mutex<Metrics>> = Lazy::new(|| Mutex::new(Metrics::open(metrics_path())));
 
 /// Get metrics file path
 fn metrics_path() -> PathBuf {
@@ -36,16 +56,13 @@ fn metrics_path() -> PathBuf {
 }
 
 /// Load metrics from disk
-fn load_metrics() -> Option<MetricsStore> {
-    let path = metrics_path();
-    let content = fs::read_to_string(&path).ok()?;
+fn load_metrics(path: &Path) -> Option<MetricsStore> {
+    let content = fs::read_to_string(path).ok()?;
     serde_json::from_str(&content).ok()
 }
 
 /// Save metrics to disk (atomic write)
-fn save_metrics(store: &MetricsStore) {
-    let path = metrics_path();
-
+fn save_metrics(path: &Path, store: &MetricsStore) {
     // Create parent directory
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -62,7 +79,7 @@ fn save_metrics(store: &MetricsStore) {
                 // SOTA: fsync to ensure data hits disk before rename
                 let _ = file.sync_all();
                 drop(file); // Close before rename (Windows compat)
-                let _ = fs::rename(&temp_path, &path);
+                let _ = fs::rename(&temp_path, path);
             }
         }
     }
@@ -75,9 +92,8 @@ pub fn increment(name: &str) {
 
 /// Add value to a counter
 pub fn add(name: &str, value: u64) {
-    if let Ok(mut store) = METRICS.lock() {
-        *store.counters.entry(name.to_string()).or_default() += value;
-        save_metrics(&store);
+    if let Ok(mut metrics) = METRICS.lock() {
+        metrics.add(name, value);
     }
 }
 
@@ -85,17 +101,8 @@ pub fn add(name: &str, value: u64) {
 pub fn get_all() -> HashMap<String, u64> {
     METRICS
         .lock()
-        .map(|s| s.counters.clone())
+        .map(|m| m.store.counters.clone())
         .unwrap_or_default()
-}
-
-/// Reset all metrics (for testing)
-#[cfg(test)]
-pub fn reset() {
-    if let Ok(mut store) = METRICS.lock() {
-        store.counters.clear();
-        save_metrics(&store);
-    }
 }
 
 // ============================================================================
@@ -105,29 +112,34 @@ pub fn reset() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
 
-    #[test]
-    #[serial]
-    fn test_increment() {
-        // Use a temporary path for testing to avoid messing with real metrics
-        // Note: In real usage, this changes the global static, so we can't fully isolate path
-        // without more complex injection. For now, rely on `reset()`.
-        reset();
-        increment("test_counter");
-        increment("test_counter");
-        let metrics = get_all();
-        assert_eq!(metrics.get("test_counter"), Some(&2));
+    /// Counters opened on a file under a fresh temporary directory, never the real data directory.
+    fn temporary_metrics() -> (tempfile::TempDir, PathBuf, Metrics) {
+        let dir = tempfile::tempdir().expect("temporary metrics directory");
+        let path = dir.path().join("assay").join("metrics.json");
+        let metrics = Metrics::open(path.clone());
+        (dir, path, metrics)
     }
 
     #[test]
-    #[serial]
+    fn test_increment() {
+        let (_dir, path, mut metrics) = temporary_metrics();
+        metrics.add("test_counter", 1);
+        metrics.add("test_counter", 1);
+        assert_eq!(metrics.store.counters.get("test_counter"), Some(&2));
+        // Saved where the counters were opened, and read back from there.
+        let reopened = Metrics::open(path);
+        assert_eq!(reopened.store.counters.get("test_counter"), Some(&2));
+    }
+
+    #[test]
     fn test_add() {
-        reset();
-        add("test_add", 5);
-        add("test_add", 3);
-        let metrics = get_all();
-        assert_eq!(metrics.get("test_add"), Some(&8));
+        let (_dir, path, mut metrics) = temporary_metrics();
+        metrics.add("test_add", 5);
+        metrics.add("test_add", 3);
+        assert_eq!(metrics.store.counters.get("test_add"), Some(&8));
+        let reopened = Metrics::open(path);
+        assert_eq!(reopened.store.counters.get("test_add"), Some(&8));
     }
 
     /// The counter tests above must never write where a real run keeps its counters. Run them
