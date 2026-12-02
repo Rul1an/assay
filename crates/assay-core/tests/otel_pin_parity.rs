@@ -34,18 +34,20 @@ const RELEASE_COMMIT: &str = "d0e74ba6c48bcc4ded473b1828a8212f06b23753";
 const PRERELEASE_COMMIT: &str = "434c91dcc34ed038e3048c07720ddfed2c6bddfc";
 
 /// The four names `v0.1.0` dropped from the pre-release attribute table, each with what the
-/// release's CHANGELOG puts in its place (`None`: dropped with no one-to-one successor).
+/// release puts in its place (`None`: dropped with no one-to-one successor). Numbers are upstream
+/// pull requests in semantic-conventions-genai.
 const RELEASE_DROPPED: &[(&str, Option<&str>)] = &[
-    // #696: replaced by the structured `gen_ai.prompt.variables` object.
+    // Upstream PR 696: replaced by the structured `gen_ai.prompt.variables` object. Its CHANGELOG
+    // entry names only the addition; the registry drops the singular name.
     ("gen_ai.prompt.variable", Some("gen_ai.prompt.variables")),
-    // #374: dropped with the `gen_ai.client.token.usage` histogram it broke down.
+    // Upstream PR 374: dropped with the `gen_ai.client.token.usage` histogram it broke down.
     ("gen_ai.token.type", None),
-    // #440: renamed.
+    // Upstream PR 440: renamed.
     (
         "gen_ai.usage.cache_creation.input_tokens",
         Some("gen_ai.usage.cache_write.input_tokens"),
     ),
-    // #571: workflows are recorded as agents.
+    // Upstream PR 571: workflows are recorded as agents.
     ("gen_ai.workflow.name", Some("gen_ai.agent.name")),
 ];
 
@@ -67,20 +69,20 @@ fn semconv_source(lock: &Value) -> &Value {
         .expect("semconv source")
 }
 
+/// The one place this file parses a committed fixture.
+fn fixture_json(dir: &str, file: &str) -> Value {
+    let path = fixture_dir(dir).join(file);
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
+}
+
 fn ingest_lock() -> Value {
-    serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir("otel-mcp-ingest-v0").join("upstream.lock.json"))
-            .expect("ingest lock"),
-    )
-    .expect("ingest lock json")
+    fixture_json("otel-mcp-ingest-v0", "upstream.lock.json")
 }
 
 fn emit_lock() -> Value {
-    serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir("otel_projection").join("upstream.lock.json"))
-            .expect("emit lock"),
-    )
-    .expect("emit lock json")
+    fixture_json("otel_projection", "upstream.lock.json")
 }
 
 fn sample_row() -> TestResultRow {
@@ -389,6 +391,15 @@ fn near_misses_of_either_pin_stay_unknown() {
         format!("open-telemetry/semantic-conventions@{PRERELEASE_COMMIT}"),
         format!("{SEMCONV_REPO}@{RELEASE_COMMIT}@{PRERELEASE_COMMIT}"),
         String::new(),
+        // Other spellings of an accepted revision: case, URL and `.git` forms, whitespace.
+        format!("Open-Telemetry/Semantic-Conventions-GenAI@{RELEASE_COMMIT}"),
+        format!("https://github.com/{SEMCONV_REPO}/commit/{RELEASE_COMMIT}"),
+        format!("https://github.com/{SEMCONV_REPO}@{PRERELEASE_COMMIT}"),
+        format!("{SEMCONV_REPO}.git@{RELEASE_COMMIT}"),
+        format!("\n{SEMCONV_REPO}@{RELEASE_COMMIT}"),
+        format!("{SEMCONV_REPO}@{PRERELEASE_COMMIT}\n"),
+        format!("{SEMCONV_REPO}@{RELEASE_COMMIT} "),
+        format!("{PRERELEASE_COMMIT}\t"),
     ];
     for version in near_misses {
         require_known_semconv_version(&version).expect_err(&format!(
@@ -480,16 +491,17 @@ fn tracing_client_genai_keys() -> BTreeSet<String> {
     keys
 }
 
-/// What accepting the 8.0 pin means: it selects nothing. Every `gen_ai.*` name Assay emits has the
-/// same standing at both revisions, so output described against either pin is the same output.
-/// The pre-release table is kept in the emit lockfile so this is checked rather than asserted in
-/// prose.
+/// What accepting the 8.0 pin means: the attribute table does not change with it. Every `gen_ai.*`
+/// name Assay emits has the same standing in both revisions' tables: in both, or in neither. The
+/// pre-release table is kept in the emit lockfile so this is checked rather than asserted in prose.
 ///
-/// Emit surfaces: `export_jsonl`, the tool spans, the capability-surface projection, the
-/// tool-decision-truth projection (its golden is pinned byte-for-byte by
+/// Emit surfaces: `export_jsonl`, the tool spans, the capability-surface projection (called here,
+/// and its golden with the enforcement span, pinned by `tests/otel_projection.rs`), the
+/// tool-decision-truth projection (its golden, pinned byte-for-byte by
 /// `tests/tdt_otel_projection.rs`), and every field the tracing client's request span declares in
-/// each capture mode. That span's `gen_ai.prompt` (`redacted_inline` only) is a retired name absent
-/// at both revisions, so the move leaves it as it was.
+/// each capture mode. "In neither" is that span's `gen_ai.prompt` (`redacted_inline` only): a
+/// retired name absent from both tables, which the move leaves as it was. The same span echoes the
+/// configured revision in `assay.semconv.genai`; `tests/otel_contract.rs` pins that.
 #[test]
 fn prerelease_alias_is_sound_for_every_emitted_name() {
     let lock = emit_lock();
@@ -516,12 +528,9 @@ fn prerelease_alias_is_sound_for_every_emitted_name() {
     }
 
     let mut emitted = emitted_jsonl_genai_keys();
-    let tdt_golden: Value = serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir("tdt_otel_projection").join("expected.json"))
-            .expect("tdt golden"),
-    )
-    .expect("tdt golden json");
-    collect_genai_keys(&tdt_golden, &mut emitted);
+    for golden in ["otel_projection", "tdt_otel_projection"] {
+        collect_genai_keys(&fixture_json(golden, "expected.json"), &mut emitted);
+    }
     let tracing_keys = tracing_client_genai_keys();
     for declared in [
         ATTR_PROVIDER_NAME,

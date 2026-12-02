@@ -1136,9 +1136,10 @@ pub fn validate_corpus_at_path(root: &Path) -> Result<(), ValidationError> {
                 return Err(ValidationError::FixtureSemanticMismatch);
             }
 
-            // Reject sensitive attributes: exact key denial for the two Opt-In
-            // attributes defined in the pinned semconv (v0.1.0, d0e74ba6). Not broadened
-            // to gen_ai.tool.call.* because the semconv only defines these two.
+            // Reject sensitive attributes: exact key denial for the two opt-in tool-call
+            // payload attributes of the pinned semconv (v0.1.0, d0e74ba6). Not broadened to
+            // gen_ai.tool.call.*: that prefix also holds gen_ai.tool.call.id, which is not
+            // payload. Other opt-in attributes (e.g. gen_ai.prompt.variables) are not denied here.
             if attr.key == "gen_ai.tool.call.arguments" || attr.key == "gen_ai.tool.call.result" {
                 return Err(ValidationError::FixtureSemanticMismatch);
             }

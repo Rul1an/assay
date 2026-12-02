@@ -258,6 +258,38 @@ fn unknown_semconv_version_is_an_error_not_a_fallback() {
     );
 }
 
+/// `assay.semconv.genai` echoes the configured `genai_semconv_version`, as in 8.0, for both
+/// accepted revisions: an 8.0 configuration that names the pre-release pin gets the span it got on
+/// 8.0. The label stays accurate because every `gen_ai.*` name the span carries has the same
+/// standing in both revisions' tables (`otel_pin_parity.rs`).
+#[tokio::test]
+async fn semconv_field_echoes_the_configured_accepted_revision() {
+    const PRERELEASE_PIN: &str =
+        "open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc";
+    for configured in [
+        assay_core::otel::pin::GENAI_SEMCONV_PIN,
+        PRERELEASE_PIN,
+        "434c91dcc34ed038e3048c07720ddfed2c6bddfc",
+    ] {
+        let (writer, _guard) = setup_capture();
+        let cfg = OtelConfig {
+            genai_semconv_version: configured.to_string(),
+            capture_requires_sampled_span: false,
+            ..Default::default()
+        };
+        cfg.validate().expect("an accepted revision validates");
+        let client = TracingLlmClient::new(Arc::new(FakeClient::new("gpt-4".to_string())), cfg);
+        let _ = client.complete("prompt", None).await;
+
+        let output = String::from_utf8(writer.buf.lock().unwrap().clone()).unwrap();
+        assert_eq!(
+            parse_field_value(&output, "assay.semconv.genai").as_deref(),
+            Some(configured),
+            "assay.semconv.genai must echo the configured revision"
+        );
+    }
+}
+
 /// Sign-off: when span is not recorded (sampling drop), no blob hash / redaction work is done.
 /// Subscriber filter "warn" disables info-level spans so is_disabled() is true.
 #[tokio::test]
