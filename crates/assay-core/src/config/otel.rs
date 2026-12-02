@@ -4,8 +4,11 @@ use serde::Serialize;
 closed! {
     #[derive(Serialize)]
     pub struct OtelConfig {
-        /// GenAI Semantic Conventions version to anchor span attributes.
-        /// Default: the shared [`crate::otel::pin::GENAI_SEMCONV_PIN`]. Unknown values fail closed.
+        /// GenAI semantic-convention revision this configuration names.
+        /// Default: the shared [`crate::otel::pin::GENAI_SEMCONV_PIN`]. Accepted values are listed
+        /// by [`crate::otel::pin::require_known_semconv_version`]; unknown values fail closed. The
+        /// attribute table is always the pin's; the tracing client echoes this string in its
+        /// `assay.semconv.genai` span field.
         #[default = "default_semconv_version"]
         genai_semconv_version: String,
 
