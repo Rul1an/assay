@@ -168,5 +168,12 @@ mod tests {
             "the process-wide counters of a unit test resolve outside the temporary directory: {}",
             path.display()
         );
+        // And the store `increment`, `add` and `get_all` go through is the one opened on that
+        // path. Opening it only reads, and there is nothing to read at a fresh temporary path.
+        let opened_on = METRICS.lock().expect("process-wide metrics").path.clone();
+        assert_eq!(
+            opened_on, path,
+            "the process-wide counters are not opened on the path checked above"
+        );
     }
 }
