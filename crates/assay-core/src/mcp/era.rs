@@ -1,10 +1,13 @@
 //! Protocol-era observation and resolution for imported MCP transcripts.
 //!
-//! Everything here is `pub(crate)`. The ledger calls this internal normalizer vocabulary, and it
-//! stays that way until a public normalizer API is deliberately designed: `McpEvent` is a public,
-//! constructible, non-`#[non_exhaustive]` struct, so adding fields to it would break downstream
-//! struct literals and exhaustive destructuring for a shape that is still being worked out. The
-//! era travels in a sidecar instead, and `parse_mcp_transcript` keeps returning `Vec<McpEvent>`.
+//! Everything here is `pub(crate)` except the request-metadata reading (`RequestMetadata` and
+//! `observe_request_params`), which `assay-mcp-server` gates its stdio requests with so that the
+//! server and the proxy cannot read one declared revision two ways. The rest is internal
+//! normalizer vocabulary, and it stays that way until a public normalizer API is deliberately
+//! designed: `McpEvent` is a public, constructible, non-`#[non_exhaustive]` struct, so adding
+//! fields to it would break downstream struct literals and exhaustive destructuring for a shape
+//! that is still being worked out. The era travels in a sidecar instead, and
+//! `parse_mcp_transcript` keeps returning `Vec<McpEvent>`.
 //!
 //! Three axes, deliberately not one. `EnvelopeObservation` is what the transport framing carried.
 //! `EraResolution` is what the era turned out to be once every signal was read. `ResultObservation`
@@ -333,8 +336,13 @@ pub(crate) fn classify_message(
 /// What a request carried in `params._meta`. Typed rather than `Option<String>` so that a missing
 /// field and an unreadable one stay different findings: one is silence, the other is a malformed
 /// signal, and they have different remediations.
+///
+/// Public, with the reader `observe_request_params`, and `#[non_exhaustive]`: a caller outside this
+/// crate must decide what an observation it does not know means, and the fail-closed answer is to
+/// treat it like `Malformed`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum RequestMetadata {
+#[non_exhaustive]
+pub enum RequestMetadata {
     Absent,
     Present(String),
     /// Present but not a string, or not a usable version.
@@ -959,7 +967,20 @@ pub(crate) fn fold_envelope(
 
 /// Read `params._meta` as an observation.
 pub(crate) fn observe_request_metadata(raw: &serde_json::Value) -> RequestMetadata {
-    let Some(params) = raw.get("params") else {
+    observe_request_params(raw.get("params"))
+}
+
+/// Read the revision a request declared, from its `params` member as it arrived.
+///
+/// `None` means the request carried no `params` member at all, which is `Absent`. A `params` that
+/// is present and is not an object (`null` included), a `_meta` that is not an object, a version
+/// that is not a string, and a string that is not a calendar date are all `Malformed`. Only a
+/// calendar date is retained, so `Present` never holds more than ten bytes of what a client sent.
+///
+/// Public so that `assay-mcp-server` gates its stdio requests with this reading rather than its
+/// own: the server and the proxy then read the same bytes as the same revision.
+pub fn observe_request_params(params: Option<&serde_json::Value>) -> RequestMetadata {
+    let Some(params) = params else {
         return RequestMetadata::Absent;
     };
     // The fourth container, and the one this rule was still not applied to. `params` is an object

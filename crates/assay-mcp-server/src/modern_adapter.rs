@@ -4,19 +4,24 @@
 //! Existence is not reachability. [`crate::server::Server::run`] never calls this
 //! module. That absence is the closed gate: not a config flag and not an env var.
 
-use crate::server::{ERROR_METHOD_NOT_FOUND, ERROR_UNSUPPORTED_PROTOCOL_VERSION};
+use crate::server::{
+    execute_tool_call, next_rid, ToolCallPlan, ERROR_METHOD_NOT_FOUND,
+    ERROR_UNSUPPORTED_PROTOCOL_VERSION,
+};
 
 #[allow(deprecated)]
 use crate::server::MODERN_PROTOCOL_VERSION;
-use crate::tools::{self, ToolContext};
+use crate::tools::{self, CallToolDispatch, ToolContext};
+use assay_core::mcp::{observe_request_params, RequestMetadata};
 use serde_json::{json, Value};
 
-const PROTOCOL_VERSION_META_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CLIENT_CAPABILITIES_META_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
-const TOOL_EXECUTION_FAILED: &str = "Tool execution failed";
 
 /// JSON-RPC invalid params. Used when required per-request metadata is absent.
 pub const ERROR_INVALID_PARAMS: i32 = -32602;
+
+/// JSON-RPC internal error.
+const ERROR_INTERNAL: i32 = -32603;
 
 /// Conservative initial cache policy. Change only with explicit evidence.
 pub struct CachePolicy {
@@ -81,10 +86,7 @@ pub async fn serve(request: &Value, ctx: Option<&ToolContext>) -> Value {
         Some("tools/list") => ok_response(id, list_tools_result()),
         Some("tools/call") => match ctx {
             Some(ctx) => match tools::classify_call_tool_params(request.get("params")) {
-                Ok(dispatch) => ok_response(
-                    id,
-                    execute_known_tool(ctx, &dispatch.name, &dispatch.arguments).await,
-                ),
+                Ok(dispatch) => call_tool(ctx, request, id, dispatch).await,
                 Err(fault) => error_response(id, fault.code(), fault.message(), Some(fault.data())),
             },
             None => error_response(id, ERROR_INVALID_PARAMS, "Invalid params", None),
@@ -98,25 +100,25 @@ enum AdapterFault {
     UnsupportedVersion(String),
 }
 
+/// The declared revision is read with assay-core's reader, the one the legacy gate uses, so the
+/// two arms cannot read the same request two ways.
 fn validate_request_metadata(request: &Value) -> Result<(), AdapterFault> {
-    let Some(meta) = request
-        .get("params")
-        .and_then(Value::as_object)
-        .and_then(|params| params.get("_meta"))
-        .and_then(Value::as_object)
-    else {
-        return Err(AdapterFault::InvalidParams);
-    };
-
-    match meta.get(PROTOCOL_VERSION_META_KEY).and_then(Value::as_str) {
-        None => return Err(AdapterFault::InvalidParams),
-        Some(version) if version != modern_version() => {
-            return Err(AdapterFault::UnsupportedVersion(version.to_string()));
+    let params = request.get("params");
+    match observe_request_params(params) {
+        RequestMetadata::Present(version) if version == modern_version() => {}
+        RequestMetadata::Present(version) => {
+            return Err(AdapterFault::UnsupportedVersion(version));
         }
-        Some(_) => {}
+        // Absent (this revision requires the metadata), Malformed, and any reading a later
+        // assay-core adds.
+        _ => return Err(AdapterFault::InvalidParams),
     }
 
-    match meta.get(CLIENT_CAPABILITIES_META_KEY) {
+    // `Present` already established that `params` and `params._meta` are objects.
+    match params
+        .and_then(|params| params.get("_meta"))
+        .and_then(|meta| meta.get(CLIENT_CAPABILITIES_META_KEY))
+    {
         Some(Value::Object(_)) => Ok(()),
         _ => Err(AdapterFault::InvalidParams),
     }
@@ -143,27 +145,30 @@ fn list_tools_result() -> Value {
     result
 }
 
-async fn execute_known_tool(ctx: &ToolContext, name: &str, args: &Value) -> Value {
-    let payload = match tools::handle_call(ctx, name, args).await {
-        Ok(value) => value,
-        Err(_) => json!({
-            "allowed": false,
-            "error": {
-                "code": "E_INTERNAL",
-                "message": TOOL_EXECUTION_FAILED
-            }
-        }),
+/// Run a classified `tools/call` through the server's one executor, the one the stdio loop uses,
+/// so this arm gets the timeout, the `tool_decision` event with its traceparent, and the
+/// `structuredContent` mirror by construction rather than by copying them.
+async fn call_tool(
+    ctx: &ToolContext,
+    request: &Value,
+    id: Option<Value>,
+    dispatch: CallToolDispatch,
+) -> Value {
+    let plan = ToolCallPlan {
+        response_id: id.clone(),
+        name: dispatch.name,
+        arguments: dispatch.arguments,
+        params: request.get("params").cloned(),
     };
-    let allowed = payload.get("allowed").and_then(Value::as_bool);
-    let is_error = payload.get("error").is_some() || allowed == Some(false);
-    json!({
-        "content": [{
-            "type": "text",
-            "text": serde_json::to_string_pretty(&payload).unwrap_or_default()
-        }],
-        "isError": is_error,
-        "resultType": "complete"
-    })
+    let bytes_in = serde_json::to_vec(request).map_or(0, |bytes| bytes.len());
+    match execute_tool_call(ctx, &plan, &next_rid(), bytes_in).await {
+        Ok(mut result) => {
+            result["resultType"] = json!("complete");
+            ok_response(id, result)
+        }
+        // Only a fixed fail-closed payload that cannot be built reaches here.
+        Err(_) => error_response(id, ERROR_INTERNAL, "Internal error", None),
+    }
 }
 
 fn ok_response(id: Option<Value>, result: Value) -> Value {

@@ -32,7 +32,8 @@ fn classify_tool_result(result: &Value) -> (bool, bool, bool) {
     (allowed, is_error, has_error)
 }
 
-fn next_rid() -> String {
+/// A fresh request id for diagnostics: `r-000001`, `r-000002`, ...
+pub(crate) fn next_rid() -> String {
     let n = RID.fetch_add(1, Ordering::Relaxed);
     format!("r-{n:06}")
 }
@@ -50,14 +51,24 @@ fn next_rid() -> String {
 )]
 pub const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 
-/// The reserved `_meta` key a request may use to declare its revision.
-const PROTOCOL_VERSION_META_KEY: &str = "io.modelcontextprotocol/protocolVersion";
-
 /// `UnsupportedProtocolVersionError`, per the 2026-07-28 versioning spec.
 pub const ERROR_UNSUPPORTED_PROTOCOL_VERSION: i32 = -32022;
 
 /// JSON-RPC `Method not found`. `server/discover` stays on this code while the gate is closed.
 pub const ERROR_METHOD_NOT_FOUND: i32 = -32601;
+
+/// JSON-RPC `Invalid Request`: the line is a request, but not a JSON-RPC 2.0 one.
+const ERROR_INVALID_REQUEST: i32 = -32600;
+
+/// JSON-RPC `Invalid params`.
+const ERROR_INVALID_PARAMS: i32 = -32602;
+
+/// The only `jsonrpc` member value JSON-RPC 2.0 allows (§4: "MUST be exactly \"2.0\"").
+const JSONRPC_VERSION: &str = "2.0";
+
+/// `error.data.kind` for a request whose declared revision cannot be read: a `params` or
+/// `params._meta` that is not an object, or a version that is not a calendar-date string.
+const DATA_KIND_MALFORMED_REQUEST_METADATA: &str = "malformed_request_metadata";
 
 /// Every protocol revision this server accepts on the public wire, oldest to newest.
 ///
@@ -68,27 +79,67 @@ pub const ACCEPTED_PROTOCOL_VERSIONS: &[&str] = &[
     LegacyProtocolVersion::V2025_11_25.as_str(),
 ];
 
-/// Refuse a request that declares a revision this legacy server does not implement.
-///
-/// `Err` carries the JSON-RPC error data the spec requires: what was requested and what is
-/// supported, so a client can fall forward without a second round trip.
-fn check_request_version(params: Option<&Value>) -> Result<(), Value> {
-    let Some(requested) = params
-        .and_then(Value::as_object)
-        .and_then(|p| p.get("_meta"))
-        .and_then(Value::as_object)
-        .and_then(|m| m.get(PROTOCOL_VERSION_META_KEY))
-        .and_then(Value::as_str)
-    else {
-        return Ok(());
-    };
-    if LegacyProtocolVersion::parse(requested).is_some() {
-        return Ok(());
+/// Why a request was refused for the revision it declared, before any method ran.
+#[derive(Debug)]
+enum RevisionRefusal {
+    /// A calendar-date revision this server does not implement: `-32022`.
+    Unsupported(String),
+    /// A declared revision that cannot be read: `-32602`.
+    Unreadable,
+}
+
+impl RevisionRefusal {
+    fn response(self, id: Option<Value>) -> JsonRpcResponse {
+        match self {
+            // The spec requires what was requested and what is supported, so a client can fall
+            // forward without a second round trip. `requested` is at most a ten-byte date: the
+            // reader retains nothing else.
+            Self::Unsupported(requested) => JsonRpcResponse::error_with_data(
+                id,
+                ERROR_UNSUPPORTED_PROTOCOL_VERSION,
+                "unsupported protocol version".to_string(),
+                serde_json::json!({
+                    "requested": requested,
+                    "supported": LegacyProtocolVersion::supported(),
+                }),
+            ),
+            // Value-free: a fixed message and kind, nothing from the request.
+            Self::Unreadable => JsonRpcResponse::error_with_data(
+                id,
+                ERROR_INVALID_PARAMS,
+                "Invalid params".to_string(),
+                serde_json::json!({ "kind": DATA_KIND_MALFORMED_REQUEST_METADATA }),
+            ),
+        }
     }
-    Err(serde_json::json!({
-        "requested": requested,
-        "supported": LegacyProtocolVersion::supported(),
-    }))
+}
+
+/// Read the revision a request declared and refuse one this legacy server cannot serve.
+///
+/// The reading is assay-core's, the same one the proxy applies to the same bytes, so the two
+/// cannot disagree about what a request declared. `params` is the member exactly as it arrived:
+/// `None` only when it was absent, so a `"params": null` reads as malformed, not as absent.
+///
+/// - Absent: served, as every legacy request without `_meta` always was.
+/// - Present and one of [`ACCEPTED_PROTOCOL_VERSIONS`]: served.
+/// - Present and any other date: `-32022`.
+/// - Malformed (a `params` or `_meta` that is not an object, or a version that is not a
+///   calendar-date string): `-32602`, and never served as legacy.
+fn check_request_version(params: Option<&Value>) -> Result<(), RevisionRefusal> {
+    use assay_core::mcp::{observe_request_params, RequestMetadata};
+
+    match observe_request_params(params) {
+        RequestMetadata::Absent => Ok(()),
+        RequestMetadata::Present(requested) => {
+            if LegacyProtocolVersion::parse(&requested).is_some() {
+                Ok(())
+            } else {
+                Err(RevisionRefusal::Unsupported(requested))
+            }
+        }
+        // `Malformed`, and any reading a later assay-core adds: refused, never served as legacy.
+        _ => Err(RevisionRefusal::Unreadable),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -185,10 +236,22 @@ where
     Option::<Value>::deserialize(deserializer).map(Some)
 }
 
+/// A present `params` member, `null` included, reads as `Some(..)`; only an absent one reads as
+/// `None`. Serde's `Option` would fold `"params": null` into `None`, and the revision reader would
+/// then see an absent member where a malformed one arrived.
+fn deserialize_present_params<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Value::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct JsonRpcRequest {
     jsonrpc: String,
     method: String,
+    /// Absent `params` is `None`; `"params": null` is `Some(Value::Null)`.
+    #[serde(default, deserialize_with = "deserialize_present_params")]
     params: Option<Value>,
     /// Absent `id` (a notification) is `None`; `"id": null` is `Some(None)`.
     #[serde(default, deserialize_with = "deserialize_present_id")]
@@ -270,13 +333,15 @@ impl JsonRpcResponse {
 #[derive(Debug)]
 pub enum LineOutcome {
     /// Write nothing to stdout (empty line, unparsable line, notification,
-    /// or `notifications/initialized` with an id).
+    /// or `notifications/initialized` with an id that passed both checks
+    /// before dispatch).
     Silent,
     /// Write this single line to stdout. At most one per input line.
     Respond(String),
     /// A well-formed `tools/call` for a known tool: the loop must execute it
-    /// asynchronously. Carries everything the async half needs. Boxed: the
-    /// plan is an order of magnitude larger than the other variants.
+    /// asynchronously, through the one `tools/call` executor. Carries
+    /// everything the async half needs. Boxed: the plan is an order of
+    /// magnitude larger than the other variants.
     ExecuteTool(Box<ToolCallPlan>),
 }
 
@@ -285,11 +350,11 @@ pub enum LineOutcome {
 pub struct ToolCallPlan {
     /// The id the eventual response must echo (`None` serializes as null).
     pub response_id: Option<Value>,
-    /// Validated tool name: a known tool, so the loop must not re-check membership.
+    /// Validated tool name: a known tool, so the executor must not re-check membership.
     pub name: String,
     /// Validated arguments object (defaults to `{}` when absent).
     pub arguments: Value,
-    /// Full params object; the loop reads `_meta.traceparent` from it.
+    /// Full params object; the executor reads `_meta.traceparent` from it.
     /// Always `Some`: `tools::classify_call_tool_params` rejects a missing
     /// params object, so a plan only exists past that gate.
     pub params: Option<Value>,
@@ -298,10 +363,11 @@ pub struct ToolCallPlan {
 /// Largest fixed-shape response the line handler can emit above the input.
 ///
 /// Every response template is fixed-size except the `-32022` refusal, which
-/// echoes the requested version string (bounded by the input line), and
-/// `tools/list`, which carries the advertised tool surface. This ceiling
-/// covers that surface; `tools_list_response_fits_the_fuzz_overhead` fails if
-/// the surface outgrows it, so the bound cannot drift silently.
+/// echoes the requested version (a calendar date of ten bytes: the revision
+/// reader retains nothing longer), and `tools/list`, which carries the
+/// advertised tool surface. This ceiling covers that surface;
+/// `tools_list_response_fits_the_fuzz_overhead` fails if the surface outgrows
+/// it, so the bound cannot drift silently.
 pub const MAX_RESPONSE_OVERHEAD_BYTES: usize = 64 * 1024;
 
 /// Serialize one response line. Total over these shapes: `Value` has no
@@ -324,7 +390,9 @@ fn respond_json(resp: JsonRpcResponse) -> String {
 /// Order is load-bearing and mirrors the loop this was extracted from:
 /// oversize refusal first (the id is unknown, so null), then empty, then the
 /// single typed parse (which rejects duplicate members), then the
-/// notification skip (absent `id`), then the revision gate, then dispatch.
+/// notification skip (absent `id`), then the `jsonrpc == "2.0"` check, then
+/// the revision gate, then dispatch. Both checks after the skip answer every
+/// method alike, `notifications/initialized` with an id included.
 pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
     if line.len() > max_msg_bytes {
         tracing::warn!(
@@ -382,17 +450,23 @@ pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
         return LineOutcome::Silent;
     }
 
-    // Revision before dispatch. A revision this server does not implement is refused by name,
-    // with the supported set in `data`, rather than served as whatever the method happens
-    // to do -- which is the silent best-effort the 2026-07-28 spec replaced.
-    if let Err(data) = check_request_version(req.params.as_ref()) {
-        let resp = JsonRpcResponse::error_with_data(
+    // JSON-RPC 2.0 §4: `jsonrpc` MUST be exactly "2.0". Checked here and nowhere else, so no
+    // method and no protocol revision is reachable by a request naming another version. After
+    // the notification skip, so a notification of any version stays silent.
+    if req.jsonrpc != JSONRPC_VERSION {
+        return LineOutcome::Respond(respond_json(JsonRpcResponse::error(
             req.response_id(),
-            ERROR_UNSUPPORTED_PROTOCOL_VERSION,
-            "unsupported protocol version".to_string(),
-            data,
-        );
-        return LineOutcome::Respond(respond_json(resp));
+            ERROR_INVALID_REQUEST,
+            "Invalid Request".to_string(),
+        )));
+    }
+
+    // Revision before dispatch. A revision this server does not implement is refused by name,
+    // with the supported set in `data`, and one it cannot read is refused as invalid params,
+    // rather than either being served as whatever the method happens to do -- which is the
+    // silent best-effort the 2026-07-28 spec replaced.
+    if let Err(refusal) = check_request_version(req.params.as_ref()) {
+        return LineOutcome::Respond(respond_json(refusal.response(req.response_id())));
     }
 
     // Dispatch. Destructured so the `tools/call` arm can move `params` into
@@ -409,7 +483,7 @@ pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
             ))),
             Err(()) => LineOutcome::Respond(respond_json(JsonRpcResponse::error(
                 response_id,
-                -32602,
+                ERROR_INVALID_PARAMS,
                 INVALID_INITIALIZE_PARAMS.to_string(),
             ))),
         },
@@ -460,6 +534,171 @@ pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
     }
 }
 
+/// Execute one planned `tools/call` and return its `CallToolResult`.
+///
+/// The one `tools/call` executor. The stdio loop runs every plan through it, and so does any
+/// other protocol arm, so no arm can drop what it owns by keeping its own copy of the call path:
+///
+/// - the configured timeout (`ctx.cfg.timeout_ms`), failing closed with `E_TIMEOUT`, and a
+///   handler failure, failing closed with `E_INTERNAL`;
+/// - the `tool_decision` event for every policy tool, carrying the request's `_meta.traceparent`;
+/// - the `CallToolResult` wrapping, with `structuredContent` mirroring a typed error.
+///
+/// `rid` labels the diagnostics and `bytes_in` is the size of the request line; both are only
+/// logged. `Err` only when a fixed fail-closed payload cannot be built, which the stdio loop
+/// treats as fatal, as it always has.
+pub(crate) async fn execute_tool_call(
+    ctx: &tools::ToolContext,
+    plan: &ToolCallPlan,
+    rid: &str,
+    bytes_in: usize,
+) -> Result<Value> {
+    let ToolCallPlan {
+        response_id,
+        name,
+        arguments,
+        params,
+    } = plan;
+    let name = name.as_str();
+    let args = arguments;
+
+    let args_bytes = serde_json::to_vec(args).map(|b| b.len()).unwrap_or(0);
+
+    let start = std::time::Instant::now();
+
+    tracing::info!(
+       event="tool_call_start",
+       rid=%rid,
+       rpc_id=?response_id,
+       bytes_in=bytes_in,
+       args_bytes=args_bytes,
+    );
+
+    // The identity tool reports the server's compile-time name and version. It reads no
+    // policy and takes no policy decision, so it is neither metered as a policy check nor
+    // projected as a tool decision below.
+    let is_policy_check = name != tools::server_identity::TOOL_NAME;
+
+    // Metered billing telemetry
+    if is_policy_check {
+        assay_metrics::usage::log_usage_event("policy_check", 1);
+    }
+
+    // Execute with timeout
+    let fut = tools::handle_call(ctx, name, args);
+    let result = match timeout(Duration::from_millis(ctx.cfg.timeout_ms), fut).await {
+        Ok(Ok(value)) => value,
+        Ok(Err(_error)) => {
+            tracing::error!(
+                event = "tool_execution_error",
+                rid = %rid,
+                rpc_id = ?response_id,
+                duration_ms = start.elapsed().as_millis() as u64,
+                code = "E_INTERNAL"
+            );
+            fail_closed_tool_result("E_INTERNAL", TOOL_EXECUTION_FAILED)?
+        }
+        Err(_) => {
+            let dur = start.elapsed().as_millis() as u64;
+            tracing::warn!(
+               event="tool_call_timeout",
+               rid=%rid,
+               rpc_id=?response_id,
+               duration_ms=dur,
+               code="E_TIMEOUT"
+            );
+            fail_closed_tool_result("E_TIMEOUT", TOOL_EXECUTION_TIMED_OUT)?
+        }
+    };
+
+    let dur = start.elapsed().as_millis() as u64;
+    // Log outcome
+    let (allowed, is_error, has_error) = classify_tool_result(&result);
+    // `allowed` is a policy verdict; the identity tool takes none, so its transport log
+    // omits the field instead of reporting a default `false`.
+    let code = result
+        .get("error")
+        .map(|err| err.get("code").and_then(|v| v.as_str()).unwrap_or(""));
+    match (code, is_policy_check) {
+        (Some(code), true) => tracing::info!(
+          event="tool_call_done",
+          rid=%rid,
+          rpc_id=?response_id,
+          duration_ms=dur,
+          outcome="app_error",
+          allowed=allowed,
+          code=code
+        ),
+        (Some(code), false) => tracing::info!(
+          event="tool_call_done",
+          rid=%rid,
+          rpc_id=?response_id,
+          duration_ms=dur,
+          outcome="app_error",
+          code=code
+        ),
+        (None, true) => tracing::info!(
+          event="tool_call_done",
+          rid=%rid,
+          rpc_id=?response_id,
+          duration_ms=dur,
+          outcome="ok",
+          allowed=allowed
+        ),
+        (None, false) => tracing::info!(
+          event="tool_call_done",
+          rid=%rid,
+          rpc_id=?response_id,
+          duration_ms=dur,
+          outcome="ok"
+        ),
+    }
+
+    // P57b: emit the observed tool decision (assay.tool_decision_surface.v0) as
+    // its own structured event. Redaction and the asserted-vs-verified rule are
+    // enforced inside build_decision; this site never has SaaS-verified evidence.
+    if is_policy_check {
+        use crate::tool_decision::{build_decision, observed_effect, ObservedCall};
+        let (effect, status) = observed_effect(&result);
+        let decision = build_decision(&ObservedCall {
+            server_id: "mcp",
+            tool_name: name,
+            // Inspected transiently by the classifier to project named target
+            // fields (hashed); never copied into the record verbatim.
+            args,
+            effect,
+            status: &status,
+            rule_id: None,
+            // SEP-414 (MCP 2026-07-28): trace context travels in `_meta`.
+            // Validation and basis typing happen inside build_decision.
+            traceparent: crate::tool_decision::traceparent_from_params(
+                params
+                    .as_ref()
+                    .expect("classify_call_tool_params accepted params"),
+            ),
+        });
+        tracing::info!(
+            event = "tool_decision",
+            rid = %rid,
+            rpc_id = ?response_id,
+            decision = %serde_json::to_string(&decision).unwrap_or_default(),
+        );
+    }
+
+    // MCP Compliance: wrap every tool outcome in CallToolResult.
+    let json_text = serde_json::to_string_pretty(&result).unwrap_or_default();
+    let mut mcp_result = serde_json::json!({
+        "content": [{"type": "text", "text": json_text}],
+        "isError": is_error
+    });
+    // Mirror the already-bounded ToolError value, not a second serializer.
+    // A plain policy denial is isError too, but has no typed error to mirror.
+    if has_error {
+        mcp_result["structuredContent"] = result;
+    }
+    Ok(mcp_result)
+}
+
 pub struct Server;
 
 use crate::cache::PolicyCaches;
@@ -505,154 +744,11 @@ impl Server {
                 LineOutcome::ExecuteTool(plan) => plan,
             };
 
-            // A planned `tools/call` for a known tool: execute it. Envelope
-            // classification already happened in `handle_line`; `plan` carries
-            // the validated dispatch, so the loop must not re-derive it.
-            let ToolCallPlan {
-                response_id,
-                name,
-                arguments,
-                params,
-            } = *plan;
-            let name = name.as_str();
-            let args = &arguments;
-
-            let bytes_in = line.len();
-            let args_bytes = serde_json::to_vec(args).map(|b| b.len()).unwrap_or(0);
-
-            let start = std::time::Instant::now();
-
-            tracing::info!(
-               event="tool_call_start",
-               rid=%rid,
-               rpc_id=?response_id,
-               bytes_in=bytes_in,
-               args_bytes=args_bytes,
-            );
-
-            // The identity tool reports the server's compile-time name and version. It reads no
-            // policy and takes no policy decision, so it is neither metered as a policy check nor
-            // projected as a tool decision below.
-            let is_policy_check = name != tools::server_identity::TOOL_NAME;
-
-            // Metered billing telemetry
-            if is_policy_check {
-                assay_metrics::usage::log_usage_event("policy_check", 1);
-            }
-
-            // Execute with timeout
-            let fut = tools::handle_call(&ctx, name, args);
-            let result = match timeout(Duration::from_millis(cfg.timeout_ms), fut).await {
-                Ok(Ok(value)) => value,
-                Ok(Err(_error)) => {
-                    tracing::error!(
-                        event = "tool_execution_error",
-                        rid = %rid,
-                        rpc_id = ?response_id,
-                        duration_ms = start.elapsed().as_millis() as u64,
-                        code = "E_INTERNAL"
-                    );
-                    fail_closed_tool_result("E_INTERNAL", TOOL_EXECUTION_FAILED)?
-                }
-                Err(_) => {
-                    let dur = start.elapsed().as_millis() as u64;
-                    tracing::warn!(
-                       event="tool_call_timeout",
-                       rid=%rid,
-                       rpc_id=?response_id,
-                       duration_ms=dur,
-                       code="E_TIMEOUT"
-                    );
-                    fail_closed_tool_result("E_TIMEOUT", TOOL_EXECUTION_TIMED_OUT)?
-                }
-            };
-
-            let dur = start.elapsed().as_millis() as u64;
-            // Log outcome
-            let (allowed, is_error, has_error) = classify_tool_result(&result);
-            // `allowed` is a policy verdict; the identity tool takes none, so its transport log
-            // omits the field instead of reporting a default `false`.
-            let code = result
-                .get("error")
-                .map(|err| err.get("code").and_then(|v| v.as_str()).unwrap_or(""));
-            match (code, is_policy_check) {
-                (Some(code), true) => tracing::info!(
-                  event="tool_call_done",
-                  rid=%rid,
-                  rpc_id=?response_id,
-                  duration_ms=dur,
-                  outcome="app_error",
-                  allowed=allowed,
-                  code=code
-                ),
-                (Some(code), false) => tracing::info!(
-                  event="tool_call_done",
-                  rid=%rid,
-                  rpc_id=?response_id,
-                  duration_ms=dur,
-                  outcome="app_error",
-                  code=code
-                ),
-                (None, true) => tracing::info!(
-                  event="tool_call_done",
-                  rid=%rid,
-                  rpc_id=?response_id,
-                  duration_ms=dur,
-                  outcome="ok",
-                  allowed=allowed
-                ),
-                (None, false) => tracing::info!(
-                  event="tool_call_done",
-                  rid=%rid,
-                  rpc_id=?response_id,
-                  duration_ms=dur,
-                  outcome="ok"
-                ),
-            }
-
-            // P57b: emit the observed tool decision (assay.tool_decision_surface.v0) as
-            // its own structured event. Redaction and the asserted-vs-verified rule are
-            // enforced inside build_decision; this site never has SaaS-verified evidence.
-            if is_policy_check {
-                use crate::tool_decision::{build_decision, observed_effect, ObservedCall};
-                let (effect, status) = observed_effect(&result);
-                let decision = build_decision(&ObservedCall {
-                    server_id: "mcp",
-                    tool_name: name,
-                    // Inspected transiently by the classifier to project named target
-                    // fields (hashed); never copied into the record verbatim.
-                    args,
-                    effect,
-                    status: &status,
-                    rule_id: None,
-                    // SEP-414 (MCP 2026-07-28): trace context travels in `_meta`.
-                    // Validation and basis typing happen inside build_decision.
-                    traceparent: crate::tool_decision::traceparent_from_params(
-                        params
-                            .as_ref()
-                            .expect("classify_call_tool_params accepted params"),
-                    ),
-                });
-                tracing::info!(
-                    event = "tool_decision",
-                    rid = %rid,
-                    rpc_id = ?response_id,
-                    decision = %serde_json::to_string(&decision).unwrap_or_default(),
-                );
-            }
-
-            // MCP Compliance: wrap every tool outcome in CallToolResult.
-            let json_text = serde_json::to_string_pretty(&result).unwrap_or_default();
-            let mut mcp_result = serde_json::json!({
-                "content": [{"type": "text", "text": json_text}],
-                "isError": is_error
-            });
-            // Mirror the already-bounded ToolError value, not a second serializer.
-            // A plain policy denial is isError too, but has no typed error to mirror.
-            if has_error {
-                mcp_result["structuredContent"] = result;
-            }
-            let resp = JsonRpcResponse::ok(response_id, mcp_result);
+            // A planned `tools/call` for a known tool. Envelope classification already
+            // happened in `handle_line`; the executor runs the validated plan as it stands.
+            let result = execute_tool_call(&ctx, &plan, &rid, line.len()).await?;
+            let ToolCallPlan { response_id, .. } = *plan;
+            let resp = JsonRpcResponse::ok(response_id, result);
 
             // Send Response
             let resp_json = serde_json::to_string(&resp)?;

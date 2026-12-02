@@ -21,7 +21,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-const VERSION_PLACEHOLDER: &str = "@CARGO_PKG_VERSION@";
 const META_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const TRACEPARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
@@ -138,6 +137,7 @@ fn assert_malformed_metadata_refusal(response: &Value, id: &Value) {
 #[cfg(not(feature = "test-outbound"))]
 #[test]
 fn legacy_session_bytes_are_unchanged() {
+    const VERSION_PLACEHOLDER: &str = "@CARGO_PKG_VERSION@";
     let session = std::fs::read_to_string(fixture_dir().join("session.jsonl")).expect("session");
     let expected = std::fs::read_to_string(fixture_dir().join("session.stdout"))
         .expect("recorded stdout")

@@ -1,6 +1,8 @@
 pub mod audit;
 pub mod decision;
 pub(crate) mod era;
+// The declared-revision reading `assay-mcp-server` gates stdio requests with.
+pub use era::{observe_request_params, RequestMetadata};
 #[cfg(test)]
 mod era_parity_tests;
 pub mod g3_auth_context;

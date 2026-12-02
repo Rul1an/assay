@@ -518,3 +518,31 @@ fn unique_values_follow_the_json_decoders_integer_range() {
         );
     }
 }
+
+// --- The public request reader -----------------------------------------------------------------
+
+#[test]
+fn an_absent_params_member_reads_absent() {
+    assert_eq!(observe_request_params(None), RequestMetadata::Absent);
+}
+
+#[test]
+fn a_null_params_member_reads_malformed_not_absent() {
+    assert_eq!(
+        observe_request_params(Some(&serde_json::Value::Null)),
+        RequestMetadata::Malformed
+    );
+}
+
+#[test]
+fn the_raw_request_reader_reads_the_params_member_with_the_public_reader() {
+    let raw = serde_json::json!({"params": {"_meta": {PROTOCOL_VERSION_META_KEY: V2025}}});
+    assert_eq!(
+        observe_request_metadata(&raw),
+        observe_request_params(raw.get("params"))
+    );
+    assert_eq!(
+        observe_request_metadata(&raw),
+        RequestMetadata::Present(V2025.into())
+    );
+}
