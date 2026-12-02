@@ -391,6 +391,101 @@ fn builder_identity_mismatch() {
     assert_eq!(report.policy_result, PolicyResult::Fail);
 }
 
+/// `builder_identity` reports what was checked against the policy. A builder id the policy did not
+/// ask for is not verified against anything, so it is `not_applicable`, never `verified`. One row
+/// per arm of the comparison, so a change to any arm is seen.
+#[test]
+fn builder_identity_reports_only_what_the_policy_required() {
+    let sk = SigningKey::from_bytes(&[6u8; 32]);
+    let (store, key_id) = trust_with(&sk.verifying_key());
+    let without_builder_id = || {
+        let mut statement: serde_json::Value = serde_json::from_str(&statement_json(
+            hex_of(ARTIFACT_DIGEST),
+            SLSA_PROVENANCE_PREDICATE,
+            BUILDER,
+        ))
+        .unwrap();
+        statement["predicate"]
+            .as_object_mut()
+            .unwrap()
+            .remove("runDetails");
+        statement.to_string()
+    };
+    let with_builder =
+        |builder: &str| statement_json(hex_of(ARTIFACT_DIGEST), SLSA_PROVENANCE_PREDICATE, builder);
+    let cases = [
+        (
+            "required and matching",
+            Some(BUILDER),
+            with_builder(BUILDER),
+            CheckStatus::Verified,
+        ),
+        (
+            "required and different",
+            Some(BUILDER),
+            with_builder("https://evil/builder"),
+            CheckStatus::IdentityMismatch,
+        ),
+        (
+            "required and absent",
+            Some(BUILDER),
+            without_builder_id(),
+            CheckStatus::IdentityMismatch,
+        ),
+        (
+            "not required, present",
+            None,
+            with_builder(BUILDER),
+            CheckStatus::NotApplicable,
+        ),
+        (
+            "not required, absent",
+            None,
+            without_builder_id(),
+            CheckStatus::NotApplicable,
+        ),
+    ];
+    for (label, required, statement, want) in cases {
+        let report = verify_supply_chain(VerifyInput {
+            subject: subject(),
+            expected_artifact_digest: None,
+            provenance: ProvenanceInput::Dsse(signed_dsse(&sk, &key_id, &statement)),
+            pinning: clean_pinning(),
+            policy: Policy {
+                required_builder_id: required.map(str::to_string),
+                ..policy(1)
+            },
+            trust_store: &store,
+        });
+        assert_eq!(report.checks.provenance.builder_identity, want, "{label}");
+    }
+
+    // Reporting `not_applicable` instead of `verified` moves no level and no policy result: the
+    // policy that asks for no builder still reaches L2 on signed, bound, build-describing provenance.
+    let report = verify_supply_chain(VerifyInput {
+        subject: subject(),
+        expected_artifact_digest: Some(ARTIFACT_DIGEST.to_string()),
+        provenance: ProvenanceInput::Dsse(signed_dsse(&sk, &key_id, &with_builder(BUILDER))),
+        pinning: clean_pinning(),
+        policy: Policy {
+            required_builder_id: None,
+            ..policy(2)
+        },
+        trust_store: &store,
+    });
+    assert_eq!(
+        report.checks.provenance.builder_identity,
+        CheckStatus::NotApplicable
+    );
+    assert_eq!(
+        report.checks.provenance.slsa_provenance,
+        CheckStatus::Verified
+    );
+    assert_eq!(report.verified.slsa_build_level, SlsaLevel(2));
+    assert_eq!(report.policy_result, PolicyResult::Pass);
+    assert!(is_clean(&report));
+}
+
 #[test]
 fn floating_source_ref_is_policy_not_satisfied() {
     let store = crate::trust::TrustStore::new();
