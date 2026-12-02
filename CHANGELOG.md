@@ -4,6 +4,82 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-12-02
+
+### Security
+
+- DSSE attestation verification accepts an envelope when any of its signatures verifies under a
+  trusted key, and no longer requires `keyid`. At most 16 signatures are read.
+- SLSA provenance no longer reaches level 2 unless the predicate describes its build
+  (`buildDefinition.buildType` and `externalParameters`).
+- The MCP quickstart's Step 2 policy rejects path traversal, as the shipped example policy does.
+- Release builds use `--locked` and the pinned toolchain. Dependency checks fail on a yanked crate.
+- curve25519-dalek moves to the release that fixes RUSTSEC-2026-0620, and crypto-bigint moves off
+  the yanked 0.7.7.
+- Example and runner-fixture dependency pins move to releases that fix known advisories wherever
+  the example still runs unchanged. Examples whose evidence was captured from a specific library
+  version keep that version.
+
+### Added
+
+- `assay evidence verify` and `assay evidence show` name manifest keys that verification accepts
+  without checking. The library exposes them through `VerifyOutcome` and `verify_bundle_outcome`.
+- `assay evidence diff` compares values that sit outside `run_root`, such as producer and source
+  fields. Those values are compared, not authenticated.
+- privileged-mcp-action-v0 candidate.5 adds two vectors (16 cases) and run-record schema
+  `conformance-run:v2`. Version 1 still validates the 14-case records.
+- The offline release proof kit verifies one downloaded archive with
+  `verify-offline.sh --asset <archive>`. `--assets-dir` still requires every archive the manifest
+  lists.
+- `assay_core::mcp::RequestMetadata` (`#[non_exhaustive]`) and
+  `assay_core::mcp::observe_request_params`.
+
+### Changed
+
+- The GenAI semantic-convention pin is now the semantic-conventions-genai v0.1.0 release,
+  `open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753`. It is the
+  default `otel.genai_semconv_version`, the value of `semconv.otel_genai` (and its `non_claims`
+  line) in `assay.otel_projection.v0` output, and the `assay.semconv.genai` span field for
+  configurations that name no version. No emitted attribute name changes.
+- A configuration that names the 8.0 pin (`…@434c91dcc34ed038e3048c07720ddfed2c6bddfc` or the bare
+  commit) still validates. It does not select the attribute table: emit, the projection and the
+  ingest use the release pin. Such a configuration is no longer equal to the default `otel` block,
+  so the stored run configuration and `assay migrate` output now keep that explicit `otel` block.
+- The MCP quickstart points to the pinned and offline examples, and the MCP docs show how to
+  extract tool pins from your own server.
+
+### Fixed
+
+- `assay-mcp-server` answers MCP `ping` for the protocol versions it negotiates.
+- `assay-mcp-server` refuses a request whose `jsonrpc` member is not exactly `"2.0"` with `-32600`
+  instead of serving it.
+- `assay-mcp-server` refuses a request whose declared revision cannot be read (`params` or
+  `params._meta` not an object, `"params": null` included, or a `_meta` protocol version that is
+  not a calendar-date string) with `-32602` and `data.kind` `malformed_request_metadata`, before any
+  method runs, instead of serving it as legacy. A non-date version string moves from `-32022` to
+  `-32602`. Notifications of these shapes stay silent.
+- MCP OTLP ingest reads `rpc.status_code` (semantic-conventions-genai v0.1.0) as well as the
+  deprecated `rpc.response.status_code`. It refuses a span where the two disagree.
+- The A2A adapter's refusal names the supported versions and states that A2A 1.x is not
+  implemented.
+- The installer retries transient release downloads and reports the HTTP status of a failed one.
+- Rerunning the installed-release journey's `deny.py` replaces its records, so the imported bundle
+  verifies.
+- `assay-registry` reports `builder_identity: not_applicable` when the policy requires no builder
+  id, as it already did when neither side names one. The SLSA level and policy result do not change.
+- `assay-cli`'s unit tests no longer write the user's `metrics.json`.
+- The standalone conformance kit no longer accepts a persistent process-group cleanup error
+  because the leader has exited. A persistent refusal now fails the run.
+- The `eu-ai-act-baseline` pack guide states that EU12-003 and EU12-004 are warnings, and how to
+  gate on them with `fail_on: warn` or `--fail-on warn`.
+
+### Internal
+
+- The release workflow refuses a release commit that is not on `main`, reads a release exception
+  only from the tag message, and keeps an existing release intact when publication is retried.
+- Every CI job has a timeout, superseded pull-request runs are cancelled, and the installer
+  contracts run in a required job.
+
 ## [8.0.2] - 2026-11-25
 
 ### Fixed
