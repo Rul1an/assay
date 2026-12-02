@@ -18,17 +18,25 @@ reader sees the contract concretely and a mapping drift is caught by a test rath
 ## Versioning
 
 ```json
-"semconv": { "otel_genai": "open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc", "openinference": "pinned" }
+"semconv": { "otel_genai": "open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753", "openinference": "pinned" }
 ```
 
-OTel GenAI semantic conventions are still Development upstream (as are the MCP conventions), and the
-dedicated repository has no release. The projection and MCP ingest share one commit pin. A bump is
-an explicit change, never a silent reinterpretation. `openinference` is pinned by name (its span-kind
-set is stable enough to target).
+OTel GenAI semantic conventions are still Development upstream (as are the MCP conventions). The pin
+is the tag commit of the dedicated repository's first release, `v0.1.0` (2026-11-21), and every
+attribute in that release is Development status. The projection and MCP ingest share one commit pin.
+A bump is an explicit change, never a silent reinterpretation. `openinference` is pinned by name (its
+span-kind set is stable enough to target).
+
+Assay 8.0 pinned the pre-release commit `434c91dcc34ed038e3048c07720ddfed2c6bddfc`. An
+`otel.genai_semconv_version` that names it, as `repo@commit` or as the bare commit, still validates.
+It selects nothing: the projection and the ingest use the release pin, and every `gen_ai.*` name
+Assay emits is defined at both revisions. The four names `v0.1.0` dropped from the pre-release table
+(`gen_ai.prompt.variable`, `gen_ai.token.type`, `gen_ai.usage.cache_creation.input_tokens`,
+`gen_ai.workflow.name`) are not among them.
 
 The pin names the GenAI **agent/tool** span surface (`execute_tool`, `gen_ai.provider.name`,
-`gen_ai.tool.*`). Pinning a Development-status commit names the attribute table Assay wrote against;
-it is not a Stable-release compatibility claim.
+`gen_ai.tool.*`). Pinning a Development-status release names the attribute table Assay wrote
+against; it is not a Stable-release compatibility claim.
 
 A future slice may also emit the OTel **MCP** semantic conventions (`mcp.*`) for these spans, since
 assay's `mcp_tools` are MCP tool calls; the MCP conventions are Development today, so that is a

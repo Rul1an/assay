@@ -1522,7 +1522,7 @@ fn error_status_error_type_and_rpc_status_are_extracted() {
 
 /// A failed MCP tool call as semantic-conventions-genai `v0.1.0` (tag commit `d0e74ba6`,
 /// 2026-11-21) describes it: the release names the JSON-RPC error code `rpc.status_code`, where
-/// the pinned commit named it `rpc.response.status_code`.
+/// the pre-release commit Assay 8.0 pinned named it `rpc.response.status_code`.
 fn release_shaped_error_span(extra: &[String]) -> String {
     let mut attrs = vec![
         attr_str("mcp.method.name", "tools/call"),
