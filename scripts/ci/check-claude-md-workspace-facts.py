@@ -52,6 +52,10 @@ class Underivable(Exception):
     """A source cannot be read as the facts this check compares."""
 
 
+class GlobMembers(Underivable):
+    """The member list uses a glob, which only Cargo's own rules can expand."""
+
+
 def _publishable(package: dict, workspace_package: dict, where: str) -> bool:
     publish = package.get("publish", True)
     if isinstance(publish, dict):
@@ -100,7 +104,7 @@ def derive(root: Path) -> dict:
         raise Underivable("Cargo.toml [workspace] members must be a list of paths")
     globbed = [m for m in members if GLOB.search(m)]
     if globbed:
-        raise Underivable(f"Cargo.toml members use globs, which this check does not expand: {globbed}")
+        raise GlobMembers(f"Cargo.toml members use globs, which this check does not expand: {globbed}")
     unpublished = 0
     for member in members:
         package = tomllib.loads((root / member / "Cargo.toml").read_text(encoding="utf-8"))
@@ -122,6 +126,8 @@ def derive(root: Path) -> dict:
 def problems(root: Path) -> list[tuple[str, str]]:
     try:
         facts = derive(root)
+    except GlobMembers as error:
+        return [("members-glob", str(error))]
     except (OSError, tomllib.TOMLDecodeError, Underivable) as error:
         return [("derive", str(error))]
     text = (root / CLAUDE).read_text(encoding="utf-8")
@@ -194,7 +200,7 @@ def self_test() -> int:
         "cargo-version-bump": ({"version"}, lambda r: _replace(r / CARGO, f'[workspace.package]\nversion = "{facts["version"]}"', '[workspace.package]\nversion = "99.0.0"')),
         "cargo-member-added": ({"members", "crates", "unpublished"}, lambda r: _replace(r / CARGO, '"crates/assay-adapter-api",', '"crates/assay-adapter-api",\n  "crates/assay-synthetic-member",')),
         "cargo-publish-flipped": ({"unpublished"}, lambda r: _replace(r / "crates/assay-xtask/Cargo.toml", "publish = false", "publish = true")),
-        "cargo-member-glob": ({"derive"}, lambda r: _replace(r / CARGO, '"crates/assay-adapter-api",', '"crates/assay-adapter-*",')),
+        "cargo-member-glob": ({"members-glob"}, lambda r: _replace(r / CARGO, '"crates/assay-adapter-api",', '"crates/assay-adapter-*",')),
         "script-order-changed": ({"publish-order"}, lambda r: _replace(r / PUBLISH_SCRIPT, f'  "{order[0]}"\n  "{order[1]}"\n', f'  "{order[1]}"\n  "{order[0]}"\n')),
     }
     failures = 0

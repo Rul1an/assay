@@ -9,6 +9,8 @@ This document outlines the canonical checklist for releasing new versions of Ass
   - Root `Cargo.toml` (workspace members inheritance)
   - `crates/assay-common/Cargo.toml` (if not inherited)
   - `assay-python-sdk/Cargo.toml`
+  - The workspace sentence in `CLAUDE.md`. Required CI (`Verify CLAUDE.md workspace facts`)
+    fails until it names the new version.
 - [ ] **Update Lockfile**: Run `cargo check --workspace` to update `Cargo.lock`.
 - [ ] **Changelog**: Update `CHANGELOG.md` with new features and fixes.
 - [ ] **Lints**: Run `cargo clippy --workspace --all-targets` to ensure no new warnings.

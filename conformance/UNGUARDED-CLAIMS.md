@@ -37,7 +37,7 @@ Sibling guards that meet the same bar for their own numbers:
 | Guard | Re-derives |
 |---|---|
 | `scripts/docs/generate-agent-golden-path.py` + skill/contract tests | Workspace version, the nine golden-path steps, packaged skill copies |
-| `scripts/docs/generate-product-capabilities.py` | `docs/reference/product-support.md` and `docs/generated/product-claim-proof.md` from `docs/data/product-capabilities.v0.json`. The "Published v5.3.0" headings are the last *proof-backed* release, not the workspace version. That is a guarded distinction, not drift. |
+| `scripts/docs/generate-product-capabilities.py` | `docs/reference/product-support.md` and `docs/generated/product-claim-proof.md` from `docs/data/product-capabilities.v0.json`. The "Published vX.Y.Z" headings name the last *proof-backed* release, not the workspace version. That is a guarded distinction, not drift. |
 | `scripts/docs/generate-crate-deps.sh` | Workspace crate *nodes* and path-dep *edges* from `cargo metadata` (with a filter hole, row 6) |
 | `scripts/ci/check-tag-tree-outward-truth.sh` | Candidate tag / source version identity |
 | `scripts/ci/check-public-crate-policy.sh` | The 15 publishable crates and the 7 that are not, against manifests **and** `publish_idempotent.sh`'s `CRATES` array |
@@ -110,6 +110,12 @@ Load-bearing for every agent. Of the numbers you named:
 
 Nothing in `tests/` or `scripts/` asserts any of those CLAUDE.md literals. The
 search was for `22 workspace`, `28+`, `~40`, `98.2%`, `1.31x`.
+
+Since 2026-12-02, `scripts/ci/check-claude-md-workspace-facts.py` re-derives rows 1, 4 and 22
+(publish order, member counts, workspace version) from `Cargo.toml`, the member manifests and
+`publish_idempotent.sh`, and required CI runs it. By then all three had gone false: the
+version said `6.3.0` against `8.0.2`, the counts still included the ACP and UCP adapters
+ADR-052 removed from the workspace, and the publish order named 9 of 15 crates.
 
 ## What is not worth a hook
 

@@ -1825,6 +1825,14 @@ jobs:
         shell: bash
         run: bash scripts/ci/test-sarif-report-contract.sh
 
+      - name: Verify security workflow installer contract
+        shell: bash
+        run: bash scripts/ci/test-assay-security-installer-contract.sh
+
+      - name: Verify CLAUDE.md workspace facts
+        shell: bash
+        run: bash scripts/ci/test-claude-md-workspace-facts.sh
+
       - name: Verify Smoke Install contract
         shell: bash
         run: bash scripts/ci/test-smoke-install-contract.sh

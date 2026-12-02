@@ -168,7 +168,7 @@ Try the [Filesystem walkthrough with Claude Code or a model-free replay](docs/gu
 
 | | |
 |---|---|
-| **Canonical evidence** | Assay's evidence model is the stable contract; OpenTelemetry and protocol adapters (ACP / A2A projection profile / UCP) map into it. |
+| **Canonical evidence** | Assay's evidence model is the stable contract; OpenTelemetry and the A2A protocol adapter (projection profile) map into it. The ACP and UCP adapters left the workspace under [ADR-052](docs/architecture/ADR-052-one-closed-reader-one-file-form.md); their source stays in `crates/` for reference, outside workspace builds and tests. |
 | **Deterministic** | The policy gate uses explicit rules; its decision depends on the request, policy and applicable session state. This does not make live evaluators or external effects deterministic. |
 | **Bounded claims** | Explicit about **verified** vs **visible** vs **absent** — no score-first UX. |
 | **Offline-first** | No backend required for core enforcement and bundle verification. |
