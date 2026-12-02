@@ -176,6 +176,11 @@ Lint evidence against regulatory requirements:
 
 SARIF output includes article references (`Article 12(1)`, etc.) for audit trails.
 
+`eu-ai-act-baseline` reports two Article 12 checks as warnings by design (ADR-013): `EU12-003`
+(correlation IDs) and `EU12-004` (fields for risk situations, such as policy decisions or denials).
+With the default `fail_on: error`, a bundle that records no decisions and no risk events still
+passes. To gate on them, set `fail_on: warn`, or pass `--fail-on warn` to `assay evidence lint`.
+
 **Available packs:**
 
 | Pack | Coverage |
