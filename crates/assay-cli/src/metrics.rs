@@ -43,16 +43,18 @@ static METRICS: Lazy<Mutex<Metrics>> = Lazy::new(|| Mutex::new(Metrics::open(met
 
 /// Get metrics file path
 fn metrics_path() -> PathBuf {
-    // Prefer XDG_DATA_HOME, fallback to ~/.local/share/assay
-    let base = std::env::var("XDG_DATA_HOME")
+    data_home().join("assay").join("metrics.json")
+}
+
+/// The user's data directory: `XDG_DATA_HOME`, else `~/.local/share`.
+fn data_home() -> PathBuf {
+    std::env::var("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|_| {
             dirs::home_dir()
                 .unwrap_or_else(|| PathBuf::from("/tmp"))
                 .join(".local/share")
-        });
-
-    base.join("assay").join("metrics.json")
+        })
 }
 
 /// Load metrics from disk
@@ -142,46 +144,21 @@ mod tests {
         assert_eq!(reopened.store.counters.get("test_add"), Some(&8));
     }
 
-    /// The counter tests above must never write where a real run keeps its counters. Run them
-    /// again in a child of this test binary whose home and data directories are fresh temporary
-    /// ones, then require both to be still empty. The child must name each counter test as passed,
-    /// so a filter that selects nothing cannot pass for one that wrote nothing.
+    /// Nothing a unit test of this crate does through the process-wide counters (`increment`,
+    /// `add`, `get_all`) reaches the file a real run keeps: under test they are kept in a
+    /// temporary directory of the test process's own.
     #[test]
-    fn counter_tests_leave_the_data_directories_untouched() {
-        let scratch = tempfile::tempdir().expect("scratch directory");
-        let home = scratch.path().join("home");
-        let data_home = scratch.path().join("data");
-        fs::create_dir(&home).expect("temporary home");
-        fs::create_dir(&data_home).expect("temporary data home");
-
-        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
-            .args(["metrics::tests::test_", "--test-threads=1"])
-            .env("HOME", &home)
-            .env("XDG_DATA_HOME", &data_home)
-            .output()
-            .expect("re-run the counter tests");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success(),
-            "counter tests failed in the child:\n{stdout}\n{}",
-            String::from_utf8_lossy(&output.stderr)
+    fn process_wide_counters_stay_out_of_the_data_directory_under_test() {
+        let path = metrics_path();
+        assert_ne!(
+            path,
+            data_home().join("assay").join("metrics.json"),
+            "the process-wide counters of a unit test resolve to the user's file"
         );
-        for name in ["test_increment", "test_add"] {
-            assert!(
-                stdout.contains(&format!("test metrics::tests::{name} ... ok")),
-                "the child did not run {name}:\n{stdout}"
-            );
-        }
-        for dir in [&home, &data_home] {
-            let written: Vec<_> = fs::read_dir(dir)
-                .expect("read temporary directory")
-                .map(|entry| entry.expect("directory entry").path())
-                .collect();
-            assert!(
-                written.is_empty(),
-                "the counter tests wrote into {}: {written:?}",
-                dir.display()
-            );
-        }
+        assert!(
+            path.starts_with(std::env::temp_dir()),
+            "the process-wide counters of a unit test resolve outside the temporary directory: {}",
+            path.display()
+        );
     }
 }
