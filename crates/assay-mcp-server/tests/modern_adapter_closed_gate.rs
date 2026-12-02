@@ -385,6 +385,57 @@ async fn adapter_drives_all_five_tools_and_unknown_tool() {
     assert!(response.get("result").is_none(), "{response}");
 }
 
+/// The adapter's `tools/call` runs through the server's executor, so it inherits the configured
+/// timeout and the `structuredContent` mirror of a typed error, which its own copy dropped.
+///
+/// `slow.yaml` trips `check_args`'s debug-build 50 ms hook, so the 1 ms budget always expires.
+#[tokio::test]
+async fn adapter_tools_call_runs_under_the_shared_executor() {
+    let mut ctx = tool_context();
+    ctx.cfg.timeout_ms = 1;
+    let request = modern_request(
+        1,
+        "tools/call",
+        json!({
+            "name": "assay_check_args",
+            "arguments": {"tool": "discount_tool", "arguments": {"percent": 10}, "policy": "slow.yaml"}
+        }),
+    );
+    let response = serve(&request, Some(&ctx)).await;
+    let result = &response["result"];
+    assert_eq!(result["resultType"], "complete", "{response}");
+    assert_eq!(result["isError"], true, "{response}");
+    assert_eq!(
+        result["structuredContent"],
+        json!({"allowed": false, "error": {"code": "E_TIMEOUT", "message": "Tool execution timed out"}}),
+        "{response}"
+    );
+}
+
+/// The adapter reads the declared revision with the same reader as the legacy gate: a value that
+/// is not a date is unreadable (`-32602`), not an unsupported version (`-32022`).
+#[tokio::test]
+async fn adapter_reads_the_revision_with_the_shared_reader() {
+    for version in [
+        json!("not-a-version"),
+        json!(20_260_728),
+        json!("2026-02-31"),
+    ] {
+        let mut request = modern_request(1, "tools/list", json!({}));
+        request["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = version;
+        let refused = serve(&request, None).await;
+        assert_eq!(refused["error"]["code"], ERROR_INVALID_PARAMS, "{refused}");
+    }
+    let mut request = modern_request(2, "tools/list", json!({}));
+    request["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("2099-01-01");
+    let refused = serve(&request, None).await;
+    assert_eq!(
+        refused["error"]["code"], ERROR_UNSUPPORTED_PROTOCOL_VERSION,
+        "{refused}"
+    );
+    assert_eq!(refused["error"]["data"]["requested"], "2099-01-01");
+}
+
 #[tokio::test]
 async fn adapter_refuses_missing_metadata_and_unknown_methods() {
     let mut missing_version = modern_request(1, "tools/list", json!({}));
