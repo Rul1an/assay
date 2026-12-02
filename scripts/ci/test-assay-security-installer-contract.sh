@@ -20,7 +20,9 @@
 #   permissions      the job may read attestations, which the provenance check needs;
 #   uses-pin         every `uses:` is one of the two SHA-pinned actions this job needs;
 #   remote-fetch     no `run:` in any job names a URL or calls curl or wget;
-#   triggers         pull_request stays unfiltered and push re-runs on an installer change.
+#   triggers         the trigger set is closed (push, pull_request, workflow_dispatch), so no
+#                    privileged trigger such as pull_request_target can be added; pull_request
+#                    stays unfiltered and push re-runs on an installer change.
 # `remote-fetch` is a backstop with an open list of spellings. The closed property is the step
 # sequence plus the exact install and tag steps; the SARIF contract executes the other two runs.
 #
@@ -79,6 +81,7 @@ PERMISSIONS = {
 }.freeze
 # A URL scheme anywhere, or curl/wget as a word. Open by construction; see the header.
 REMOTE_FETCH = /[a-z][a-z0-9+.-]*:\/\/|(?<![\w.-])(?:curl|wget)(?![\w.-])/i
+TRIGGERS = %w[pull_request push workflow_dispatch].freeze
 CI_STEP = {
   'name' => 'Verify security workflow installer contract',
   'shell' => 'bash',
@@ -144,9 +147,10 @@ problems_for = lambda do |doc|
   triggers = doc.key?(true) ? doc[true] : doc['on']
   push_paths = triggers.is_a?(Hash) && triggers['push'].is_a?(Hash) ? triggers['push']['paths'] : nil
   pr = triggers.is_a?(Hash) ? triggers['pull_request'] : :missing
-  unless Array(push_paths).include?('scripts/install.sh') && triggers.key?('pull_request') &&
+  trigger_names = triggers.is_a?(Hash) ? triggers.keys.map(&:to_s).sort : []
+  unless trigger_names == TRIGGERS && Array(push_paths).include?('scripts/install.sh') &&
          (pr.nil? || (pr.is_a?(Hash) && !pr.key?('paths') && !pr.key?('paths-ignore')))
-    add.call('triggers', "push.paths must name scripts/install.sh and pull_request must stay unfiltered; got push.paths=#{push_paths.inspect} pull_request=#{pr.inspect}")
+    add.call('triggers', "triggers must be exactly #{TRIGGERS.inspect} with scripts/install.sh in push.paths and an unfiltered pull_request; got #{trigger_names.inspect} push.paths=#{push_paths.inspect} pull_request=#{pr.inspect}")
   end
   out
 end
@@ -221,6 +225,8 @@ mutants = {
   'tag-step-literal' => [%w[tag-step], ->(d) { step_named.call(d, TAG_STEP['name'])['run'] = 'echo version=v8.0.2 >> "$GITHUB_OUTPUT"' }],
   'push-paths-drop-installer' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['push']['paths'].delete('scripts/install.sh') }],
   'pull-request-filtered' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['pull_request'] = {'paths' => ['assay.yaml']} }],
+  'pull-request-target-added' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['pull_request_target'] = nil }],
+  'workflow-run-added' => [%w[triggers], ->(d) { (d.key?(true) ? d[true] : d['on'])['workflow_run'] = {'workflows' => ['CI']} }],
 }
 failures = []
 mutants.each do |name, (expected, mutate)|
