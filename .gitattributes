@@ -16,6 +16,9 @@ crates/assay-evidence/tests/fixtures/cap1/normative/** text eol=lf
 crates/assay-evidence/tests/fixtures/cap1/probes/** text eol=lf
 # Original bytes from the 6.27.0 CLI used by the policy-store upgrade test.
 crates/assay-cli/tests/fixtures/policy-store-6.27/** text eol=lf
+# Recorded stdio session and its stdout, compared byte for byte by legacy_request_gate (#2483); the
+# server writes LF on every platform, so a CRLF checkout would fail the comparison.
+crates/assay-mcp-server/tests/fixtures/legacy_wire/** text eol=lf
 # These producer sources are pinned by SHA-256 in the cross-platform wire-parity test.
 crates/assay-common/src/doc.rs text eol=lf
 crates/assay-core/src/mcp/decision_next/event_types.rs text eol=lf
