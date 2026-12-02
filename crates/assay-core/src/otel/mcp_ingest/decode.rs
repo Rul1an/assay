@@ -897,7 +897,8 @@ pub(super) struct SpanAttrs {
     /// `rpc.status_code`, the name semantic-conventions-genai `v0.1.0` gives the JSON-RPC error
     /// code.
     rpc_status_code: Option<DecodedValue>,
-    /// `rpc.response.status_code`, the name the pinned commit gives the same field.
+    /// `rpc.response.status_code`, the name the pre-release commit Assay 8.0 pinned gives the same
+    /// field. Deprecated at `v0.1.0`; still read for producers written against that commit.
     rpc_response_status: Option<DecodedValue>,
 }
 
@@ -1001,9 +1002,9 @@ impl SpanAttrs {
             None => ErrorTypeObservation::Absent,
         };
         // One field under two names: `rpc.status_code` from the `v0.1.0` release and
-        // `rpc.response.status_code` from the pinned commit. A producer migrating between them may
-        // state both, so agreeing values are one observation. Disagreeing values are refused:
-        // either answer would report a code the same span also contradicts.
+        // `rpc.response.status_code` from the pre-release commit. A producer migrating between
+        // them may state both, so agreeing values are one observation. Disagreeing values are
+        // refused: either answer would report a code the same span also contradicts.
         let rpc_status_code = match self.rpc_status_code {
             Some(DecodedValue::Str(s)) => Some(s),
             Some(DecodedValue::Other) => return Err(wrong(RecognizedAttribute::RpcStatusCode)),

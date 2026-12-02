@@ -1,15 +1,17 @@
 //! Shared plumbing for tests in this crate that invoke Cargo as a subprocess.
 //!
-//! Two integration tests here shell out to Cargo — `e2e_mcp_wrap_assert_cmd`
-//! builds `assay-mcp-server`, and `golden_runner` runs `assay`. They must do it
-//! the same way, and not because duplication is untidy: when only one of them
-//! strips the inherited Cargo environment, the two invocations disagree about
-//! the fingerprint of every unit they share, and each run undoes the other's
-//! work. Measured on this crate, alternating cost ~15s per test on every
-//! `cargo nextest run -p assay-cli` after the first, with which test paid it
-//! decided by scheduling order.
+//! Integration tests here shell out to Cargo — [`mcp_server`] builds
+//! `assay-mcp-server` for the tests that spawn it, and `golden_runner` runs
+//! `assay`. They must do it the same way, and not because duplication is
+//! untidy: when only one of them strips the inherited Cargo environment, the
+//! two invocations disagree about the fingerprint of every unit they share,
+//! and each run undoes the other's work. Measured on this crate, alternating
+//! cost ~15s per test on every `cargo nextest run -p assay-cli` after the
+//! first, with which test paid it decided by scheduling order.
 
 use std::process::Command;
+
+pub mod mcp_server;
 
 /// The Cargo that built this test, rather than whichever one is on `PATH`.
 ///

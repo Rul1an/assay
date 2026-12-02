@@ -129,7 +129,7 @@ pub(crate) enum RecognizedAttribute {
     ErrorType,
     /// `rpc.status_code`, the `v0.1.0` release name for the JSON-RPC error code.
     RpcStatusCode,
-    /// `rpc.response.status_code`, the pinned commit's name for the same field.
+    /// `rpc.response.status_code`, the pre-release name for the same field.
     RpcResponseStatusCode,
 }
 

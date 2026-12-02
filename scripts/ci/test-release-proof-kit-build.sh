@@ -61,6 +61,10 @@ if [ "${1:-}" = "attestation" ] && [ "${2:-}" = "download" ]; then
 fi
 
 if [ "${1:-}" = "attestation" ] && [ "${2:-}" = "verify" ]; then
+  if [ "${FAKE_VERIFY_FAIL:-0}" = "1" ]; then
+    echo "simulated attestation verify failure" >&2
+    exit 1
+  fi
   exit 0
 fi
 
@@ -329,6 +333,152 @@ run_trusted_root_failure_case() {
   test ! -e "$out_archive"
 }
 
+# A kit built over two archives, for the single-archive mode of verify-offline.sh. The archive
+# names sort in the order release_archive_inventory.sh lists them, which the build compares with
+# the provenance summary.
+build_two_asset_kit() {
+  local temp_dir="$1"
+  setup_success_fixture "$temp_dir"
+  TWO_LINUX="$SUCCESS_ASSET_NAME"
+  TWO_DARWIN="assay-v9.9.9-aarch64-apple-darwin.tar.gz"
+  printf 'darwin-bytes\n' >"$SUCCESS_ASSETS_DIR/$TWO_DARWIN"
+  local darwin_digest two_summary
+  darwin_digest="$(compute_sha256 "$SUCCESS_ASSETS_DIR/$TWO_DARWIN")"
+  two_summary="$temp_dir/release-provenance.two.json"
+  jq --arg name "$TWO_DARWIN" --arg digest "$darwin_digest" '
+    .assets += [(.assets[0] | .name = $name | .sha256 = $digest
+                 | .raw_attestation_file = ($name + ".attestation.json"))]
+    | .assets |= sort_by(.name)
+  ' "$SUCCESS_SUMMARY" >"$two_summary"
+  write_summary_sha "$two_summary" "$SUCCESS_SUMMARY_SHA"
+
+  local out_archive="$temp_dir/release/two-asset-proof-kit.tar.gz"
+  FAKE_GH_LOG="$SUCCESS_GH_LOG" \
+  FAKE_TRUSTED_ROOT_CONTENT="$SUCCESS_TRUSTED_ROOT" \
+  FAKE_DOWNLOAD_CONTENT="$SUCCESS_BUNDLE" \
+  FAKE_DOWNLOAD_FILENAME="sha256:1234.jsonl" \
+  FAKE_DOWNLOAD_MODE="single" \
+  GH_BIN="$SUCCESS_FAKE_GH" \
+  ASSETS_DIR="$SUCCESS_ASSETS_DIR" \
+  PROVENANCE_SUMMARY="$two_summary" \
+  PROVENANCE_SUMMARY_SHA256="$SUCCESS_SUMMARY_SHA" \
+  OUT_ARCHIVE="$out_archive" \
+  VERSION="v9.9.9" \
+  bash "$SCRIPT"
+
+  local extract_dir="$temp_dir/two-extract"
+  mkdir -p "$extract_dir"
+  tar -xzf "$out_archive" -C "$extract_dir"
+  TWO_KIT="$extract_dir/release-proof-kit"
+  test "$(jq -r '.assets | length' "$TWO_KIT/manifest.json")" = 2
+
+  # What a consumer on one platform has: one archive, not the other.
+  TWO_ONE_DIR="$temp_dir/one-platform"
+  mkdir -p "$TWO_ONE_DIR"
+  cp "$SUCCESS_ASSETS_DIR/$TWO_LINUX" "$TWO_ONE_DIR/"
+}
+
+# Runs the kit's verify-offline.sh with the fake gh; leaves the gh log in $1 and returns its status.
+verify_offline() {
+  local log="$1"
+  shift
+  : >"$log"
+  FAKE_GH_LOG="$log" GH_BIN="$SUCCESS_FAKE_GH" JQ_BIN="jq" \
+    "$TWO_KIT/verify-offline.sh" "$@"
+}
+
+expect_refused_without_verify() {
+  local label="$1"
+  shift
+  local log="$TEST_TEMP_DIR/refused.log"
+  if verify_offline "$log" "$@" >/dev/null 2>&1; then
+    echo "expected verify-offline.sh to refuse: $label" >&2
+    exit 1
+  fi
+  if grep -F 'attestation verify' "$log" >/dev/null; then
+    echo "verify-offline.sh called gh attestation verify before refusing: $label" >&2
+    exit 1
+  fi
+}
+
+run_assets_dir_still_requires_every_archive_case() {
+  local log="$TEST_TEMP_DIR/all-mode.log"
+  verify_offline "$log" --assets-dir "$SUCCESS_ASSETS_DIR"
+  test "$(grep -c 'attestation verify' "$log")" = 2
+  if verify_offline "$log" --assets-dir "$TWO_ONE_DIR" >/dev/null 2>&1; then
+    echo "expected --assets-dir with one of two archives to fail" >&2
+    exit 1
+  fi
+}
+
+run_single_asset_case() {
+  local log="$TEST_TEMP_DIR/single.log"
+  verify_offline "$log" --asset "$TWO_ONE_DIR/$TWO_LINUX"
+
+  test "$(grep -c 'attestation verify' "$log")" = 1
+  local line
+  line="$(grep -F 'attestation verify' "$log")"
+  case "$line" in
+    "attestation verify $TWO_ONE_DIR/$TWO_LINUX "*) ;;
+    *)
+      echo "single-archive verify did not name the given archive: $line" >&2
+      exit 1
+      ;;
+  esac
+  for expected in \
+    "--bundle $TWO_KIT/bundles/$TWO_LINUX.jsonl" \
+    "--custom-trusted-root $TWO_KIT/trusted_root.jsonl" \
+    '--repo Rul1an/assay' \
+    '--signer-workflow Rul1an/assay/.github/workflows/release.yml' \
+    '--cert-oidc-issuer https://token.actions.githubusercontent.com' \
+    '--source-ref refs/tags/v9.9.9' \
+    '--source-digest abc123def456' \
+    '--predicate-type https://slsa.dev/provenance/v1' \
+    '--deny-self-hosted-runners'; do
+    case "$line" in
+      *" $expected"*) ;;
+      *)
+        echo "single-archive verify lacks $expected: $line" >&2
+        exit 1
+        ;;
+    esac
+  done
+  if grep -F "$TWO_DARWIN" "$log" >/dev/null; then
+    echo "single-archive verify touched the other archive" >&2
+    exit 1
+  fi
+
+  grep -F -- '--asset' "$TWO_KIT/README.md" >/dev/null
+}
+
+run_single_asset_refusals_case() {
+  printf 'not-a-release\n' >"$TWO_ONE_DIR/unlisted.tar.gz"
+  expect_refused_without_verify "archive not listed in the manifest" \
+    --asset "$TWO_ONE_DIR/unlisted.tar.gz"
+  # The bundle lookup would also stop on an unlisted name, silently. Pin the refusal that says why.
+  local unlisted_err="$TEST_TEMP_DIR/unlisted.err"
+  verify_offline "$TEST_TEMP_DIR/unlisted.log" --asset "$TWO_ONE_DIR/unlisted.tar.gz" \
+    >/dev/null 2>"$unlisted_err" || true
+  grep -F "archive is not listed in this proof kit's manifest: unlisted.tar.gz" "$unlisted_err" >/dev/null || {
+    echo "an unlisted archive was refused without saying it is not listed" >&2
+    exit 1
+  }
+  expect_refused_without_verify "archive path that does not exist" \
+    --asset "$TWO_ONE_DIR/$TWO_DARWIN"
+  expect_refused_without_verify "--asset together with --assets-dir" \
+    --asset "$TWO_ONE_DIR/$TWO_LINUX" --assets-dir "$SUCCESS_ASSETS_DIR"
+  expect_refused_without_verify "--asset given twice" \
+    --asset "$TWO_ONE_DIR/$TWO_LINUX" --asset "$SUCCESS_ASSETS_DIR/$TWO_DARWIN"
+  expect_refused_without_verify "--asset without a value" --asset
+
+  local log="$TEST_TEMP_DIR/single-fail.log"
+  if FAKE_VERIFY_FAIL=1 verify_offline "$log" --asset "$TWO_ONE_DIR/$TWO_LINUX" >/dev/null 2>&1; then
+    echo "expected a failing attestation verify to fail single-archive mode" >&2
+    exit 1
+  fi
+  grep -F 'attestation verify' "$log" >/dev/null
+}
+
 cleanup() {
   if [ -n "$TEST_TEMP_DIR" ]; then
     rm -rf "$TEST_TEMP_DIR"
@@ -344,6 +494,13 @@ main() {
   run_asset_set_mismatch_case "$TEST_TEMP_DIR"
   run_missing_bundle_case "$TEST_TEMP_DIR"
   run_trusted_root_failure_case "$TEST_TEMP_DIR"
+
+  local two_dir="$TEST_TEMP_DIR/two-asset"
+  mkdir -p "$two_dir"
+  build_two_asset_kit "$two_dir"
+  run_assets_dir_still_requires_every_archive_case
+  run_single_asset_case
+  run_single_asset_refusals_case
 
   echo "release proof kit build contract tests: PASS"
 }
