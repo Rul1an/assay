@@ -36,7 +36,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFEST="${ROOT}/manifest.json"
 
 usage() {
-  echo "usage: verify-offline.sh --assets-dir <dir>" >&2
+  echo "usage: verify-offline.sh --assets-dir <dir> | --asset <archive>" >&2
+  echo "  --assets-dir <dir>  verify every archive the manifest lists, all found in <dir>" >&2
+  echo "  --asset <archive>   verify this one archive; its file name must be listed in the manifest" >&2
   exit 1
 }
 
@@ -49,11 +51,20 @@ require_bin() {
 }
 
 assets_dir=""
+asset=""
+asset_given=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --assets-dir)
       [ "$#" -ge 2 ] || usage
       assets_dir="$2"
+      shift 2
+      ;;
+    --asset)
+      [ "$#" -ge 2 ] || usage
+      [ "$asset_given" = 0 ] || usage
+      asset_given=1
+      asset="$2"
       shift 2
       ;;
     *)
@@ -62,11 +73,21 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-[ -n "$assets_dir" ] || usage
-[ -d "$assets_dir" ] || {
-  echo "assets directory not found: $assets_dir" >&2
-  exit 1
-}
+# Exactly one mode: every listed archive from a directory, or one named archive.
+if [ "$asset_given" = 1 ]; then
+  [ -z "$assets_dir" ] || usage
+  [ -n "$asset" ] || usage
+  [ -f "$asset" ] || {
+    echo "asset not found for offline verification: $asset" >&2
+    exit 1
+  }
+else
+  [ -n "$assets_dir" ] || usage
+  [ -d "$assets_dir" ] || {
+    echo "assets directory not found: $assets_dir" >&2
+    exit 1
+  }
+fi
 
 require_bin "$GH_BIN"
 require_bin "$JQ_BIN"
@@ -105,13 +126,16 @@ if [ "$deny_self_hosted" != "true" ]; then
   exit 1
 fi
 
-for asset_name in "${asset_names[@]}"; do
-  asset_path="${assets_dir}/${asset_name}"
+# Both modes verify through this one function, so they cannot disagree about the policy.
+verify_asset() {
+  local asset_name="$1"
+  local asset_path="$2"
   [ -f "$asset_path" ] || {
     echo "asset not found for offline verification: $asset_path" >&2
     exit 1
   }
 
+  local bundle_rel bundle_path
   bundle_rel="$("$JQ_BIN" -er --arg name "$asset_name" '.assets[] | select(.name == $name) | .bundle_path' "$MANIFEST")"
   bundle_path="${ROOT}/${bundle_rel}"
   [ -f "$bundle_path" ] || {
@@ -129,7 +153,29 @@ for asset_name in "${asset_names[@]}"; do
     --deny-self-hosted-runners \
     --bundle "$bundle_path" \
     --custom-trusted-root "$trusted_root_path"
-done
+}
+
+if [ "$asset_given" = 1 ]; then
+  # The manifest, not the caller, decides which bundle applies: the archive is looked up by its
+  # file name, and a name the manifest does not list is refused before anything is verified.
+  asset_name="${asset##*/}"
+  listed=0
+  for name in "${asset_names[@]}"; do
+    if [ "$name" = "$asset_name" ]; then
+      listed=1
+    fi
+  done
+  [ "$listed" = 1 ] || {
+    echo "archive is not listed in this proof kit's manifest: ${asset_name}" >&2
+    exit 1
+  }
+  verify_asset "$asset_name" "$asset"
+  echo "verified 1 of ${#asset_names[@]} archives listed in the manifest: ${asset_name}" >&2
+else
+  for asset_name in "${asset_names[@]}"; do
+    verify_asset "$asset_name" "${assets_dir}/${asset_name}"
+  done
+fi
 EOF
   chmod +x "$path"
 }
@@ -248,6 +294,16 @@ Tested with GitHub CLI ${gh_version}.
 
 The helper fails closed if the manifest, trusted root, bundle, or any listed
 asset is missing.
+
+To verify one downloaded archive instead of the whole set, name it:
+
+\`\`\`bash
+./verify-offline.sh --asset /path/to/assay-${VERSION}-<target>.tar.gz
+\`\`\`
+
+The archive's file name must be one \`manifest.json\` lists. The helper verifies
+that archive alone, under the same policy, and says nothing about the archives
+it was not given.
 
 ## Online Verification (Convenience Only)
 

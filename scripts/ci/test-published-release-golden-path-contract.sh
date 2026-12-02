@@ -247,6 +247,7 @@ python3 "$CHECKER" \
   --manifest "$MANIFEST" \
   --source-root "$ROOT"
 bash "$ROOT/scripts/ci/test-release-attestation-enforce.sh"
+bash "$ROOT/scripts/ci/test-release-proof-kit-build.sh"
 PYTHONPATH="$ROOT/scripts/ci" python3 "$ROOT/scripts/ci/test_safe_extract_release_archive.py"
 PYTHONPATH="$ROOT/scripts/ci" python3 "$ROOT/scripts/ci/test_bounded_download.py"
 PYTHONPATH="$ROOT/scripts/ci" python3 "$ROOT/scripts/ci/test_published_release_proxy_phase.py"
