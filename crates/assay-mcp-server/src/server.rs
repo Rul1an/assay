@@ -1063,6 +1063,67 @@ mod line_handler_tests {
         );
     }
 
+    /// JSON-RPC 2.0 §4: `jsonrpc` MUST be exactly `"2.0"`. Checked once, after the notification
+    /// skip, so a request is refused with its id echoed and a notification stays silent.
+    #[test]
+    fn wrong_jsonrpc_version_is_an_invalid_request() {
+        for version in ["1.0", "2.1", "", "2.0 "] {
+            let line = json!({"jsonrpc": version, "method": "tools/list", "params": {}, "id": 8})
+                .to_string();
+            assert_eq!(
+                respond(&line),
+                json!({"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid Request"}, "id": 8}),
+                "{line}"
+            );
+            assert_outcome_eq(&line);
+            let notification =
+                json!({"jsonrpc": version, "method": "tools/list", "params": {}}).to_string();
+            assert_silent(&notification);
+        }
+    }
+
+    /// A declared revision the reader cannot read is refused before dispatch: a `tools/call` for a
+    /// known tool never becomes a plan, and an id-less line stays silent.
+    #[test]
+    fn unreadable_revision_is_refused_before_dispatch() {
+        let refusal = |id: u64| {
+            json!({
+                "jsonrpc": "2.0",
+                "error": {
+                    "code": -32602,
+                    "message": "Invalid params",
+                    "data": {"kind": "malformed_request_metadata"}
+                },
+                "id": id
+            })
+        };
+        for (id, params) in [
+            (
+                1,
+                json!({"name": "assay_check_args", "arguments": {}, "_meta": {"io.modelcontextprotocol/protocolVersion": 20_251_125}}),
+            ),
+            (
+                2,
+                json!({"name": "assay_check_args", "arguments": {}, "_meta": 7}),
+            ),
+            (
+                3,
+                json!({"name": "assay_check_args", "arguments": {}, "_meta": {"io.modelcontextprotocol/protocolVersion": "latest"}}),
+            ),
+            (4, json!([])),
+            (5, Value::Null),
+        ] {
+            let line =
+                json!({"jsonrpc": "2.0", "method": "tools/call", "params": params, "id": id})
+                    .to_string();
+            assert_eq!(respond(&line), refusal(id), "{line}");
+            assert_outcome_eq(&line);
+            let notification =
+                json!({"jsonrpc": "2.0", "method": "tools/call", "params": params}).to_string();
+            assert_silent(&notification);
+        }
+    }
+
     #[test]
     fn tools_call_envelope_faults_echo_the_request_id() {
         let missing = respond(r#"{"jsonrpc":"2.0","method":"tools/call","id":10}"#);

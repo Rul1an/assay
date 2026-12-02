@@ -84,6 +84,11 @@ fn has_duplicate_top_level_member(line: &str) -> bool {
 
 /// The id the contract says an output must carry: the request's own id.
 /// `None` here means "no output is allowed", never "null is allowed".
+///
+/// `notifications/initialized` with an id is answered only when a gate that runs before
+/// dispatch refuses it (the `jsonrpc` check or the revision gate); its dispatch arm is silent.
+/// So it has an expected id like any request, and the `Respond` arm below requires that such an
+/// answer is an error.
 fn expected_id(line: &str, value: &Value) -> Option<Value> {
     if line.len() > MAX_MSG_BYTES {
         // Oversize refusal carries id null, but that is a `Respond`, not silence.
@@ -93,12 +98,11 @@ fn expected_id(line: &str, value: &Value) -> Option<Value> {
     if has_duplicate_top_level_member(line) {
         return None;
     }
-    let id = object.get("id")?;
-    if object.get("method").and_then(Value::as_str) == Some("notifications/initialized") {
-        // The one request-shaped line that stays silent, pre-existing.
-        return None;
-    }
-    Some(id.clone())
+    object.get("id").cloned()
+}
+
+fn is_initialized_notification(value: &Value) -> bool {
+    value.get("method").and_then(Value::as_str) == Some("notifications/initialized")
 }
 
 fn assert_response_shape(text: &str, expected: &Value, line: &str) {
@@ -184,9 +188,16 @@ fuzz_target!(|data: &[u8]| {
             assert!(justified, "handler swallowed a respondable line: {line:?}");
         }
         LineOutcome::Respond(text) => {
-            let expected = expected_id(line, value.as_ref().expect("responded line parses"))
-                .expect("responded line must have a single id");
+            let value = value.as_ref().expect("responded line parses");
+            let expected = expected_id(line, value).expect("responded line must have a single id");
             assert_response_shape(text, &expected, line);
+            if is_initialized_notification(value) {
+                let response: Value = serde_json::from_str(text).expect("response parses");
+                assert!(
+                    response.get("error").is_some(),
+                    "notifications/initialized is answered only by a gate refusal; line: {line:?}"
+                );
+            }
         }
         LineOutcome::ExecuteTool(plan) => {
             let expected = expected_id(line, value.as_ref().expect("planned line parses"))
