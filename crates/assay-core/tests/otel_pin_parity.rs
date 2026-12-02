@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use assay_core::config::otel::{OtelConfig, SemConvStability};
+use assay_core::config::otel::{OtelConfig, PromptCaptureMode, SemConvStability};
 use assay_core::model::{TestResultRow, TestStatus};
 use assay_core::otel::genai::GenAiSpanBuilder;
 use assay_core::otel::pin::{
@@ -13,7 +14,12 @@ use assay_core::otel::pin::{
 use assay_core::otel::projection::project;
 use assay_core::otel::semconv::{GenAiSemConv, V1_28_0};
 use assay_core::otel::{export_jsonl, export_tool_spans_jsonl, OTelConfig, ToolObservation};
+use assay_core::providers::llm::fake::FakeClient;
+use assay_core::providers::llm::tracing::TracingLlmClient;
+use assay_core::providers::llm::LlmClient;
 use serde_json::{json, Value};
+use tracing_subscriber::layer::{Context, SubscriberExt};
+use tracing_subscriber::Layer;
 
 fn fixture_dir(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -426,9 +432,64 @@ fn pinned_table_is_the_release_table() {
     );
 }
 
-/// What accepting the 8.0 pin means: it selects nothing, because every `gen_ai.*` name Assay
-/// emits is defined at both revisions. The pre-release table is kept in the emit lockfile so
-/// this is checked rather than asserted in prose.
+/// Records every `gen_ai.*` field a span declares, whether or not a value is ever recorded.
+struct DeclaredGenAiFields(Arc<Mutex<BTreeSet<String>>>);
+
+impl<S: tracing::Subscriber> Layer<S> for DeclaredGenAiFields {
+    fn on_new_span(
+        &self,
+        attrs: &tracing::span::Attributes<'_>,
+        _id: &tracing::span::Id,
+        _ctx: Context<'_, S>,
+    ) {
+        let mut names = self.0.lock().expect("field-name lock");
+        for field in attrs.metadata().fields() {
+            if field.name().starts_with("gen_ai.") {
+                names.insert(field.name().to_string());
+            }
+        }
+    }
+}
+
+/// Every `gen_ai.*` attribute the tracing client's request span declares, in every capture mode.
+fn tracing_client_genai_keys() -> BTreeSet<String> {
+    let names = Arc::new(Mutex::new(BTreeSet::new()));
+    let subscriber = tracing_subscriber::registry().with(DeclaredGenAiFields(names.clone()));
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    for capture_mode in [
+        PromptCaptureMode::Off,
+        PromptCaptureMode::BlobRef,
+        PromptCaptureMode::RedactedInline,
+    ] {
+        let cfg = OtelConfig {
+            capture_mode,
+            capture_acknowledged: true,
+            capture_requires_sampled_span: false,
+            ..Default::default()
+        };
+        let client = TracingLlmClient::new(Arc::new(FakeClient::new("model".to_string())), cfg);
+        runtime
+            .block_on(client.complete("prompt", None))
+            .expect("fake completion");
+    }
+    let keys = names.lock().expect("field-name lock").clone();
+    keys
+}
+
+/// What accepting the 8.0 pin means: it selects nothing. Every `gen_ai.*` name Assay emits has the
+/// same standing at both revisions, so output described against either pin is the same output.
+/// The pre-release table is kept in the emit lockfile so this is checked rather than asserted in
+/// prose.
+///
+/// Emit surfaces: `export_jsonl`, the tool spans, the capability-surface projection, the
+/// tool-decision-truth projection (its golden is pinned byte-for-byte by
+/// `tests/tdt_otel_projection.rs`), and every field the tracing client's request span declares in
+/// each capture mode. That span's `gen_ai.prompt` (`redacted_inline` only) is a retired name absent
+/// at both revisions, so the move leaves it as it was.
 #[test]
 fn prerelease_alias_is_sound_for_every_emitted_name() {
     let lock = emit_lock();
@@ -454,20 +515,33 @@ fn prerelease_alias_is_sound_for_every_emitted_name() {
         );
     }
 
-    let emitted = emitted_jsonl_genai_keys();
-    assert!(
-        !emitted.is_empty(),
-        "the emit surfaces must emit gen_ai.* keys"
-    );
-    for key in &emitted {
+    let mut emitted = emitted_jsonl_genai_keys();
+    let tdt_golden: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixture_dir("tdt_otel_projection").join("expected.json"))
+            .expect("tdt golden"),
+    )
+    .expect("tdt golden json");
+    collect_genai_keys(&tdt_golden, &mut emitted);
+    let tracing_keys = tracing_client_genai_keys();
+    for declared in [
+        ATTR_PROVIDER_NAME,
+        "gen_ai.usage.input_tokens",
+        "gen_ai.prompt",
+    ] {
         assert!(
-            release.contains(key),
-            "{key} is emitted but not defined at the release pin"
+            tracing_keys.contains(declared),
+            "the tracing client's declared fields were not collected ({declared} missing)"
         );
-        assert!(
+    }
+    emitted.extend(tracing_keys);
+
+    for key in &emitted {
+        assert_eq!(
             prior_table.contains(key),
-            "{key} is emitted but not defined at the 8.0 pin, so naming that pin is no longer \
-             a no-op; decide what an 8.0 configuration means before emitting it"
+            release.contains(key),
+            "{key} has a different standing at the 8.0 pin than at the release pin, so naming \
+             the 8.0 pin no longer selects nothing; decide what an 8.0 configuration means \
+             before emitting it"
         );
     }
 }
