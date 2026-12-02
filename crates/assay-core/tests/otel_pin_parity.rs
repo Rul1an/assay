@@ -21,6 +21,37 @@ fn fixture_dir(name: &str) -> PathBuf {
         .join(name)
 }
 
+const SEMCONV_REPO: &str = "open-telemetry/semantic-conventions-genai";
+/// Tag commit of semantic-conventions-genai `v0.1.0` (2026-11-21), the repository's first release.
+const RELEASE_COMMIT: &str = "d0e74ba6c48bcc4ded473b1828a8212f06b23753";
+/// The pre-release commit Assay 8.0 pinned. Configurations written against 8.0 name it.
+const PRERELEASE_COMMIT: &str = "434c91dcc34ed038e3048c07720ddfed2c6bddfc";
+
+/// The four names `v0.1.0` dropped from the pre-release attribute table, each with what the
+/// release's CHANGELOG puts in its place (`None`: dropped with no one-to-one successor).
+const RELEASE_DROPPED: &[(&str, Option<&str>)] = &[
+    // #696: replaced by the structured `gen_ai.prompt.variables` object.
+    ("gen_ai.prompt.variable", Some("gen_ai.prompt.variables")),
+    // #374: dropped with the `gen_ai.client.token.usage` histogram it broke down.
+    ("gen_ai.token.type", None),
+    // #440: renamed.
+    (
+        "gen_ai.usage.cache_creation.input_tokens",
+        Some("gen_ai.usage.cache_write.input_tokens"),
+    ),
+    // #571: workflows are recorded as agents.
+    ("gen_ai.workflow.name", Some("gen_ai.agent.name")),
+];
+
+fn key_table(value: &Value) -> BTreeSet<String> {
+    value
+        .as_array()
+        .expect("extracted_genai_keys")
+        .iter()
+        .map(|v| v.as_str().expect("key").to_string())
+        .collect()
+}
+
 fn semconv_source(lock: &Value) -> &Value {
     lock["upstream_sources"]
         .as_array()
@@ -270,6 +301,173 @@ fn emit_uses_pin_not_deprecated_trait() {
         assert!(
             !attrs.contains_key(table.system()),
             "emit must not write the compatibility trait's system key"
+        );
+    }
+}
+
+/// The pin is the `v0.1.0` release's tag commit, not the pre-release commit it replaced.
+#[test]
+fn pin_names_the_v0_1_0_release_tag_commit() {
+    assert_eq!(
+        GENAI_SEMCONV_PIN,
+        format!("{SEMCONV_REPO}@{RELEASE_COMMIT}"),
+        "the pin must name the v0.1.0 tag commit"
+    );
+    let projection = project(&json!({}), None, None);
+    assert_eq!(projection.semconv.otel_genai, GENAI_SEMCONV_PIN);
+    assert_eq!(
+        semconv_source(&emit_lock())["commit"],
+        json!(RELEASE_COMMIT),
+        "the emit lockfile must be derived from the release"
+    );
+    assert_eq!(
+        semconv_source(&ingest_lock())["commit"],
+        json!(RELEASE_COMMIT),
+        "the ingest lockfile must be derived from the release"
+    );
+}
+
+#[test]
+fn release_pin_validates_as_repo_at_commit_and_as_bare_commit() {
+    for version in [
+        format!("{SEMCONV_REPO}@{RELEASE_COMMIT}"),
+        RELEASE_COMMIT.to_string(),
+    ] {
+        require_known_semconv_version(&version)
+            .unwrap_or_else(|e| panic!("release pin {version:?} must validate: {e}"));
+        OtelConfig {
+            genai_semconv_version: version.clone(),
+            ..Default::default()
+        }
+        .validate()
+        .unwrap_or_else(|e| panic!("a config naming {version:?} must validate: {e}"));
+    }
+    OtelConfig::default()
+        .validate()
+        .expect("the default config names the release pin");
+}
+
+/// 8.1 is a minor release: a configuration that names the 8.0 pin keeps validating, in both
+/// forms the 8.0 check accepted.
+#[test]
+fn prerelease_pin_written_for_8_0_still_validates() {
+    for version in [
+        format!("{SEMCONV_REPO}@{PRERELEASE_COMMIT}"),
+        PRERELEASE_COMMIT.to_string(),
+    ] {
+        require_known_semconv_version(&version)
+            .unwrap_or_else(|e| panic!("8.0 pin {version:?} must still validate: {e}"));
+        OtelConfig {
+            genai_semconv_version: version.clone(),
+            ..Default::default()
+        }
+        .validate()
+        .unwrap_or_else(|e| panic!("an 8.0 config naming {version:?} must still validate: {e}"));
+    }
+}
+
+/// Accepting a second revision must not widen the check into prefixes, labels or other
+/// spellings of either commit.
+#[test]
+fn near_misses_of_either_pin_stay_unknown() {
+    let near_misses = [
+        "v0.1.0".to_string(),
+        "0.1.0".to_string(),
+        RELEASE_COMMIT[..8].to_string(),
+        PRERELEASE_COMMIT[..8].to_string(),
+        RELEASE_COMMIT.to_uppercase(),
+        format!("{RELEASE_COMMIT} "),
+        format!("{SEMCONV_REPO}@v0.1.0"),
+        format!("{SEMCONV_REPO}@{}", &PRERELEASE_COMMIT[..8]),
+        format!("open-telemetry/semantic-conventions@{RELEASE_COMMIT}"),
+        format!("open-telemetry/semantic-conventions@{PRERELEASE_COMMIT}"),
+        format!("{SEMCONV_REPO}@{RELEASE_COMMIT}@{PRERELEASE_COMMIT}"),
+        String::new(),
+    ];
+    for version in near_misses {
+        require_known_semconv_version(&version).expect_err(&format!(
+            "{version:?} must stay an unknown genai_semconv_version"
+        ));
+    }
+}
+
+/// The pinned table is re-derived from the release registry: the four names the release
+/// dropped are gone, and what replaced them is there.
+#[test]
+fn pinned_table_is_the_release_table() {
+    let lock = emit_lock();
+    let table = key_table(&lock["extracted_genai_keys"]);
+    for (dropped, successor) in RELEASE_DROPPED {
+        assert!(
+            !table.contains(*dropped),
+            "{dropped} was dropped by v0.1.0 and must not be in the pinned table"
+        );
+        if let Some(successor) = successor {
+            assert!(
+                table.contains(*successor),
+                "{successor} replaced {dropped} in v0.1.0 and must be in the pinned table"
+            );
+        }
+    }
+    assert_eq!(
+        table.len(),
+        85,
+        "v0.1.0 model/gen-ai/registry.yaml defines 85 gen_ai.* attributes"
+    );
+    let files: BTreeSet<&str> = semconv_source(&lock)["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|f| f["source_path"].as_str().expect("source_path"))
+        .collect();
+    assert!(
+        files.contains("docs/gen-ai/execute-tool.md"),
+        "v0.1.0 defines the execute_tool span Assay projects in execute-tool.md"
+    );
+}
+
+/// What accepting the 8.0 pin means: it selects nothing, because every `gen_ai.*` name Assay
+/// emits is defined at both revisions. The pre-release table is kept in the emit lockfile so
+/// this is checked rather than asserted in prose.
+#[test]
+fn prerelease_alias_is_sound_for_every_emitted_name() {
+    let lock = emit_lock();
+    let release = key_table(&lock["extracted_genai_keys"]);
+    let priors = lock["accepted_prior_revisions"]
+        .as_array()
+        .expect("accepted_prior_revisions");
+    assert_eq!(priors.len(), 1, "exactly one accepted prior revision");
+    let prior = &priors[0];
+    assert_eq!(prior["commit"], json!(PRERELEASE_COMMIT));
+    for version in [
+        format!("{SEMCONV_REPO}@{PRERELEASE_COMMIT}"),
+        PRERELEASE_COMMIT.to_string(),
+    ] {
+        require_known_semconv_version(&version)
+            .expect("an accepted prior revision must validate in both forms");
+    }
+    let prior_table = key_table(&prior["extracted_genai_keys"]);
+    for (dropped, _) in RELEASE_DROPPED {
+        assert!(
+            prior_table.contains(*dropped),
+            "the prior table must be the pre-release table, which defines {dropped}"
+        );
+    }
+
+    let emitted = emitted_jsonl_genai_keys();
+    assert!(
+        !emitted.is_empty(),
+        "the emit surfaces must emit gen_ai.* keys"
+    );
+    for key in &emitted {
+        assert!(
+            release.contains(key),
+            "{key} is emitted but not defined at the release pin"
+        );
+        assert!(
+            prior_table.contains(key),
+            "{key} is emitted but not defined at the 8.0 pin, so naming that pin is no longer \
+             a no-op; decide what an 8.0 configuration means before emitting it"
         );
     }
 }

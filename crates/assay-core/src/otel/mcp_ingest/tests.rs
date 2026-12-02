@@ -264,7 +264,7 @@ fn server_fixture_decodes_as_server_kind() {
 fn provenance_mapping_is_pinned() {
     assert_eq!(
         SEMCONV_PIN,
-        "open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc"
+        "open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753"
     );
     let expected = [
         (UpstreamField::TraceId, "traceId"),
@@ -1552,6 +1552,58 @@ fn release_named_rpc_status_code_is_extracted() {
         obs.spans[0].rpc_response_status,
         RpcResponseStatusObservation::Present("-32602".into()),
         "the release name for the JSON-RPC error code was dropped"
+    );
+}
+
+/// A `v0.1.0` span round-trips through ingest under the release pin: every field the release
+/// defines for it is extracted, and the decode result names the release, not the 8.0 pin.
+#[test]
+fn release_shaped_span_round_trips_under_the_release_pin() {
+    const RELEASE_PIN: &str =
+        "open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753";
+    let doc = doc_with_spans(&[release_shaped_error_span(&[attr_str(
+        "rpc.status_code",
+        "-32602",
+    )])]);
+    let obs = decode_str(&doc, &corpus_limits()).expect("release-shaped error span");
+    assert_eq!(
+        obs.semconv_pin, RELEASE_PIN,
+        "a release-shaped span must decode under the release pin"
+    );
+    assert_eq!(obs.spans.len(), 1);
+    let span = &obs.spans[0];
+    assert_eq!(span.kind, SpanKind::Client);
+    assert_eq!(span.method, MethodObservation::ToolsCall);
+    assert_eq!(span.operation, OperationObservation::ExecuteTool);
+    assert_eq!(span.tool_name.as_deref(), Some("read_file"));
+    assert_eq!(
+        span.request_id,
+        Some(RequestIdObservation::String("7".into()))
+    );
+    assert_eq!(
+        span.protocol_version,
+        SpanProtocolVersion::PresentSupported("2025-06-18".into())
+    );
+    assert_eq!(span.status, StatusObservation::Error);
+    assert_eq!(
+        span.error_type,
+        ErrorTypeObservation::Present("-32602".into())
+    );
+    assert_eq!(
+        span.rpc_response_status,
+        RpcResponseStatusObservation::Present("-32602".into())
+    );
+
+    // A producer still written against the 8.0 pin keeps decoding under the release pin.
+    let earlier = doc_with_spans(&[release_shaped_error_span(&[attr_str(
+        "rpc.response.status_code",
+        "-32602",
+    )])]);
+    let earlier = decode_str(&earlier, &corpus_limits()).expect("8.0-pin-shaped error span");
+    assert_eq!(earlier.semconv_pin, RELEASE_PIN);
+    assert_eq!(
+        earlier.spans[0].rpc_response_status,
+        RpcResponseStatusObservation::Present("-32602".into())
     );
 }
 
