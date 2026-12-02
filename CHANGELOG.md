@@ -68,6 +68,8 @@ All notable changes to this project will be documented in this file.
 - `assay-registry` reports `builder_identity: not_applicable` when the policy requires no builder
   id, as it already did when neither side names one. The SLSA level and policy result do not change.
 - `assay-cli`'s unit tests no longer write the user's `metrics.json`.
+- The standalone conformance kit no longer accepts a persistent process-group cleanup error
+  because the leader has exited. A persistent refusal now fails the run.
 - The `eu-ai-act-baseline` pack guide states that EU12-003 and EU12-004 are warnings, and how to
   gate on them with `fail_on: warn` or `--fail-on warn`.
 
