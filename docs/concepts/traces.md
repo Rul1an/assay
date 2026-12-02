@@ -36,8 +36,8 @@ assay evidence verify bundle.tar.gz
 # Lint for issues
 assay evidence lint bundle.tar.gz --format sarif
 
-# Lint with compliance pack
-assay evidence lint --pack eu-ai-act-baseline bundle.tar.gz
+# Lint with compliance pack; --fail-on warn also gates the pack's warning-level checks
+assay evidence lint --pack eu-ai-act-baseline --fail-on warn bundle.tar.gz
 
 # Compare bundles
 assay evidence diff baseline.tar.gz current.tar.gz
