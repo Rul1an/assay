@@ -1,4 +1,5 @@
 use super::identity::{select_relayed_tool_identity, ToolIdentity};
+use assay_common::unique_value::UniqueValue;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,16 +44,26 @@ impl<'de> Deserialize<'de> for McpToolDef {
             description: Option<String>,
             input_schema: Option<serde_json::Value>,
             #[serde(rename = "_meta")]
-            meta: Option<serde_json::Value>,
-            tool_identity: Option<serde_json::Value>,
+            meta: Option<UniqueValue>,
+            tool_identity: Option<UniqueValue>,
         }
 
         let wire = Wire::deserialize(deserializer)?;
-        let tool_identity =
-            select_relayed_tool_identity(wire.meta.as_ref(), wire.tool_identity.as_ref())
-                .map(|value| serde_json::from_value(value.clone()))
-                .transpose()
-                .map_err(serde::de::Error::custom)?;
+        // The wire buffers reject repeated members before either location is selected.
+        let meta = wire
+            .meta
+            .map(UniqueValue::into_native_value)
+            .transpose()
+            .map_err(serde::de::Error::custom)?;
+        let legacy = wire
+            .tool_identity
+            .map(UniqueValue::into_native_value)
+            .transpose()
+            .map_err(serde::de::Error::custom)?;
+        let tool_identity = select_relayed_tool_identity(meta.as_ref(), legacy.as_ref())
+            .map(ToolIdentity::deserialize)
+            .transpose()
+            .map_err(serde::de::Error::custom)?;
         Ok(Self {
             name: wire.name,
             description: wire.description,
@@ -153,6 +164,26 @@ mod tool_definition_tests {
     use super::*;
     use crate::mcp::identity::TOOL_IDENTITY_META_KEY;
     use serde_json::json;
+
+    #[test]
+    fn relayed_identity_rejects_duplicate_members_before_selection() {
+        let identity =
+            serde_json::to_string(&ToolIdentity::new("server", "example", &None, &None)).unwrap();
+        let dup = format!(
+            r#"{{"server_id":"server",{}}}"#,
+            identity.strip_prefix('{').unwrap()
+        );
+        let cases = [
+            format!(r#"{{"name":"example","tool_identity":{dup}}}"#),
+            format!(r#"{{"name":"example","_meta":{{"dev.assay/tool_identity":{dup}}}}}"#),
+            format!(
+                r#"{{"name":"example","_meta":{{"dev.assay/tool_identity":{identity},"dev.assay/tool_identity":{identity}}}}}"#
+            ),
+        ];
+        for json in cases {
+            assert!(serde_json::from_str::<McpToolDef>(&json).is_err());
+        }
+    }
 
     #[test]
     fn relayed_identity_prefers_meta_and_accepts_legacy_when_absent() {
