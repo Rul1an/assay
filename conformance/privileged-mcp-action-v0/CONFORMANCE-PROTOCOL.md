@@ -255,7 +255,7 @@ steps:
         --source-ref refs/heads/main
 
   - name: Run conformance
-    uses: Rul1an/assay/.github/actions/privileged-mcp-action-conformance@0c055ead5a2661569d544df4a0df40df90b98e18
+    uses: Rul1an/assay/.github/actions/privileged-mcp-action-conformance@bf83f96eaf57acecd150b5e2d27b3f6ba4e37af4
     with:
       pack: privileged-mcp-action-v0-clean-room.tar.gz
       entrypoint: ./target/release/my-verifier
@@ -275,11 +275,9 @@ scoring path at the pinned commit with the release source and fails when they di
 (`scripts/ci/check_clean_room_pack_reachable.py`, check 3). Keep full-commit pinning when updating
 the action used by a long-lived workflow.
 
-The pin above is still the commit `candidate.4` resolves to, and that commit cannot score a
-`candidate.5` pack. `candidate.5` is bound in `candidate-release.json` but not yet released, so
-there is no commit to pin to. Once its release is published, the pin moves to the commit its tag
-resolves to. Until then check 3 reports the mismatch, and check 1 reports that the declared tag has
-no release.
+Until 1 December 2026 this example pinned `0c055ead5a2661569d544df4a0df40df90b98e18`, the commit
+`candidate.4` resolves to. That commit cannot score a `candidate.5` pack; a run against `candidate.4`
+keeps using it.
 
 Until 9 October 2026 this example pinned `16ea2b84e472412e3e5c4d9dcabff61b7fac72f8`, a commit from
 before `candidate.4` added the two canonicalization members to the pack. Its loader stops every
