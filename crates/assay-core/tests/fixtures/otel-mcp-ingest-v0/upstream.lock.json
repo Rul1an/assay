@@ -46,12 +46,12 @@
       "type": "semconv",
       "repository": "https://github.com/open-telemetry/semantic-conventions-genai",
       "tag": null,
-      "commit": "434c91dcc34ed038e3048c07720ddfed2c6bddfc",
+      "commit": "d0e74ba6c48bcc4ded473b1828a8212f06b23753",
       "files": [
         {
           "source_path": "docs/gen-ai/mcp.md",
-          "vendored_path": "vendor/semantic-conventions-genai-434c91dc/mcp.md",
-          "sha256": "741d3d58000f1c2d678235a27b1c39dc79b01ef3bcc8c4f43218814adc7795de"
+          "vendored_path": "vendor/semantic-conventions-genai-d0e74ba6/mcp.md",
+          "sha256": "e4986166bf991d4f0c3b0a2eb1f2f56c88ab86628670f2bec306952d772ede4d"
         }
       ]
     }

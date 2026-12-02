@@ -23,7 +23,7 @@ const EXPECTED_SOURCES: &[(&str, &str, Option<&str>, Option<&str>)] = &[
         "https://github.com/open-telemetry/semantic-conventions-genai",
         "semconv",
         None,
-        Some("434c91dcc34ed038e3048c07720ddfed2c6bddfc"),
+        Some("d0e74ba6c48bcc4ded473b1828a8212f06b23753"),
     ),
 ];
 
@@ -50,7 +50,7 @@ const EXPECTED_PROTO_PAIRS: &[(&str, &str)] = &[
 /// Exact semconv source_path -> vendored_path binding.
 const EXPECTED_SEMCONV_PAIR: (&str, &str) = (
     "docs/gen-ai/mcp.md",
-    "vendor/semantic-conventions-genai-434c91dc/mcp.md",
+    "vendor/semantic-conventions-genai-d0e74ba6/mcp.md",
 );
 
 /// Exact SDK identity (package, version, resolved URL, integrity).
@@ -137,8 +137,8 @@ const EXPECTED_VENDORED_DIGESTS: &[(&str, &str)] = &[
         "b4430178a6693cd4b5c6d4d3674b060cd92f834f64fc2fc474dc9e2a59d89ff7",
     ),
     (
-        "vendor/semantic-conventions-genai-434c91dc/mcp.md",
-        "741d3d58000f1c2d678235a27b1c39dc79b01ef3bcc8c4f43218814adc7795de",
+        "vendor/semantic-conventions-genai-d0e74ba6/mcp.md",
+        "e4986166bf991d4f0c3b0a2eb1f2f56c88ab86628670f2bec306952d772ede4d",
     ),
 ];
 
@@ -163,7 +163,7 @@ const GOVERNED_FILES: &[&str] = &[
     "vendor/opentelemetry-proto-v1.11.0/opentelemetry/proto/trace/v1/trace.proto",
     "vendor/opentelemetry-proto-v1.11.0/opentelemetry/proto/resource/v1/resource.proto",
     "vendor/opentelemetry-proto-v1.11.0/opentelemetry/proto/common/v1/common.proto",
-    "vendor/semantic-conventions-genai-434c91dc/mcp.md",
+    "vendor/semantic-conventions-genai-d0e74ba6/mcp.md",
 ];
 
 // -- Error types ------------------------------------------------------------------------------
@@ -1136,9 +1136,10 @@ pub fn validate_corpus_at_path(root: &Path) -> Result<(), ValidationError> {
                 return Err(ValidationError::FixtureSemanticMismatch);
             }
 
-            // Reject sensitive attributes: exact key denial for the two Opt-In
-            // attributes defined in the pinned semconv (434c91dc). Not broadened
-            // to gen_ai.tool.call.* because the semconv only defines these two.
+            // Reject sensitive attributes: exact key denial for the two opt-in tool-call
+            // payload attributes of the pinned semconv (v0.1.0, d0e74ba6). Not broadened to
+            // gen_ai.tool.call.*: that prefix also holds gen_ai.tool.call.id, which is not
+            // payload. Other opt-in attributes (e.g. gen_ai.prompt.variables) are not denied here.
             if attr.key == "gen_ai.tool.call.arguments" || attr.key == "gen_ai.tool.call.result" {
                 return Err(ValidationError::FixtureSemanticMismatch);
             }

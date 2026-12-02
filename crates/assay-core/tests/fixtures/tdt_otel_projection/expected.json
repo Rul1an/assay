@@ -1,7 +1,7 @@
 {
   "schema": "assay.tool_decision_truth.otel_projection.v0",
   "semconv": {
-    "otel_genai": "open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc",
+    "otel_genai": "open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753",
     "openinference": "pinned"
   },
   "spans": [
@@ -59,6 +59,6 @@
     "A tool-decision-truth verdict is a derived comparison over observed and declared data (assay.claim_class=derived); it is not a raw observation, not enforcement, and not an intent or safety judgement.",
     "Raw tool arguments and the keyed args_digest are not projected; this view carries only the higher-level observed-input, declared-policy, decision-identity, and carrier-content digests.",
     "assay.tdt.source_class is copied from the carrier, which asserts it about itself; verification checks that a row coheres with its carrier and does not establish the source class (assay.tdt.source_class_basis=asserted).",
-    "Pinned to OTel GenAI semconv open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc and OpenInference pinned; a version bump is explicit."
+    "Pinned to OTel GenAI semconv open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753 and OpenInference pinned; a version bump is explicit."
   ]
 }
