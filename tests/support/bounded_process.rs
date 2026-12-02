@@ -230,7 +230,7 @@ pub fn run_bounded(
         }
 
         if observed_status.is_none() {
-            match child.try_wait() {
+            match poll_direct_child(child.as_mut()) {
                 Ok(Some(status)) => observed_status = Some(status),
                 Ok(None) => {}
                 Err(error) => {
@@ -441,6 +441,22 @@ fn reap_after_tree_kill(
             Ok(None) => return Err(format!("reap grace of {REAP_GRACE:?} expired")),
             Err(error) => return Err(format!("poll after termination: {error}")),
         }
+    }
+}
+
+/// Polls whether the direct child has exited, not its whole process tree.
+///
+/// On Windows the child runs in a job object, and since process-wrap 10.0.2 the job child's
+/// `try_wait` reports an exit only once every process in the job has exited. The run loop needs
+/// the narrower fact: a child that exited while a descendant still holds its output handles is a
+/// different ending from a child that never exited, and `deadline_expiry` names them apart. The
+/// reap after tree termination keeps the job-level call, where a status now also proves the job
+/// is empty. `cfg!` rather than `#[cfg]` keeps both arms type-checked on every platform.
+fn poll_direct_child(child: &mut dyn ChildWrapper) -> std::io::Result<Option<ExitStatus>> {
+    if cfg!(windows) {
+        child.inner_mut().try_wait()
+    } else {
+        child.try_wait()
     }
 }
 

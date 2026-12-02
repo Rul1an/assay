@@ -9,6 +9,7 @@ on:
       - "**/*.mcp.json"
       - ".github/assay-release-tag"
       - "scripts/ci/read-assay-release-tag.sh"
+      - "scripts/install.sh"
       - ".github/workflows/assay-security.yml"
   pull_request:
   workflow_dispatch:
@@ -23,6 +24,7 @@ jobs:
       security-events: write
       actions: read
       contents: read
+      attestations: read
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -33,17 +35,21 @@ jobs:
         id: assay_tag
         run: bash scripts/ci/read-assay-release-tag.sh
 
+      # The installer is the one checked out at this commit, so the script that runs here is the
+      # reviewed one, never whatever a host serves at run time. It installs the release named by
+      # the pin above, verifies the archive's checksum and, with provenance required, checks the
+      # archive was built by release.yml at the tag's commit (gh attestation verify needs the
+      # token and attestations: read). scripts/ci/test-assay-security-installer-contract.sh
+      # pins this step.
       - name: Install Assay
         shell: bash
         env:
           ASSAY_VERSION: ${{ steps.assay_tag.outputs.version }}
+          ASSAY_REQUIRE_PROVENANCE: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Security: Download first to avoid pipe-to-shell.
-          # Pin version to avoid GitHub API rate limits (403) on CI.
-          curl -fsSL https://getassay.dev/install.sh -o install-assay.sh
-          sh install-assay.sh
-          rm install-assay.sh
+          sh scripts/install.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # Keep the original report even when validation fails; never fabricate a clean report.

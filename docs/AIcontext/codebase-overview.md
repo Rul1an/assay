@@ -27,7 +27,7 @@ Assay is a **Rust monorepo** with multiple crates, a **Python SDK**, and compreh
 | `assay-core` | Central evaluation engine | Runner, storage, metrics API, MCP integration, trace handling, baseline/quarantine, providers |
 | `assay-cli` | Command line interface | Config loading, Runner construction, test suite execution, reporting |
 | `assay-metrics` | Standard metrics library | MustContain, SemanticSimilarity, RegexMatch, JsonSchema, ArgsValid, SequenceValid, ToolBlocklist |
-| `assay-mcp-server` | MCP server/proxy | Plain stdio exposes five review tools; separate proxy modes mediate upstream traffic. Installing the server alone does not enforce target calls. |
+| `assay-mcp-server` | MCP server/proxy | Plain stdio exposes six review tools; separate proxy modes mediate upstream traffic. Installing the server alone does not enforce target calls. |
 | `assay-monitor` | Runtime monitoring | eBPF/LSM integration, kernel-level enforcement |
 | `assay-policy` | Policy compilation | Compiles policies into Tier 1 (kernel/LSM) and Tier 2 (userspace) |
 | `assay-evidence` | Evidence management | Generates verifiable evidence artifacts for audit/compliance (CloudEvents v1.0, JCS canonicalization, content-addressed IDs) |
