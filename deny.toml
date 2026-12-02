@@ -48,14 +48,6 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45: unmaintained notice, no patched version; see docs/security/chrono-humantime-unmaintained-2026-11-17.md" },
     { id = "RUSTSEC-2026-0542", reason = "humantime 2.4.0: unmaintained notice, no patched version; see docs/security/chrono-humantime-unmaintained-2026-11-17.md" },
 
-    # crypto-bigint 0.7.7 is yanked, as is every release from 0.7.0 through 0.7.8. It arrives
-    # through elliptic-curve 0.14.2, which p256 and ecdsa use for assay-registry's signature
-    # checks. 0.7.11 is not yanked and resolves with
-    # `cargo update -p crypto-bigint@0.7.7 --precise 0.7.11`, but a Cargo.lock change needs the
-    # delegated runner proof, so the bump lands on its own and deletes this entry. The entry names
-    # one version: any other yanked crate or version still fails, and once the lock no longer holds
-    # 0.7.7, cargo-deny reports this entry as `yanked-not-detected`.
-    { crate = "crypto-bigint@0.7.7", reason = "yanked; the bump to 0.7.11 is a Cargo.lock change that lands separately and deletes this entry" },
 ]
 
 # =============================================================================

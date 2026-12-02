@@ -115,6 +115,12 @@ updates:
       # Tracking: https://github.com/Rul1an/assay/issues/3176
       - dependency-name: "jsonschema"
         update-types: ["version-update:semver-major"]
+      # serde_jcs is pinned exactly (=0.2.0) in assay-canonical, assay-core, assay-evidence and
+      # assay-registry because its RFC 8785 bytes feed content ids, mandate ids and the bundle run
+      # root. Any version change can move those digests, so none arrives as a routine bump. 0.4.0
+      # (#3710) failed crates/assay-canonical/tests/rfc8785_conformance.rs on all three platforms.
+      # Moving it is a deliberate change with its own conformance evidence.
+      - dependency-name: "serde_jcs"
 
   # Distroless base digest for the assay-mcp-server GHCR image.
   - package-ecosystem: "docker"
