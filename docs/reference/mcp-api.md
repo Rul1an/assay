@@ -12,6 +12,13 @@ fixed outer-dispatch payload `E_INTERNAL` / `Tool execution failed` with
 `allowed: false` and `isError: true`. `ping` is answered with an empty result
 (`{}`). Unknown JSON-RPC methods remain protocol error `-32601`.
 
+Before any method runs, two more checks apply. A request whose `jsonrpc` member is not exactly
+`"2.0"` is protocol error `-32600` (`Invalid Request`). A request whose declared revision
+(`_meta["io.modelcontextprotocol/protocolVersion"]`) cannot be read, because `params` or `_meta`
+is not an object or the version is not a calendar-date string, is protocol error `-32602` with
+`data: {"kind": "malformed_request_metadata"}`; a readable revision the server does not support
+remains `-32022`. A notification of either shape gets no response.
+
 ### Error Shape
 
 Tool results use the MCP `CallToolResult` envelope. The first text content item

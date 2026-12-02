@@ -243,7 +243,9 @@ fn tools_call_envelope_faults_are_distinct_protocol_errors() {
     let missing = conn.read_response();
     assert_tools_call_protocol_fault(&missing, 10, "malformed_call", "Invalid params");
 
-    // Non-object params.
+    // Non-object params. The revision gate reads `params` before any method runs and cannot read
+    // a number, so this is refused there as unreadable request metadata, ahead of the
+    // tools/call envelope check (#2483). Still `-32602`, still not a CallToolResult.
     conn.send(serde_json::json!({
         "jsonrpc": "2.0",
         "method": "tools/call",
@@ -251,7 +253,12 @@ fn tools_call_envelope_faults_are_distinct_protocol_errors() {
         "id": 11
     }));
     let non_object = conn.read_response();
-    assert_tools_call_protocol_fault(&non_object, 11, "malformed_call", "Invalid params");
+    assert_tools_call_protocol_fault(
+        &non_object,
+        11,
+        "malformed_request_metadata",
+        "Invalid params",
+    );
 
     // Object params but name missing / wrong type.
     conn.send(serde_json::json!({
