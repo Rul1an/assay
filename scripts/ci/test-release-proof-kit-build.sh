@@ -455,6 +455,14 @@ run_single_asset_refusals_case() {
   printf 'not-a-release\n' >"$TWO_ONE_DIR/unlisted.tar.gz"
   expect_refused_without_verify "archive not listed in the manifest" \
     --asset "$TWO_ONE_DIR/unlisted.tar.gz"
+  # The bundle lookup would also stop on an unlisted name, silently. Pin the refusal that says why.
+  local unlisted_err="$TEST_TEMP_DIR/unlisted.err"
+  verify_offline "$TEST_TEMP_DIR/unlisted.log" --asset "$TWO_ONE_DIR/unlisted.tar.gz" \
+    >/dev/null 2>"$unlisted_err" || true
+  grep -F "archive is not listed in this proof kit's manifest: unlisted.tar.gz" "$unlisted_err" >/dev/null || {
+    echo "an unlisted archive was refused without saying it is not listed" >&2
+    exit 1
+  }
   expect_refused_without_verify "archive path that does not exist" \
     --asset "$TWO_ONE_DIR/$TWO_DARWIN"
   expect_refused_without_verify "--asset together with --assets-dir" \
