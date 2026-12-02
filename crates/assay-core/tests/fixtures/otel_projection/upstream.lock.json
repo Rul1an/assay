@@ -185,6 +185,6 @@
     }
   ],
   "provenance": {
-    "note": "Attribute table extracted from semantic-conventions-genai@d0e74ba6 (tag v0.1.0) model/gen-ai/registry.yaml. Every attribute in that release is Development status: the pin names the table Assay wrote against; it is not a Stable compatibility claim. accepted_prior_revisions keeps the table of the pre-release commit Assay 8.0 pinned, which configurations may still name; every gen_ai.* name Assay emits is in both tables."
+    "note": "Attribute table extracted from semantic-conventions-genai@d0e74ba6 (tag v0.1.0) model/gen-ai/registry.yaml. Every attribute in that release is Development status: the pin names the table Assay wrote against; it is not a Stable compatibility claim. accepted_prior_revisions keeps the table of the pre-release commit Assay 8.0 pinned, which configurations may still name. Every gen_ai.* name Assay emits has the same standing in both tables: in both, or (the tracing client's retired gen_ai.prompt) in neither."
   }
 }

@@ -9,12 +9,18 @@
 //!
 //! Assay 8.0 pinned the pre-release commit `434c91dc`. [`require_known_semconv_version`] still
 //! accepts it, as `repo@commit` or as the bare commit, so a configuration that names it keeps
-//! validating. Accepting it selects nothing: emit and ingest always use [`GENAI_SEMCONV_PIN`].
-//! That holds because every `gen_ai.*` name Assay emits is defined at both revisions. The release
-//! dropped four names from the pre-release table (`gen_ai.prompt.variable`, `gen_ai.token.type`,
+//! validating. It does not select the attribute table: emit, the projection and the ingest always
+//! use [`GENAI_SEMCONV_PIN`]. The one place the configured revision appears in telemetry is the
+//! tracing client's `assay.semconv.genai` span field, which echoes the configured string as it did
+//! in 8.0.
+//!
+//! That is honest because every `gen_ai.*` name Assay emits has the same standing in both
+//! revisions' tables: defined in both, or, like the tracing client's retired `gen_ai.prompt`
+//! (written only in `redacted_inline` capture mode), in neither. The release dropped four names
+//! from the pre-release table (`gen_ai.prompt.variable`, `gen_ai.token.type`,
 //! `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.workflow.name`), and Assay emits none of
-//! them; the emit lockfile keeps both tables and `tests/otel_pin_parity.rs` checks the emitted
-//! names against each. The MCP ingest still reads the pre-release name `rpc.response.status_code`
+//! them. The emit lockfile keeps both tables, and `tests/otel_pin_parity.rs` checks each emitted
+//! name against both. The MCP ingest still reads the pre-release name `rpc.response.status_code`
 //! beside the release name `rpc.status_code`, because producers written against the earlier
 //! revision emit it.
 
@@ -32,8 +38,8 @@ pub struct SemconvPin {
 pub const GENAI_SEMCONV_PIN: &str =
     "open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753";
 
-/// The pre-release revision Assay 8.0 pinned. A configuration may still name it; it selects
-/// nothing (see the module documentation).
+/// The pre-release revision Assay 8.0 pinned. A configuration may still name it; it does not
+/// select the attribute table (see the module documentation).
 const PRERELEASE_PIN: &str =
     "open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc";
 
