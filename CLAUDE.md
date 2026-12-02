@@ -10,8 +10,11 @@ Assay is a **Policy-as-Code** engine for Model Context Protocol (MCP) that valid
 
 ## Workspace Structure
 
-Rust monorepo, workspace version `6.3.0`, 22 workspace packages (21 under `crates/` plus
-`assay-python-sdk`; 7 are `publish = false`). Curated view, grouped by role:
+Rust monorepo, workspace version `8.0.2`, 20 workspace packages (19 under `crates/` plus
+`assay-python-sdk`; 5 are `publish = false`). `crates/assay-adapter-acp` and
+`crates/assay-adapter-ucp` are not members: ADR-052 retired them from workspace builds and their
+source stays for reference. `scripts/ci/check-claude-md-workspace-facts.py` checks these numbers
+and the publish order below against the workspace. Curated view, grouped by role:
 
 ```
 crates/
@@ -113,18 +116,18 @@ Error classification: `ErrorClass` (Integrity/Contract/Security/Limits) + `Error
 ## Crate Dependency Graph
 
 ```
-assay-cli -> assay-core, assay-metrics, assay-monitor, assay-common, assay-policy, assay-evidence, assay-registry, assay-mcp-server, assay-runner-core, assay-runner-schema, assay-runner-linux, assay-sim
-assay-mcp-server -> assay-core, assay-common, assay-metrics
+assay-cli -> assay-core, assay-metrics, assay-monitor, assay-common, assay-canonical, assay-policy, assay-evidence, assay-registry, assay-mcp-server, assay-runner-core, assay-runner-schema, assay-runner-linux, assay-sim
+assay-mcp-server -> assay-core, assay-common, assay-metrics (dev-only: assay-evidence)
 assay-monitor -> assay-common, assay-policy
 assay-metrics -> assay-core, assay-common
 assay-core -> assay-adapter-api, assay-common
 assay-evidence -> assay-canonical, assay-common, assay-runner-schema
 assay-registry -> assay-common
 assay-adapter-api -> assay-evidence
-assay-adapter-{a2a,acp,ucp} -> assay-adapter-api, assay-evidence
+assay-adapter-a2a -> assay-adapter-api, assay-evidence
 assay-runner-core -> assay-common, assay-monitor, assay-runner-schema
 assay-runner-schema -> assay-common
-assay-sim -> assay-core, assay-evidence
+assay-sim -> assay-core, assay-adapter-api, assay-evidence
 assay-ebpf -> assay-common
 ```
 
@@ -235,7 +238,7 @@ Located in `assay-python-sdk/python/assay/`:
 - `.github/workflows/perf_main.yml`: Bencher baseline (main). Three alert models: t-test (upper boundary 0.99) for `swc/*` on `ubuntu-latest-store-code`, IQR (3.0) for `sw/*` on `ubuntu-latest-store-fsync`, IQR (3.0) for `sr/wc` on `ubuntu-latest`; alerts do not fail the workflow
 - `.github/workflows/perf_pr.yml`: Bencher PR compare against the main baseline with cloned thresholds; no `--err`, so an alert is a warning and a perf regression fails no check
 - `.github/workflows/perf_nightly.yml`: Forensic tail-latency analysis, BMF JSON → Bencher
-- `scripts/ci/publish_idempotent.sh`: Publish order: assay-common -> assay-evidence -> assay-core -> assay-metrics -> assay-policy -> assay-mcp-server -> assay-monitor -> assay-sim -> assay-cli
+- `scripts/ci/publish_idempotent.sh`: Publish order: assay-common -> assay-registry -> assay-canonical -> assay-runner-schema -> assay-evidence -> assay-adapter-api -> assay-core -> assay-metrics -> assay-policy -> assay-mcp-server -> assay-monitor -> assay-runner-linux -> assay-runner-core -> assay-sim -> assay-cli
 - Pre-commit hooks: merge conflicts, YAML/TOML check, trailing whitespace, typos, cargo fmt
 - Pre-push hooks: cargo clippy, linux compile gate
 - All third-party actions SHA-pinned (see `docs/PINNED-ACTIONS.md`)

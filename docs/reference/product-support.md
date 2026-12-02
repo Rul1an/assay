@@ -21,9 +21,9 @@ Released 5.4 admits privileged-mcp-action/v0 and privileged-mcp-action/v1 as sel
 |---|---|---|
 | `privileged-mcp-action-v0-v1-reader-admission` | `observation` | [gap #2574](https://github.com/Rul1an/assay/issues/2574) |
 
-## Published v5.3.0 Assay CLI archives (`published-cli`)
+## Published v8.0.2 Assay CLI archives (`published-cli`)
 
-Attested Assay CLI release archives are published for the listed targets.
+Attested Assay CLI release archives are published for the listed targets. Each carries assay-mcp-server beside assay.
 
 - Maturity: `stable`
 - Introduced: `5.3.0`
@@ -36,24 +36,24 @@ Attested Assay CLI release archives are published for the listed targets.
 
 | Claim | Axis | Evidence state |
 |---|---|---|
-| `v5-3-cli-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v5-3-cli-release-assets)) |
+| `v8-0-2-cli-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-0-2-cli-release-assets)) |
 
-## Published v5.3.0 local MCP server archives (`published-mcp-server`)
+## Published v8.0.2 local MCP server (`published-mcp-server`)
 
-Attested assay-mcp-server release archives are published for the listed Linux targets.
+Attested release archives carry the assay-mcp-server executable for the listed targets: standalone archives for Linux, and the Assay CLI archive on every target.
 
 - Maturity: `stable`
 - Introduced: `5.3.0`
-- Platforms: linux-aarch64, linux-x86_64
+- Platforms: darwin-aarch64, darwin-x86_64, linux-aarch64, linux-x86_64, windows-x86_64
 - Protocol versions: mcp 2024-11-05 over stdio, mcp 2025-06-18 over stdio, mcp 2025-11-25 over stdio
 - Profile versions: None declared
 - Enforcement points: mcp-server
-- Limitations: The v5.3.0 release does not publish macOS or Windows MCP-server archives.
+- Limitations: Standalone assay-mcp-server archives are published for Linux only. On macOS and Windows the executable ships only inside the Assay CLI archive.
 - Non-claims: Asset publication does not prove installation, universal editor support, transport support or protocol compatibility.
 
 | Claim | Axis | Evidence state |
 |---|---|---|
-| `v5-3-mcp-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v5-3-mcp-release-assets)) |
+| `v8-0-2-mcp-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-0-2-mcp-release-assets)) |
 
 ## Published release golden path (`published-release-golden-path`)
 

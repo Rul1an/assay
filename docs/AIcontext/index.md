@@ -53,7 +53,7 @@ Use [Product Support](../reference/product-support.md) for capability status,
 and [Cargo.toml](../../Cargo.toml) for the workspace version. A release-preparation
 tree can legitimately lead the published version; do not duplicate those values here.
 
-The [editor recipe](../guides/editor-mcp-recipe.md) distinguishes the five local
+The [editor recipe](../guides/editor-mcp-recipe.md) distinguishes the six local
 MCP review tools from wrapping a target server for enforcement. Plain stdio mode
 does not implement transport authentication. Host discovery and authenticated
 model use require their own evidence; static manifests do not prove either.
