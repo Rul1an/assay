@@ -18,46 +18,60 @@ pub struct MetricsStore {
     pub version: u32,
 }
 
-/// Counters together with the one file they are loaded from and saved to.
+/// Counters together with the one file they are loaded from and saved to, if any.
 ///
 /// The path is fixed when the counters are opened, so a test opens its own under a temporary
-/// directory and never reaches the file a real run keeps.
+/// directory and never reaches the file a real run keeps. Counters without a file are never loaded
+/// or saved.
 struct Metrics {
-    path: PathBuf,
+    path: Option<PathBuf>,
     store: MetricsStore,
 }
 
 impl Metrics {
     fn open(path: PathBuf) -> Self {
         let store = load_metrics(&path).unwrap_or_default();
-        Self { path, store }
+        Self {
+            path: Some(path),
+            store,
+        }
+    }
+
+    /// Counters that are kept in memory only.
+    fn in_memory() -> Self {
+        Self {
+            path: None,
+            store: MetricsStore::default(),
+        }
+    }
+
+    /// The process-wide counters: kept in `<data home>/assay/metrics.json`, except in this crate's
+    /// own unit tests, where they are kept in memory only, so nothing a unit test does through
+    /// `increment`, `add` or `get_all` loads or saves a file.
+    ///
+    /// `cfg!(test)` rather than `#[cfg(test)]`: both branches are compiled, type-checked and
+    /// visible to static analysis in every build, and only which one runs differs.
+    fn process_wide() -> Self {
+        if cfg!(test) {
+            Self::in_memory()
+        } else {
+            Self::open(metrics_path())
+        }
     }
 
     fn add(&mut self, name: &str, value: u64) {
         *self.store.counters.entry(name.to_string()).or_default() += value;
-        save_metrics(&self.path, &self.store);
-    }
-
-    /// The file these counters are saved to, if any.
-    #[cfg(test)]
-    fn backing_file(&self) -> Option<&Path> {
-        Some(&self.path)
+        if let Some(path) = &self.path {
+            save_metrics(path, &self.store);
+        }
     }
 }
 
-static METRICS: Lazy<Mutex<Metrics>> = Lazy::new(|| Mutex::new(Metrics::open(metrics_path())));
+static METRICS: Lazy<Mutex<Metrics>> = Lazy::new(|| Mutex::new(Metrics::process_wide()));
 
-/// Where the process-wide counters are kept: `<data home>/assay/metrics.json`.
-///
-/// In this crate's own unit tests they are kept under a temporary directory of the test process
-/// instead, so nothing a unit test does through `increment`, `add` or `get_all` reaches the file a
-/// real run keeps. The branch compiles out of every non-test build.
+/// Where the process-wide counters of a real run are kept: `<data home>/assay/metrics.json`.
 fn metrics_path() -> PathBuf {
-    #[cfg(test)]
-    let base = std::env::temp_dir().join(format!("assay-unit-tests-{}", std::process::id()));
-    #[cfg(not(test))]
-    let base = data_home();
-    base.join("assay").join("metrics.json")
+    data_home().join("assay").join("metrics.json")
 }
 
 /// The user's data directory: `XDG_DATA_HOME`, else `~/.local/share`.
@@ -158,31 +172,6 @@ mod tests {
         assert_eq!(reopened.store.counters.get("test_add"), Some(&8));
     }
 
-    /// Nothing a unit test of this crate does through the process-wide counters (`increment`,
-    /// `add`, `get_all`) reaches the file a real run keeps: under test they are kept in a
-    /// temporary directory of the test process's own.
-    #[test]
-    fn process_wide_counters_stay_out_of_the_data_directory_under_test() {
-        let path = metrics_path();
-        assert_ne!(
-            path,
-            data_home().join("assay").join("metrics.json"),
-            "the process-wide counters of a unit test resolve to the user's file"
-        );
-        assert!(
-            path.starts_with(std::env::temp_dir()),
-            "the process-wide counters of a unit test resolve outside the temporary directory: {}",
-            path.display()
-        );
-        // And the store `increment`, `add` and `get_all` go through is the one opened on that
-        // path. Opening it only reads, and there is nothing to read at a fresh temporary path.
-        let opened_on = METRICS.lock().expect("process-wide metrics").path.clone();
-        assert_eq!(
-            opened_on, path,
-            "the process-wide counters are not opened on the path checked above"
-        );
-    }
-
     /// The process-wide counters of a unit test are kept in memory only: they are backed by no
     /// file, so nothing a unit test does through `increment`, `add` or `get_all` loads or saves
     /// one, in the user's data directory or anywhere else.
@@ -190,11 +179,7 @@ mod tests {
     fn process_wide_counters_are_kept_in_memory_under_test() {
         // Checked before anything is added, so a store that is backed by a file fails here
         // without having saved to it.
-        let backing_file = METRICS
-            .lock()
-            .expect("process-wide metrics")
-            .backing_file()
-            .map(Path::to_path_buf);
+        let backing_file = METRICS.lock().expect("process-wide metrics").path.clone();
         assert_eq!(
             backing_file, None,
             "the process-wide counters of a unit test are backed by a file"
