@@ -37,6 +37,12 @@ impl Metrics {
         *self.store.counters.entry(name.to_string()).or_default() += value;
         save_metrics(&self.path, &self.store);
     }
+
+    /// The file these counters are saved to, if any.
+    #[cfg(test)]
+    fn backing_file(&self) -> Option<&Path> {
+        Some(&self.path)
+    }
 }
 
 static METRICS: Lazy<Mutex<Metrics>> = Lazy::new(|| Mutex::new(Metrics::open(metrics_path())));
@@ -175,5 +181,26 @@ mod tests {
             opened_on, path,
             "the process-wide counters are not opened on the path checked above"
         );
+    }
+
+    /// The process-wide counters of a unit test are kept in memory only: they are backed by no
+    /// file, so nothing a unit test does through `increment`, `add` or `get_all` loads or saves
+    /// one, in the user's data directory or anywhere else.
+    #[test]
+    fn process_wide_counters_are_kept_in_memory_under_test() {
+        // Checked before anything is added, so a store that is backed by a file fails here
+        // without having saved to it.
+        let backing_file = METRICS
+            .lock()
+            .expect("process-wide metrics")
+            .backing_file()
+            .map(Path::to_path_buf);
+        assert_eq!(
+            backing_file, None,
+            "the process-wide counters of a unit test are backed by a file"
+        );
+        // They still count.
+        add("process_wide_in_memory_probe", 2);
+        assert_eq!(get_all().get("process_wide_in_memory_probe"), Some(&2));
     }
 }
