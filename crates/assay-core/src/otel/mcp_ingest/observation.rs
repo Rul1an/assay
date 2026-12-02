@@ -47,7 +47,7 @@ pub(crate) enum UpstreamField {
     ErrorType,
     /// Semconv attribute `rpc.status_code`, the `v0.1.0` release name for the JSON-RPC error code.
     RpcStatusCode,
-    /// Semconv attribute `rpc.response.status_code`, the pinned commit's name for the same field.
+    /// Semconv attribute `rpc.response.status_code`, the pre-release name for the same field.
     RpcResponseStatusCode,
 }
 

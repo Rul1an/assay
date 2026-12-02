@@ -48,7 +48,8 @@
 //! - SDK: package, version, integrity, resolved URL
 //! - Exporter: package, version, integrity, resolved URL
 //! - Proto files: 4 vendored `.proto` files from `opentelemetry-proto v1.11.0` with SHA-256
-//! - MCP semconv: `semantic-conventions-genai` commit 434c91dc, `docs/gen-ai/mcp.md` with SHA-256
+//! - MCP semconv: `semantic-conventions-genai` commit d0e74ba6 (the `v0.1.0` tag commit),
+//!   `docs/gen-ai/mcp.md` with SHA-256
 //! - Generator: `package.json`, `package-lock.json`, `generate.js`, `check-runtime.cjs`,
 //!   and `.node-version` with SHA-256; exact runtime pair governance (lock `node_version`
 //!   and `npm_version`, `package.json` `packageManager` = `npm@<governed>`, package-lock
@@ -67,8 +68,8 @@
 //! checks upstream drift for:
 //! - SDK and exporter versions (npm registry latest)
 //! - All 4 proto files (against opentelemetry-proto v1.11.0 tag)
-//! - MCP semconv (against semantic-conventions-genai commit 434c91dc), the newest commit on
-//!   main, and the latest release
+//! - MCP semconv (against semantic-conventions-genai commit d0e74ba6, tag `v0.1.0`), the newest
+//!   commit on main, and the latest release
 //!
 //! Drift findings are summary-only and non-required; they do not block required CI.
 //! Operational failure (network, API) may fail this informational run.
@@ -97,7 +98,7 @@
 //!   - `opentelemetry/proto/trace/v1/trace.proto`
 //!   - `opentelemetry/proto/resource/v1/resource.proto`
 //!   - `opentelemetry/proto/common/v1/common.proto`
-//! - `vendor/semantic-conventions-genai-434c91dc/`: MCP semconv markdown
+//! - `vendor/semantic-conventions-genai-d0e74ba6/`: MCP semconv markdown (`v0.1.0`)
 //!
 //! ## Corpus
 //!

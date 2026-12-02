@@ -1,7 +1,7 @@
 {
   "schema": "assay.otel_projection.v0",
   "semconv": {
-    "otel_genai": "open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc",
+    "otel_genai": "open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753",
     "openinference": "pinned"
   },
   "spans": [
@@ -70,6 +70,6 @@
     "gen_ai.* and openinference.* fields are a projection, not the source of truth.",
     "Observed is not enforced: capability-surface tools carry assay.claim_class=observed, and enforcement is a separate span read only from assay.enforcement_health.v0.",
     "Absence of an enforcement span means no enforcement_health was supplied, not that enforcement was absent.",
-    "Pinned to OTel GenAI semconv open-telemetry/semantic-conventions-genai@434c91dcc34ed038e3048c07720ddfed2c6bddfc and OpenInference pinned; a version bump is explicit."
+    "Pinned to OTel GenAI semconv open-telemetry/semantic-conventions-genai@d0e74ba6c48bcc4ded473b1828a8212f06b23753 and OpenInference pinned; a version bump is explicit."
   ]
 }

@@ -225,7 +225,7 @@ fn test_proto_tamper() {
 #[test]
 fn test_semconv_tamper() {
     let (_tmp, corpus) = copy_corpus_to_temp();
-    let semconv_path = corpus.join("vendor/semantic-conventions-genai-434c91dc/mcp.md");
+    let semconv_path = corpus.join("vendor/semantic-conventions-genai-d0e74ba6/mcp.md");
 
     let mut content = fs::read(&semconv_path).unwrap();
     content.extend_from_slice(b"\n<!-- tampered -->\n");
@@ -727,6 +727,24 @@ fn test_semconv_commit_changed() {
     let semconv_idx = find_source_index(&lock, "semconv");
     lock["upstream_sources"][semconv_idx]["commit"] =
         serde_json::json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    fs::write(&lock_path, serde_json::to_vec_pretty(&lock).unwrap()).unwrap();
+
+    let result = validate_corpus_at_path(&corpus);
+    assert_eq!(result, Err(ValidationError::SourceIdentityMismatch));
+}
+
+/// Configurations may still name the 8.0 pin, but the corpus lock is derived from the release:
+/// a lock pointed back at the pre-release commit is a different source, not an alias.
+#[test]
+fn test_semconv_commit_reverted_to_prerelease_pin() {
+    let (_tmp, corpus) = copy_corpus_to_temp();
+    let lock_path = corpus.join("upstream.lock.json");
+
+    let mut lock: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&lock_path).unwrap()).unwrap();
+    let semconv_idx = find_source_index(&lock, "semconv");
+    lock["upstream_sources"][semconv_idx]["commit"] =
+        serde_json::json!("434c91dcc34ed038e3048c07720ddfed2c6bddfc");
     fs::write(&lock_path, serde_json::to_vec_pretty(&lock).unwrap()).unwrap();
 
     let result = validate_corpus_at_path(&corpus);
