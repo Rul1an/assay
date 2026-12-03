@@ -541,8 +541,7 @@ pub fn verify_envelope_signature(
             ),
         ));
     }
-    let canonical = BASE64
-        .decode(&envelope.payload)
+    let canonical = assay_common::dsse::decode_base64(&envelope.payload)
         .with_context(|| Refusal::new(Kind::Malformed, "decode dsse payload"))?;
     let pae = build_pae(IN_TOTO_PAYLOAD_TYPE, &canonical);
     // DSSE v1.0.2: the envelope verifies when any of its signatures verifies under the trusted
@@ -565,8 +564,7 @@ pub fn verify_envelope_signature(
     let mut readable = 0usize;
     let mut verified = false;
     for dsse_sig in &envelope.signatures {
-        let sig_bytes = match BASE64
-            .decode(&dsse_sig.sig)
+        let sig_bytes = match assay_common::dsse::decode_base64(&dsse_sig.sig)
             .with_context(|| Refusal::new(Kind::Malformed, "decode signature"))
         {
             Ok(bytes) => bytes,

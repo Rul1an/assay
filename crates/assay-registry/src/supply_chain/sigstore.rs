@@ -61,13 +61,13 @@ fn parse_sigstore_bundle(bundle_json: &[u8]) -> Result<ParsedSigstoreBundleEvide
     let statement_payload = dsse
         .get("payload")
         .and_then(|v| v.as_str())
-        .and_then(|p| BASE64.decode(p.as_bytes()).ok())
+        .and_then(|p| assay_common::dsse::decode_base64(p.as_bytes()).ok())
         .unwrap_or_default();
     let dsse_signature = match dsse.get("signatures").and_then(|v| v.as_array()) {
         Some(sigs) if sigs.len() == 1 => sigs[0]
             .get("sig")
             .and_then(|v| v.as_str())
-            .and_then(|s| BASE64.decode(s.as_bytes()).ok()),
+            .and_then(|s| assay_common::dsse::decode_base64(s.as_bytes()).ok()),
         _ => None,
     };
 

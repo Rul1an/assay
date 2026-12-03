@@ -14,6 +14,7 @@
 //! NOT in scope: Sigstore bundle composition (a-3.3b), Rekor inclusion (a-3.3c), PEP740/npm adapters,
 //! carrier integration, chain/identity composition. **DSSE verified is NOT predicate-policy satisfied.**
 
+#[cfg(test)]
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 
 use crate::sigstore_signature::{
@@ -142,7 +143,7 @@ pub fn verify_dsse_envelope_offline(
             )
         }
     };
-    let signature_der = match BASE64.decode(sig_b64.as_bytes()) {
+    let signature_der = match assay_common::dsse::decode_base64(sig_b64.as_bytes()) {
         Ok(b) => b,
         Err(_) => {
             return DsseOutcome::new(

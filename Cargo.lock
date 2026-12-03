@@ -273,6 +273,7 @@ name = "assay-common"
 version = "8.1.0"
 dependencies = [
  "aya",
+ "base64 0.23.1",
  "chrono",
  "libc",
  "libyaml-rs",
