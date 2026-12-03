@@ -14,7 +14,9 @@
 //! budget is not that. It is this crate's answer about this crate's inputs, in the same class as
 //! `VerifyLimits` describing an evidence bundle, and it does not travel.
 
+#[cfg(test)]
 use base64::engine::general_purpose::STANDARD as BASE64;
+#[cfg(test)]
 use base64::Engine as _;
 
 /// The largest DSSE payload this crate will decode, in decoded bytes.
@@ -88,7 +90,7 @@ pub(crate) fn decode_bounded(payload_b64: &[u8]) -> Result<Option<Vec<u8>>, Payl
             exact: false,
         });
     }
-    let decoded = match BASE64.decode(payload_b64) {
+    let decoded = match assay_common::dsse::decode_base64(payload_b64) {
         Ok(bytes) => bytes,
         Err(_) => return Ok(None),
     };

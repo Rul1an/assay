@@ -68,6 +68,98 @@ pub fn build_pae(payload_type: &str, payload: &[u8]) -> Vec<u8> {
     pae
 }
 
+/// Decode a DSSE `payload` or `sig` field.
+///
+/// The DSSE protocol says "Either standard or URL-safe base64 encodings are allowed. Signers may
+/// use either, and verifiers MUST accept either." Every verifier of a DSSE envelope in the
+/// workspace reads these two fields through this function. Two verifiers that disagree about the encodings a signature
+/// may arrive in would accept different envelopes, which is the same drift [`build_pae`] is shared
+/// to prevent.
+///
+/// Standard base64 is tried first, then URL-safe, both with padding: the order and padding of
+/// the Go reference implementation (`go-securesystemslib/dsse`). The alphabets differ only in
+/// `+/` against `-_`, so no input decodes to different bytes under the two; at most one of them
+/// accepts a string that holds any of those four characters.
+///
+/// Only the DSSE fields go through here. Containers that carry an envelope in a format of their
+/// own, such as a header value or a cache file, keep their own encoding rule. So do tool and
+/// mandate signatures: they sign a PAE but are not envelopes, because the signed bytes are the
+/// canonical JSON of the object itself and the signature is a field of that object's own schema.
+///
+/// ```
+/// # use assay_common::dsse::decode_base64;
+/// assert_eq!(decode_base64("Pz8-").unwrap(), b"??>".to_vec());
+/// assert_eq!(decode_base64("Pz8+").unwrap(), b"??>".to_vec());
+/// assert!(decode_base64("not base64!").is_err());
+/// ```
+pub fn decode_base64(encoded: impl AsRef<[u8]>) -> Result<Vec<u8>, DecodeBase64Error> {
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE};
+    use base64::Engine as _;
+
+    let encoded = encoded.as_ref();
+    match STANDARD.decode(encoded) {
+        Ok(bytes) => Ok(bytes),
+        Err(standard) => URL_SAFE.decode(encoded).map_err(|_| DecodeBase64Error {
+            reason: standard.to_string(),
+        }),
+    }
+}
+
+/// A DSSE field that is neither standard nor URL-safe base64.
+///
+/// It displays the standard decoder's reason, as the verifiers reported before URL-safe input
+/// was accepted. It does not expose the `base64` crate's error type, so that crate's version is
+/// not part of this crate's API.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodeBase64Error {
+    reason: std::string::String,
+}
+
+impl core::fmt::Display for DecodeBase64Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+impl std::error::Error for DecodeBase64Error {}
+
+#[cfg(test)]
+mod base64_tests {
+    use super::decode_base64;
+    use std::string::ToString;
+
+    #[test]
+    fn standard_and_url_safe_decode_to_the_same_bytes() {
+        // 0xfb 0xff 0xbf encodes to "+/+/" in standard base64 and "-_-_" in URL-safe.
+        let bytes = [0xfbu8, 0xff, 0xbf, 0xfb, 0xff, 0xbf];
+        assert_eq!(decode_base64("+/+/+/+/").unwrap(), bytes);
+        assert_eq!(decode_base64("-_-_-_-_").unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_string_mixing_the_two_alphabets_is_refused() {
+        assert!(decode_base64("+/-_+/-_").is_err());
+    }
+
+    /// Padding is required, as in the Go reference implementation's padded encodings; the
+    /// verifiers refused unpadded input before URL-safe was accepted, and still do.
+    #[test]
+    fn unpadded_input_is_refused() {
+        assert_eq!(decode_base64("Pz8=").unwrap(), b"??".to_vec());
+        assert!(decode_base64("Pz8").is_err());
+        assert!(
+            decode_base64("Pz8_").is_ok(),
+            "a full URL-safe quantum needs no padding"
+        );
+    }
+
+    #[test]
+    fn the_error_names_the_standard_decoder_reason() {
+        let err = decode_base64("!!!!").unwrap_err();
+        assert!(err.to_string().contains("Invalid"), "got: {err}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::build_pae;

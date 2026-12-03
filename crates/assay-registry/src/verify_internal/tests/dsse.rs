@@ -46,6 +46,55 @@ fn test_dsse_valid_signature_real_ed25519() {
     assert!(result.is_ok(), "DSSE signature should verify: {:?}", result);
 }
 
+/// DSSE protocol: "Either standard or URL-safe base64 encodings are allowed. Signers may use
+/// either, and verifiers MUST accept either." The pack envelope's payload and signature are both
+/// URL-safe here.
+#[test]
+fn test_dsse_url_safe_base64_envelope_verifies() {
+    use base64::engine::general_purpose::URL_SAFE;
+    let signing_key = keypair_from_seed([7u8; 32]);
+    // "?" and ">" encode to "/" and "+" in standard base64, so the URL-safe payload differs.
+    let content = "name: test-pack\nversion: \"1.0.0\"\ndescription: \"???>>>\"\nrules: []";
+    let (mut envelope, key_id) = create_signed_envelope(&signing_key, content);
+    let to_url_safe = |standard: &str| URL_SAFE.encode(BASE64.decode(standard).unwrap());
+    let payload = to_url_safe(&envelope.payload);
+    let signature = to_url_safe(&envelope.signatures[0].signature);
+    assert_ne!(
+        payload, envelope.payload,
+        "payload has no + or / in standard form"
+    );
+    assert_ne!(
+        signature, envelope.signatures[0].signature,
+        "signature has no + or / in standard form"
+    );
+    envelope.payload = payload;
+    envelope.signatures[0].signature = signature;
+
+    use ed25519_dalek::pkcs8::EncodePublicKey;
+    let spki_der = signing_key.verifying_key().to_public_key_der().unwrap();
+    let trusted_key = crate::types::TrustedKey {
+        key_id,
+        algorithm: "Ed25519".to_string(),
+        public_key: BASE64.encode(spki_der.as_bytes()),
+        description: Some("Test key".to_string()),
+        added_at: None,
+        expires_at: None,
+        revoked: false,
+    };
+    let trust_store = TrustStore::new();
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(trust_store.add_pinned_key(&trusted_key))
+        .unwrap();
+    let canonical = crate::canonicalize::to_canonical_jcs_bytes(
+        &crate::canonicalize::parse_yaml_strict(content).unwrap(),
+    )
+    .unwrap();
+    let content_str = String::from_utf8(canonical).unwrap();
+    let result = verify_dsse_signature_legacy_for_tests(&content_str, &envelope, &trust_store);
+    assert!(result.is_ok(), "a URL-safe envelope verifies: {result:?}");
+}
+
 #[test]
 fn test_dsse_payload_mismatch() {
     // SPEC §6.3.3: Payload in envelope must match content
