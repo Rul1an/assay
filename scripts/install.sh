@@ -132,6 +132,27 @@ signed_checksum_manifest_is_required() {
     [ "$_pat" -gt 1 ]
 }
 
+# First stable tag whose CLI archive packs assay-mcp-server beside assay. One
+# function so require-versus-skip cannot drift from this threshold. Unreadable
+# tags fail closed: the server is then required.
+server_binary_is_packed() {
+    _tag="$1"
+    if ! is_stable_release_tag "$_tag"; then
+        return 0
+    fi
+    _ver=${_tag#v}
+    _maj=${_ver%%.*}
+    _rest=${_ver#*.}
+    _min=${_rest%%.*}
+    if [ "$_maj" -gt 6 ]; then
+        return 0
+    fi
+    if [ "$_maj" -lt 6 ]; then
+        return 1
+    fi
+    [ "$_min" -ge 9 ]
+}
+
 compute_sha256() {
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum "$1" | awk '{print $1}'
@@ -534,10 +555,14 @@ main() {
     # 4. Download
     TMP_DIR=$(mktemp -d "${TMP_ROOT%/}/assay-install.XXXXXX")
     INSTALL_CANDIDATE=""
+    SERVER_CANDIDATE=""
     cleanup_install() {
         rm -rf "$TMP_DIR"
         if [ -n "$INSTALL_CANDIDATE" ]; then
             rm -f "$INSTALL_CANDIDATE"
+        fi
+        if [ -n "$SERVER_CANDIDATE" ]; then
+            rm -f "$SERVER_CANDIDATE"
         fi
     }
     trap cleanup_install EXIT
@@ -597,34 +622,60 @@ main() {
     fi
 
     if [ "$OS" = "windows" ]; then
-        if [ -f "$EXTRACTED_DIR/assay.exe" ]; then
-             EXTRACTED_BINARY="$EXTRACTED_DIR/assay.exe"
-        elif [ -f "assay.exe" ]; then
-             EXTRACTED_BINARY="assay.exe"
-        else
-             log_error "Could not find assay.exe after extraction"
-        fi
-        INSTALL_CANDIDATE=$(mktemp "$INSTALL_DIR/.assay.exe.install.XXXXXX")
-        cp "$EXTRACTED_BINARY" "$INSTALL_CANDIDATE"
-        mv -f "$INSTALL_CANDIDATE" "$INSTALL_DIR/assay.exe"
-        INSTALL_CANDIDATE=""
+        BINARY_NAME="assay.exe"
+        SERVER_NAME="assay-mcp-server.exe"
     else
-        if [ -f "$EXTRACTED_DIR/assay" ]; then
-             EXTRACTED_BINARY="$EXTRACTED_DIR/assay"
-        elif [ -f "assay" ]; then
-             EXTRACTED_BINARY="assay"
-        else
-             log_error "Could not find assay binary after extraction"
-        fi
-        INSTALL_CANDIDATE=$(mktemp "$INSTALL_DIR/.assay.install.XXXXXX")
-        cp "$EXTRACTED_BINARY" "$INSTALL_CANDIDATE"
+        BINARY_NAME="assay"
+        SERVER_NAME="assay-mcp-server"
+    fi
+
+    if [ -f "$EXTRACTED_DIR/$BINARY_NAME" ]; then
+         EXTRACTED_BINARY="$EXTRACTED_DIR/$BINARY_NAME"
+    elif [ -f "$BINARY_NAME" ]; then
+         EXTRACTED_BINARY="$BINARY_NAME"
+    else
+         log_error "Could not find $BINARY_NAME after extraction"
+    fi
+
+    # Archives from v6.9.0 pack the MCP server beside assay. A required server
+    # that is missing refuses the install before either binary is activated.
+    EXTRACTED_SERVER=""
+    if [ -f "$EXTRACTED_DIR/$SERVER_NAME" ]; then
+         EXTRACTED_SERVER="$EXTRACTED_DIR/$SERVER_NAME"
+    elif [ -f "$SERVER_NAME" ]; then
+         EXTRACTED_SERVER="$SERVER_NAME"
+    elif server_binary_is_packed "$VERSION"; then
+         log_error "Could not find $SERVER_NAME after extraction; $VERSION archives pack it beside $BINARY_NAME"
+    fi
+
+    # Prepare every candidate first, so a failure here activates nothing.
+    INSTALL_CANDIDATE=$(mktemp "$INSTALL_DIR/.$BINARY_NAME.install.XXXXXX")
+    cp "$EXTRACTED_BINARY" "$INSTALL_CANDIDATE"
+    if [ "$OS" != "windows" ]; then
         chmod 755 "$INSTALL_CANDIDATE"
-        mv -f "$INSTALL_CANDIDATE" "$INSTALL_DIR/assay"
-        INSTALL_CANDIDATE=""
+    fi
+    if [ -n "$EXTRACTED_SERVER" ]; then
+        SERVER_CANDIDATE=$(mktemp "$INSTALL_DIR/.$SERVER_NAME.install.XXXXXX")
+        cp "$EXTRACTED_SERVER" "$SERVER_CANDIDATE"
+        if [ "$OS" != "windows" ]; then
+            chmod 755 "$SERVER_CANDIDATE"
+        fi
+    fi
+
+    mv -f "$INSTALL_CANDIDATE" "$INSTALL_DIR/$BINARY_NAME"
+    INSTALL_CANDIDATE=""
+    if [ -n "$SERVER_CANDIDATE" ]; then
+        mv -f "$SERVER_CANDIDATE" "$INSTALL_DIR/$SERVER_NAME"
+        SERVER_CANDIDATE=""
     fi
 
     printf "\n"
-    log_success "Assay installed to: $INSTALL_DIR/assay"
+    log_success "Assay installed to: $INSTALL_DIR/$BINARY_NAME"
+    if [ -n "$EXTRACTED_SERVER" ]; then
+        log_success "assay-mcp-server installed to: $INSTALL_DIR/$SERVER_NAME"
+    else
+        log_info "assay-mcp-server not installed: $VERSION archives do not pack it (packed from v6.9.0)"
+    fi
 
     # 7. Path Check (POSIX compliant)
     case ":$PATH:" in
