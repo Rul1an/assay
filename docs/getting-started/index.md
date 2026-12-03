@@ -30,7 +30,7 @@ This guide covers:
 
 ```bash
 # Install
-cargo install assay-cli --version 8.0.2 --locked
+cargo install assay-cli --version 8.1.0 --locked
 
 # Import your existing MCP session as a trace
 mkdir -p traces
