@@ -4,7 +4,6 @@
 //! - PAE building and signature verification only
 //! - no allow/deny policy decisions
 
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use ed25519_dalek::{Signature, Verifier};
 
 use crate::error::{RegistryError, RegistryResult};
@@ -97,12 +96,11 @@ pub(crate) fn verify_single_signature_impl(
 ) -> RegistryResult<()> {
     let key = trust_store.get_key(key_id)?;
 
-    let signature_bytes =
-        BASE64
-            .decode(signature_b64)
-            .map_err(|e| RegistryError::SignatureInvalid {
-                reason: format!("invalid base64 signature: {}", e),
-            })?;
+    let signature_bytes = assay_common::dsse::decode_base64(signature_b64).map_err(|e| {
+        RegistryError::SignatureInvalid {
+            reason: format!("invalid base64 signature: {}", e),
+        }
+    })?;
 
     let signature =
         Signature::from_slice(&signature_bytes).map_err(|e| RegistryError::SignatureInvalid {
