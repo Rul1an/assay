@@ -485,9 +485,12 @@ def validate_darwin_driver_portability(driver_text: str, problems: list[str]) ->
     ]
     if bare_verifies != [LITERAL_DEFAULT_PROFILE_ARGV, DOCUMENTED_DEFAULT_PROFILE_ARGV]:
         problems.append("only the documented default-profile verify may omit --profile-version v1")
-    for field in ('"binary_sha256":', '"source_kind": "verified-release-archive-member"'):
-        if field not in driver_text:
-            problems.append(f"server archive record lost {field}")
+    if 'source "$harness_root/scripts/ci/release_asset_contract.sh"' not in driver_lines or (
+        'release_unix_server_install_status "$release_tag" >"$results/journey-server-installability.txt"'
+        not in driver_lines
+    ):
+        problems.append("Unix journey must select server installability from the release contract")
+
 
 
 LINUX_OFFLINE_CONSTRUCTOR_ARM = "x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu)"
@@ -706,6 +709,7 @@ def validate_manifest(
         "scripts/ci/safe_extract_release_archive.py",
         "scripts/ci/bounded_download.py",
         "scripts/ci/published_release_installer.py",
+        "scripts/ci/release_asset_contract.sh",
         "scripts/ci/cosign_release_pin.py",
         "docs/guides/installed-release-journey.md",
     ]
@@ -913,7 +917,7 @@ def validate_contract(
         problems.append("proxy execution and provenance block drifted")
     if 'record_command "proxy-enforce"' in driver_text:
         problems.append("driver must not record proxy provenance separately from execution")
-    expected_mcp_binary_surface = ['"$PYTHON_BIN" - "$results/server-install.json" "$cli_asset" "$install_root/bin/assay-mcp-server" <<\'PYDATA\'', 'mcp_name="assay-mcp-server"', '[[ "$target" != x86_64-pc-windows-msvc ]] || mcp_name="assay-mcp-server.exe"', 'mcp_path="$install_root/bin/assay-mcp-server.exe"', 'mcp_path="$install_root/bin/assay-mcp-server"', 'resolved_mcp="$(command -v assay-mcp-server.exe)"', 'resolved_mcp="$(command -v assay-mcp-server)"', '[[ "$resolved_mcp" == "$mcp_path" ]] || fail "assay-mcp-server did not resolve from the disposable install prefix"', 'run_capture "mcp-version" 0 "$results/mcp-version.txt" "$results/mcp-version.stderr" assay-mcp-server --version', '[[ "$(tr -d \'\\r\\n\' <"$results/mcp-version.txt")" == "assay-mcp-server $version" ]] \\', '|| fail "assay-mcp-server version differs from pinned release"', 'assay-mcp-server enforcement-sarif --input "$decisions" --output "$results/enforcement.sarif"', 'assay-mcp-server enforcement-sarif --input - --output - <"$decisions" >"$results/sarif-stdio.stdout" 2>"$results/sarif-stdio.stderr" || stdio_status=$?', 'assay-mcp-server enforcement-sarif --input - --output -']
+    expected_mcp_binary_surface = ['mcp_name="assay-mcp-server"', '[[ "$target" != x86_64-pc-windows-msvc ]] || mcp_name="assay-mcp-server.exe"', 'mcp_path="$install_root/bin/assay-mcp-server.exe"', 'mcp_path="$install_root/bin/assay-mcp-server"', 'resolved_mcp="$(command -v assay-mcp-server.exe)"', 'resolved_mcp="$(command -v assay-mcp-server)"', '[[ "$resolved_mcp" == "$mcp_path" ]] || fail "assay-mcp-server did not resolve from the disposable install prefix"', 'run_capture "mcp-version" 0 "$results/mcp-version.txt" "$results/mcp-version.stderr" assay-mcp-server --version', '[[ "$(tr -d \'\\r\\n\' <"$results/mcp-version.txt")" == "assay-mcp-server $version" ]] \\', '|| fail "assay-mcp-server version differs from pinned release"', 'assay-mcp-server enforcement-sarif --input "$decisions" --output "$results/enforcement.sarif"', 'assay-mcp-server enforcement-sarif --input - --output - <"$decisions" >"$results/sarif-stdio.stdout" 2>"$results/sarif-stdio.stderr" || stdio_status=$?', 'assay-mcp-server enforcement-sarif --input - --output -']
     mcp_binary_surface = [line for line in driver_lines if "assay-mcp-server" in line]
     if mcp_binary_surface != expected_mcp_binary_surface:
         problems.append("driver MCP binary invocation surface drifted")

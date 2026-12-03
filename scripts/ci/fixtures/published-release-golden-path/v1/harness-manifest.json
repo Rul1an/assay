@@ -27,7 +27,7 @@
     },
     {
       "path": "scripts/ci/published-release-golden-path.sh",
-      "sha256": "c484785867cb92ae37f38363804f99b45608716edb0618488ccac3032d0646c5"
+      "sha256": "8fdae56db76af19a7ec1f7dac7530c87927e71a54e4a3621a9576fa63e422adf"
     },
     {
       "path": "scripts/ci/lib/published-release-capture.sh",
@@ -64,7 +64,11 @@
     },
     {
       "path": "scripts/ci/published_release_installer.py",
-      "sha256": "0382246722d6e8dff32c6c721824eea64c98ffccbd0935153efbf6a1c1d5044f"
+      "sha256": "09edbfec57d85898b2761eeb18bb6b632d1bd61cb83515d078d704e09f9bdd8a"
+    },
+    {
+      "path": "scripts/ci/release_asset_contract.sh",
+      "sha256": "d0e67e4e931fc9e79214316d23cdae96c0d372f3d79a0d7adff931655085581e"
     },
     {
       "path": "scripts/ci/cosign_release_pin.py",
@@ -72,7 +76,7 @@
     },
     {
       "path": "docs/guides/installed-release-journey.md",
-      "sha256": "cdaab09e7dc8ad0b084b7de6867aea4d1514795fc16eb65d5ba5a33413483c23"
+      "sha256": "73b0d47198f61648f14d9ad1701587b21b87d8b1eef7da1529cac032da3549e4"
     }
   ]
 }

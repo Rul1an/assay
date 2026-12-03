@@ -8,9 +8,24 @@ release_normalize_version() {
   printf 'v%s\n' "$version"
 }
 
-release_installability_matrix() {
+# The public 8.1.0 installer still installed only the CLI. This contract
+# describes the installer shipped at the selected tag, not today's script.
+release_unix_server_install_status() {
   local tag
   tag="$(release_normalize_version "$1")" || return 1
+  [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]] || return 1
+  local major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]})) patch=$((10#${BASH_REMATCH[3]}))
+  if (( major > 8 || (major == 8 && (minor > 1 || (minor == 1 && patch > 0))) )); then
+    printf '%s\n' installer
+  else
+    printf '%s\n' manual_step
+  fi
+}
+
+release_installability_matrix() {
+  local tag unix_server
+  tag="$(release_normalize_version "$1")" || return 1
+  unix_server="$(release_unix_server_install_status "$tag")" || return 1
 
   printf '%s\t%s\t%s\t%s\n' \
     assay x86_64-unknown-linux-gnu installer "assay-${tag}-x86_64-unknown-linux-gnu.tar.gz" \
@@ -18,10 +33,10 @@ release_installability_matrix() {
     assay x86_64-apple-darwin installer "assay-${tag}-x86_64-apple-darwin.tar.gz" \
     assay aarch64-apple-darwin installer "assay-${tag}-aarch64-apple-darwin.tar.gz" \
     assay x86_64-pc-windows-msvc installer "assay-${tag}-x86_64-pc-windows-msvc.zip" \
-    assay-mcp-server x86_64-unknown-linux-gnu manual_step "assay-${tag}-x86_64-unknown-linux-gnu.tar.gz" \
-    assay-mcp-server aarch64-unknown-linux-gnu manual_step "assay-${tag}-aarch64-unknown-linux-gnu.tar.gz" \
-    assay-mcp-server x86_64-apple-darwin manual_step "assay-${tag}-x86_64-apple-darwin.tar.gz" \
-    assay-mcp-server aarch64-apple-darwin manual_step "assay-${tag}-aarch64-apple-darwin.tar.gz" \
+    assay-mcp-server x86_64-unknown-linux-gnu "$unix_server" "assay-${tag}-x86_64-unknown-linux-gnu.tar.gz" \
+    assay-mcp-server aarch64-unknown-linux-gnu "$unix_server" "assay-${tag}-aarch64-unknown-linux-gnu.tar.gz" \
+    assay-mcp-server x86_64-apple-darwin "$unix_server" "assay-${tag}-x86_64-apple-darwin.tar.gz" \
+    assay-mcp-server aarch64-apple-darwin "$unix_server" "assay-${tag}-aarch64-apple-darwin.tar.gz" \
     assay-mcp-server x86_64-pc-windows-msvc manual_step "assay-${tag}-x86_64-pc-windows-msvc.zip"
 }
 
