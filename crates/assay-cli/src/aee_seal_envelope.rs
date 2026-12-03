@@ -234,8 +234,8 @@ pub fn verify_seal(
         other => return Err(SealVerifyError::SignatureCount(other.len())),
     };
 
-    let bytes = BASE64
-        .decode(envelope.payload.as_bytes())
+    // DSSE lets a signer use either base64 alphabet; the shared reader accepts both.
+    let bytes = assay_common::dsse::decode_base64(envelope.payload.as_bytes())
         .map_err(|_| SealVerifyError::PayloadNotBase64)?;
 
     // Strict parse before anything trusts these bytes. A duplicate member would let a signature
@@ -255,8 +255,7 @@ pub fn verify_seal(
         return Err(SealVerifyError::WrongKeyRole);
     }
 
-    let sig_bytes = BASE64
-        .decode(entry.sig.as_bytes())
+    let sig_bytes = assay_common::dsse::decode_base64(entry.sig.as_bytes())
         .map_err(|_| SealVerifyError::SignatureNotBase64)?;
     let sig_array: [u8; 64] = sig_bytes
         .as_slice()

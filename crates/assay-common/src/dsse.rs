@@ -71,8 +71,8 @@ pub fn build_pae(payload_type: &str, payload: &[u8]) -> Vec<u8> {
 /// Decode a DSSE `payload` or `sig` field.
 ///
 /// The DSSE protocol says "Either standard or URL-safe base64 encodings are allowed. Signers may
-/// use either, and verifiers MUST accept either." Every DSSE verifier in the workspace reads these
-/// two fields through this function. Two verifiers that disagree about the encodings a signature
+/// use either, and verifiers MUST accept either." Every verifier of a DSSE envelope in the
+/// workspace reads these two fields through this function. Two verifiers that disagree about the encodings a signature
 /// may arrive in would accept different envelopes, which is the same drift [`build_pae`] is shared
 /// to prevent.
 ///
@@ -82,7 +82,9 @@ pub fn build_pae(payload_type: &str, payload: &[u8]) -> Vec<u8> {
 /// accepts a string that holds any of those four characters.
 ///
 /// Only the DSSE fields go through here. Containers that carry an envelope in a format of their
-/// own, such as a header value or a cache file, keep their own encoding rule.
+/// own, such as a header value or a cache file, keep their own encoding rule. So do tool and
+/// mandate signatures: they sign a PAE but are not envelopes, because the signed bytes are the
+/// canonical JSON of the object itself and the signature is a field of that object's own schema.
 ///
 /// ```
 /// # use assay_common::dsse::decode_base64;
