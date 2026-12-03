@@ -1,6 +1,13 @@
 # Pack Registry
 
-Assay supports compliance packs from multiple sources: local files, bundled packs, remote registries, and BYOS (Bring Your Own Storage). The Pack Registry protocol ensures secure, reproducible, and verifiable pack fetching.
+Assay loads compliance packs from local files, built-in packs and a local pack directory. The Pack Registry protocol specifies how packs can also be fetched from a remote registry or from BYOS (Bring Your Own Storage), with reproducible digests and signature verification.
+
+> **Status:** The `assay` CLI loads a pack from a path, a built-in name or the local pack directory
+> (steps 1 to 3 below). It does not resolve registry references (`name@version`) or BYOS URIs: its
+> loader reserves those steps, and `assay evidence lint --pack name@1.2.0` reports the pack as not
+> found. The registry client, trust model, cache, lockfile and authentication described on this
+> page are implemented by the `assay-registry` library, and no `assay` command uses them to fetch
+> or verify packs. The client's default URL (`https://registry.getassay.dev/v1`) does not resolve.
 
 ## Resolution Order
 
@@ -12,6 +19,8 @@ The **normative** pack resolution order is defined in [SPEC-Pack-Engine-v1](../a
 4. **Registry** — `name@version` or pinned `name@version#sha256:...`
 5. **BYOS** — `s3://`, `gs://`, `az://` (Bring Your Own Storage)
 6. **NotFound** — Error with suggestion (e.g. "Did you mean …?" or "Available built-in packs: …").
+
+Steps 4 and 5 are reserved: the CLI does not resolve registry references or BYOS URIs (see Status).
 
 This order is **fail-closed**: if a pack cannot be resolved or verified, the CLI errors immediately.
 
@@ -65,7 +74,7 @@ Assay uses a **no-TOFU** (Trust On First Use) trust chain:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    assay-cli (client)                       │
+│               assay-registry (client library)               │
 │  ┌─────────────────────────────────────────────────────┐   │
 │  │  Pinned Root Key IDs (compiled into binary)          │   │
 │  │  └── TrustStore                                      │   │
@@ -99,7 +108,7 @@ Assay uses a **no-TOFU** (Trust On First Use) trust chain:
 
 | Property | Description |
 |----------|-------------|
-| **Pinned roots** | Root key IDs are compiled into the CLI binary |
+| **Pinned roots** | Root key IDs are compiled into the client library |
 | **Manifest verification** | Keys manifest must be signed by a pinned root |
 | **Revocation enforced** | Revoked/expired keys are rejected |
 | **Brick-proof** | Pinned roots cannot be remotely revoked |
@@ -157,25 +166,27 @@ packs:
 
 ## Authentication
 
+The `assay-registry` library client reads these settings. The `assay` CLI does not fetch registry
+packs, so it does not read them.
+
 ### Static Token
 
 ```bash
 export ASSAY_REGISTRY_TOKEN=ast_abc123...
-assay evidence lint --pack commercial@1.2.0 bundle.tar.gz
 ```
 
 ### OIDC Token Exchange (CI)
 
-For CI environments (GitHub Actions, GitLab CI), Assay supports OIDC token exchange:
+For CI environments (GitHub Actions, GitLab CI), the client library supports OIDC token exchange:
 
 ```mermaid
 sequenceDiagram
   participant CI as GitHub Actions
-  participant CLI as assay-cli
+  participant CLI as assay-registry client
   participant OIDC as GitHub OIDC
   participant REG as /auth/oidc/exchange
 
-  CI->>CLI: assay evidence lint --pack commercial@1.2.0
+  CI->>CLI: fetch name@version
   CLI->>OIDC: request ID token (aud=registry)
   OIDC-->>CLI: id_token (JWT)
   CLI->>REG: POST {id_token, scope}
