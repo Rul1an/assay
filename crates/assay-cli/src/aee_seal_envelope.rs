@@ -379,6 +379,36 @@ mod tests {
         (env, k)
     }
 
+    /// DSSE protocol: "Either standard or URL-safe base64 encodings are allowed. Signers may use
+    /// either, and verifiers MUST accept either." The seal is a DSSE envelope, so a seal whose
+    /// payload and signature are URL-safe encoded verifies like a standard one.
+    #[test]
+    fn a_url_safe_seal_verifies() {
+        use base64::engine::general_purpose::URL_SAFE;
+        let k = key();
+        // "?" and ">" encode to "/" and "+" in standard base64, so the URL-safe payload differs.
+        let mut sealed = sealed_payload();
+        sealed.aee_observed_attacks.push("???>>>".into());
+        let mut envelope =
+            sign_seal(&sealed, &k, "observer-1", KeyRole::SubstrateObservation).expect("signs");
+        let to_url_safe = |standard: &str| URL_SAFE.encode(BASE64.decode(standard).unwrap());
+        let payload = to_url_safe(&envelope.payload);
+        let sig = to_url_safe(&envelope.signatures[0].sig);
+        // The fixture has to exercise the alphabet difference, or this case proves nothing.
+        assert_ne!(
+            payload, envelope.payload,
+            "payload has no + or / in standard form"
+        );
+        assert_ne!(
+            sig, envelope.signatures[0].sig,
+            "signature has no + or / in standard form"
+        );
+        envelope.payload = payload;
+        envelope.signatures[0].sig = sig;
+        let verified = verify_seal(&envelope, &trusted(&k)).expect("a URL-safe seal verifies");
+        assert_eq!(verified, sealed);
+    }
+
     #[test]
     fn a_signed_seal_round_trips() {
         let (envelope, k) = signed();
