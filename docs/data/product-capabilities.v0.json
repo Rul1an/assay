@@ -3,7 +3,7 @@
   "capabilities": [
     {
       "id": "published-cli",
-      "label": "Published v8.0.2 Assay CLI archives",
+      "label": "Published v8.1.0 Assay CLI archives",
       "summary": "Attested Assay CLI release archives are published for the listed targets. Each carries assay-mcp-server beside assay.",
       "maturity": "stable",
       "introduced_release": "5.3.0",
@@ -24,43 +24,43 @@
       "non_claims": ["Asset publication does not prove installation or every command on every host."],
       "claims": [
         {
-          "id": "v8-0-2-cli-release-assets",
+          "id": "v8-1-0-cli-release-assets",
           "axis": "observation",
           "proofs": [
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-aarch64-apple-darwin.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:ca940d1e392f3013b2fe5213264b93c677c5b197880e5eec7fecd2ff8dbe1567",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-aarch64-apple-darwin.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:adafc6ade9c29b9ab35f60f4f316d243569e95a9f0664e2ab22fb5a8d45b8d29",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-aarch64-unknown-linux-gnu.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:edbeb01425d70662465b4a6193bb76fd9b7e8591ab59bd47a550683cfdbb6604",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-aarch64-unknown-linux-gnu.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:fde2f90cd282d43fc13629fbe7f37081b53841aec38be23a9d463f230dbea86a",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-x86_64-apple-darwin.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:537ccc6b7a365addb862e28993b9ba6c4b54e3de0e40b839998166e9edeb97fe",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-x86_64-apple-darwin.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:a2b3b99e2cff8c438805d0dadf49740a9d302759c3d9b4b01a8f22a0a0bed30c",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-x86_64-pc-windows-msvc.zip",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:d5c348b2f4b5e74bdc98257fb17aec3ed17e22cade8da4d326d6c20035618dd8",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-x86_64-pc-windows-msvc.zip",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:22eb71944025022ad0ec4f0b176f873ef1ca0101c1d669793565ec4114db1f83",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-x86_64-unknown-linux-gnu.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:f54959d5bac8967b08b4571308b996f63813d0e1d928068df8d14604bbeddcc0",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-x86_64-unknown-linux-gnu.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:66030347004c348042643f8597921d7dfa6c57e453c78285b0a19e3dbee904da",
+              "run_id": 46917040513
             }
           ]
         }
@@ -68,7 +68,7 @@
     },
     {
       "id": "published-mcp-server",
-      "label": "Published v8.0.2 local MCP server",
+      "label": "Published v8.1.0 local MCP server",
       "summary": "Attested release archives carry the assay-mcp-server executable for the listed targets: standalone archives for Linux, and the Assay CLI archive on every target.",
       "maturity": "stable",
       "introduced_release": "5.3.0",
@@ -91,43 +91,43 @@
       "non_claims": ["Asset publication does not prove installation, universal editor support, transport support or protocol compatibility."],
       "claims": [
         {
-          "id": "v8-0-2-mcp-release-assets",
+          "id": "v8-1-0-mcp-release-assets",
           "axis": "observation",
           "proofs": [
             {
               "kind": "release-asset",
-              "artifact": "assay-mcp-server-v8.0.2-aarch64-unknown-linux-gnu.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:f6ee491ae7e8ed5b84d9abb66a6f78723cb8927c673f778a2f10551fa0a3cf5f",
-              "run_id": 45612363851
+              "artifact": "assay-mcp-server-v8.1.0-aarch64-unknown-linux-gnu.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:4bc02f7b6555c1ebafffd753d80edd6d716427ab77f3e2ca41e0ddc247aca41d",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-mcp-server-v8.0.2-x86_64-unknown-linux-gnu.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:08154f68b39d8853842f55c72f0c73382f4d365b3b0c609166912b6e33f2103f",
-              "run_id": 45612363851
+              "artifact": "assay-mcp-server-v8.1.0-x86_64-unknown-linux-gnu.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:bdf62aa52d3a9baf95e83fb0943a9be455b7464083214d35c674887a58f8bf1c",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-aarch64-apple-darwin.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:ca940d1e392f3013b2fe5213264b93c677c5b197880e5eec7fecd2ff8dbe1567",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-aarch64-apple-darwin.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:adafc6ade9c29b9ab35f60f4f316d243569e95a9f0664e2ab22fb5a8d45b8d29",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-x86_64-apple-darwin.tar.gz",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:537ccc6b7a365addb862e28993b9ba6c4b54e3de0e40b839998166e9edeb97fe",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-x86_64-apple-darwin.tar.gz",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:a2b3b99e2cff8c438805d0dadf49740a9d302759c3d9b4b01a8f22a0a0bed30c",
+              "run_id": 46917040513
             },
             {
               "kind": "release-asset",
-              "artifact": "assay-v8.0.2-x86_64-pc-windows-msvc.zip",
-              "commit_sha": "32d839a8575b1c642f5b78e4038948abbc819fd3",
-              "digest": "sha256:d5c348b2f4b5e74bdc98257fb17aec3ed17e22cade8da4d326d6c20035618dd8",
-              "run_id": 45612363851
+              "artifact": "assay-v8.1.0-x86_64-pc-windows-msvc.zip",
+              "commit_sha": "183d5f07174e61cbf284e80cf5af3f55dda022e6",
+              "digest": "sha256:22eb71944025022ad0ec4f0b176f873ef1ca0101c1d669793565ec4114db1f83",
+              "run_id": 46917040513
             }
           ]
         }
