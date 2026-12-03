@@ -6,13 +6,11 @@ Assay uses compliance packs for regulatory and security rule evaluation.
 
 ```
 packs/
-├── open/                    # Open source packs (Apache-2.0)
-│   └── eu-ai-act-baseline/
-│       ├── pack.yaml
-│       ├── LICENSE
-│       └── README.md
-└── enterprise/              # Enterprise packs (via registry)
-    └── README.md
+└── open/                    # Open source packs (Apache-2.0)
+    └── eu-ai-act-baseline/
+        ├── pack.yaml
+        ├── LICENSE
+        └── README.md
 ```
 
 ## Open Source Packs
@@ -31,13 +29,6 @@ Open packs are included in the Assay distribution and can be used freely.
 ```bash
 assay evidence lint --pack eu-ai-act-baseline bundle.tar.gz
 ```
-
-## Enterprise Packs
-
-Enterprise packs provide advanced compliance rules, industry-specific controls,
-and extended coverage. Available via Assay Registry.
-
-See [enterprise/README.md](./enterprise/README.md) for details.
 
 ## Custom Packs
 
