@@ -164,6 +164,54 @@ fn valid_pinned_key_slsa_provenance_is_verified_and_clean() {
     assert!(is_clean(&report));
 }
 
+/// DSSE protocol: "Either standard or URL-safe base64 encodings are allowed. Signers may use
+/// either, and verifiers MUST accept either." The provenance envelope's payload and signature are
+/// both URL-safe here, and it verifies exactly as the standard one does.
+#[test]
+fn url_safe_base64_provenance_envelope_is_verified() {
+    use base64::engine::general_purpose::URL_SAFE;
+    let sk = SigningKey::from_bytes(&[7u8; 32]);
+    let (store, key_id) = trust_with(&sk.verifying_key());
+    let mut statement: serde_json::Value = serde_json::from_str(&statement_json(
+        hex_of(ARTIFACT_DIGEST),
+        SLSA_PROVENANCE_PREDICATE,
+        BUILDER,
+    ))
+    .unwrap();
+    // "?" and ">" encode to "/" and "+" in standard base64, so the URL-safe payload differs.
+    statement["predicate"]["note"] = serde_json::json!("???>>>");
+    let mut env = signed_dsse(&sk, &key_id, &statement.to_string());
+    let to_url_safe = |standard: &str| URL_SAFE.encode(BASE64.decode(standard).unwrap());
+    let payload = to_url_safe(&env.payload);
+    let signature = to_url_safe(&env.signatures[0].signature);
+    assert_ne!(
+        payload, env.payload,
+        "payload has no + or / in standard form"
+    );
+    assert_ne!(
+        signature, env.signatures[0].signature,
+        "signature has no + or / in standard form"
+    );
+    env.payload = payload;
+    env.signatures[0].signature = signature;
+    let report = verify_supply_chain(VerifyInput {
+        subject: subject(),
+        expected_artifact_digest: Some(ARTIFACT_DIGEST.to_string()),
+        provenance: ProvenanceInput::Dsse(env),
+        pinning: clean_pinning(),
+        policy: policy(2),
+        trust_store: &store,
+    });
+    assert_eq!(
+        report.checks.provenance.dsse_signature,
+        CheckStatus::Verified
+    );
+    assert_eq!(
+        report.checks.integrity.subject_digest_binding,
+        CheckStatus::Verified
+    );
+}
+
 /// SLSA v1 provenance must say how the artifact was built: `buildDefinition.buildType` (a
 /// non-empty string) and `buildDefinition.externalParameters` (an object) are required by the
 /// spec. A signed statement without them is not provenance at any level, whatever else verifies.

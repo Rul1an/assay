@@ -61,13 +61,13 @@ fn parse_sigstore_bundle(bundle_json: &[u8]) -> Result<ParsedSigstoreBundleEvide
     let statement_payload = dsse
         .get("payload")
         .and_then(|v| v.as_str())
-        .and_then(|p| BASE64.decode(p.as_bytes()).ok())
+        .and_then(|p| assay_common::dsse::decode_base64(p.as_bytes()).ok())
         .unwrap_or_default();
     let dsse_signature = match dsse.get("signatures").and_then(|v| v.as_array()) {
         Some(sigs) if sigs.len() == 1 => sigs[0]
             .get("sig")
             .and_then(|v| v.as_str())
-            .and_then(|s| BASE64.decode(s.as_bytes()).ok()),
+            .and_then(|s| assay_common::dsse::decode_base64(s.as_bytes()).ok()),
         _ => None,
     };
 
@@ -174,5 +174,36 @@ pub(super) fn verify_sigstore_bundle_provenance(
                 verified_level: SlsaLevel(0),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::engine::general_purpose::URL_SAFE;
+
+    /// DSSE protocol: "Either standard or URL-safe base64 encodings are allowed. Signers may use
+    /// either, and verifiers MUST accept either." That holds for the DSSE envelope inside a
+    /// Sigstore bundle too: its payload and signature are read back from URL-safe encodings.
+    #[test]
+    fn url_safe_dsse_fields_in_a_bundle_are_read() {
+        // "?" and ">" encode to "/" and "+" in standard base64; 0xfb 0xff do the same for bytes.
+        let payload = b"{\"note\":\"???>>>\"}".to_vec();
+        let signature = vec![0xfb, 0xff, 0xbf, 0x3e, 0x3f, 0xfa];
+        assert_ne!(URL_SAFE.encode(&payload), BASE64.encode(&payload));
+        assert_ne!(URL_SAFE.encode(&signature), BASE64.encode(&signature));
+        let bundle = serde_json::json!({
+            "mediaType": BUNDLE_MEDIA_TYPE_V0_3,
+            "verificationMaterial": {"certificate": {"rawBytes": BASE64.encode(b"leaf")}},
+            "dsseEnvelope": {
+                "payloadType": DSSE_PAYLOAD_TYPE,
+                "payload": URL_SAFE.encode(&payload),
+                "signatures": [{"sig": URL_SAFE.encode(&signature)}]
+            }
+        });
+        let parsed = parse_sigstore_bundle(bundle.to_string().as_bytes())
+            .unwrap_or_else(|status| panic!("bundle refused: {status:?}"));
+        assert_eq!(parsed.statement_payload, payload);
+        assert_eq!(parsed.dsse_signature, Some(signature));
     }
 }

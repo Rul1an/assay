@@ -1,4 +1,3 @@
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use ed25519_dalek::{Signature, Verifier};
 use serde::Deserialize;
 
@@ -65,7 +64,7 @@ fn verify_dsse_signature(envelope: &DsseEnvelope, trust_store: &TrustStore) -> C
             Err(_) => continue,
         };
         any_key_found = true;
-        let sig_bytes = match BASE64.decode(&sig.signature) {
+        let sig_bytes = match assay_common::dsse::decode_base64(&sig.signature) {
             Ok(b) => b,
             Err(_) => continue,
         };
