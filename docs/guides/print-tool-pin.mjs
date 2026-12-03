@@ -22,8 +22,8 @@ async function main() {
   const pages = [];
   try {
     await client.connect(transport, { signal, timeout: 30000 });
-    // listTools() validates against the SDK's tool schema, which removes tool_identity.
-    // The public request overload accepts a schema that preserves extensions for inspection.
+    // The public request overload preserves the full tool definition, including the
+    // legacy field that listTools() strips during SDK validation.
     const pageSchema = z.looseObject({
       tools: z.array(z.looseObject({ name: z.string() })), nextCursor: z.string().optional(),
     });
@@ -48,7 +48,12 @@ async function main() {
     server_id: z.literal(label), tool_name: z.literal(toolName),
     schema_hash: z.string().regex(/^[0-9a-f]{64}$/), meta_hash: z.string().regex(/^[0-9a-f]{64}$/),
   });
-  const pin = pinSchema.safeParse(matches[0].tool_identity);
+  const tool = matches[0];
+  const identityKey = 'dev.assay/tool_identity';
+  const identity = tool._meta && Object.hasOwn(tool._meta, identityKey)
+    ? tool._meta[identityKey]
+    : tool.tool_identity;
+  const pin = pinSchema.safeParse(identity);
   if (!pin.success) throw new Error('Missing or invalid tool_identity; use assay mcp wrap with the expected --label');
   // These are parsed response objects, not original wire bytes or authenticated evidence.
   fs.writeFileSync(output, JSON.stringify(pages, null, 2) + '\n', { flag: 'wx', mode: 0o600 });

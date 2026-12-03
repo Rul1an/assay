@@ -1,7 +1,24 @@
 use assay_common::closed;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::jcs;
+
+pub(crate) const TOOL_IDENTITY_META_KEY: &str = "dev.assay/tool_identity";
+
+/// Select the Assay extension from a relayed tool definition during the wire migration.
+/// Presence of the namespaced key wins, even when its value is invalid. The caller validates it.
+pub fn relayed_tool_identity(tool: &Value) -> Option<&Value> {
+    select_relayed_tool_identity(tool.get("_meta"), tool.get("tool_identity"))
+}
+
+pub(crate) fn select_relayed_tool_identity<'a>(
+    meta: Option<&'a Value>,
+    legacy: Option<&'a Value>,
+) -> Option<&'a Value> {
+    meta.and_then(|m| m.get(TOOL_IDENTITY_META_KEY))
+        .or_else(|| legacy.filter(|v| !v.is_null()))
+}
 
 closed! {
     /// Cryptographic identity of a tool based on its name, server, and schema.

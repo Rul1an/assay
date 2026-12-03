@@ -70,6 +70,24 @@ test('prints the observed extension and retains definitions, without calling a t
   assert.deepEqual(JSON.parse(result.saved), [{ tools: [tool] }]);
 });
 
+test('prefers the namespaced identity over the legacy identity', () => {
+  const preferred = { ...identity, schema_hash: 'c'.repeat(64) };
+  const migrated = { ...tool, _meta: { 'dev.assay/tool_identity': preferred } };
+  const result = run({ first: { tools: [migrated] } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(preferred.schema_hash));
+  assert.deepEqual(JSON.parse(result.saved), [{ tools: [migrated] }]);
+});
+
+test('does not fall back when a namespaced identity is present but invalid', () => {
+  const migrated = { ...tool, _meta: { 'dev.assay/tool_identity': null } };
+  const result = run({ first: { tools: [migrated] } });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /tool_identity/);
+  assert.equal(result.stdout, '');
+  assert.equal(result.saved, null);
+});
+
 test('follows pagination before selecting a tool and retains all pages', () => {
   const pages = { first: { tools: [], nextCursor: 'page2', _meta: { note: 'retain' } }, page2: { tools: [tool] } };
   const result = run(pages);

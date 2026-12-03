@@ -78,7 +78,8 @@ Filesystem's `--confine-roots` or Memory's `MEMORY_FILE_PATH`).
    and definition pinning are separate checks.
 
 If the example reports missing `tool_identity`, check that the config starts
-Assay's wrap command rather than the server directly. The standard SDK
-`listTools()` result omits this extension; the example uses the public
-`request()` overload with an explicit result schema to retain it. This is a
-stdio discovery example, not a client for remote servers or a scanner.
+Assay's wrap command rather than the server directly. The example prefers
+`_meta["dev.assay/tool_identity"]` and uses the legacy top-level field only if
+the namespaced key is absent. It uses the SDK's public `request()` overload
+to retain the full tool definitions, including the legacy extension. This
+is a stdio discovery example, not a client for remote servers or a scanner.
