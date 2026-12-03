@@ -201,17 +201,22 @@ if printf '%s\n' "$expected_assets" | grep -qxF 'latest.json'; then
   fail "asset generator must not accept latest.json"
 fi
 
-expected_mcp_installability=$(cat <<EOF
-assay-mcp-server	x86_64-unknown-linux-gnu	manual_step	assay-${release_tag}-x86_64-unknown-linux-gnu.tar.gz
-assay-mcp-server	aarch64-unknown-linux-gnu	manual_step	assay-${release_tag}-aarch64-unknown-linux-gnu.tar.gz
-assay-mcp-server	x86_64-apple-darwin	manual_step	assay-${release_tag}-x86_64-apple-darwin.tar.gz
-assay-mcp-server	aarch64-apple-darwin	manual_step	assay-${release_tag}-aarch64-apple-darwin.tar.gz
-assay-mcp-server	x86_64-pc-windows-msvc	manual_step	assay-${release_tag}-x86_64-pc-windows-msvc.zip
+assert_server_installability() {
+  local tag="$1" expected_unix="$2" expected_mcp_installability actual_mcp_installability
+  expected_mcp_installability=$(cat <<EOF
+assay-mcp-server	x86_64-unknown-linux-gnu	${expected_unix}	assay-${tag}-x86_64-unknown-linux-gnu.tar.gz
+assay-mcp-server	aarch64-unknown-linux-gnu	${expected_unix}	assay-${tag}-aarch64-unknown-linux-gnu.tar.gz
+assay-mcp-server	x86_64-apple-darwin	${expected_unix}	assay-${tag}-x86_64-apple-darwin.tar.gz
+assay-mcp-server	aarch64-apple-darwin	${expected_unix}	assay-${tag}-aarch64-apple-darwin.tar.gz
+assay-mcp-server	x86_64-pc-windows-msvc	manual_step	assay-${tag}-x86_64-pc-windows-msvc.zip
 EOF
 )
-actual_mcp_installability="$($ORACLE --unit-installability-matrix "$release_tag" | grep '^assay-mcp-server')"
-[[ "$actual_mcp_installability" == "$expected_mcp_installability" ]] \
-  || fail "MCP server installability matrix is not the measured release surface"
+  actual_mcp_installability="$($ORACLE --unit-installability-matrix "$tag" | grep '^assay-mcp-server')"
+  [[ "$actual_mcp_installability" == "$expected_mcp_installability" ]] \
+    || fail "MCP server installability matrix is not the measured release surface"
+}
+assert_server_installability v8.1.0 manual_step
+assert_server_installability v8.1.1 installer
 
 release_doc="$ROOT/docs/reference/release.md"
 documented_matrix="$(sed -n \

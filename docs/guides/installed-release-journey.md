@@ -3,8 +3,8 @@
 Install the selected release using the [installation guide](../getting-started/installation.md),
 then run `assay --version`. The Unix channel is `curl -fsSL https://getassay.dev/install.sh | sh`;
 select an explicit release by setting `ASSAY_VERSION` on the `sh` side of the pipe.
-The installer supplies the CLI only. The companion server and example files below come from
-that same version's platform archive. Python 3 runs the local mock; no provider credentials
+The installer shipped with v8.1.0 supplies the CLI only. The commands below take the
+companion server and example files from the same version’s platform archive. Python 3 runs the local mock; no provider credentials
 or source checkout are used. Cosign remains optional for the installer: without it, the
 installer checks the archive sidecar and logs that signed-manifest verification was skipped.
 

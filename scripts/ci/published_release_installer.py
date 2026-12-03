@@ -208,7 +208,7 @@ if '-w' in args:
 '''
 
 
-def contrasts(source, archive, api, env, root, reference, version):
+def contrasts(source, archive, api, env, root, reference, version, prefixes):
     data = root / 'contrast-data'
     data.mkdir()
     for name, bound in [(archive.name + '.sha256', 4096), ('checksums.txt', 65536),
@@ -233,7 +233,7 @@ def contrasts(source, archive, api, env, root, reference, version):
         ('bad-manifest', {}, True, 'signed checksum manifest verification failed'),
         ('restored-manifest', {}, False, None),
     ]:
-        prefix = root / name
+        prefix = prefixes / name
         (prefix / 'bin').mkdir(parents=True)
         binary = prefix / 'bin/assay'
         shutil.copy2(reference, binary)
@@ -421,6 +421,12 @@ def main():
                       if p.is_file() and not p.is_symlink() and os.access(p, os.X_OK)]
         require(len(references) == 1, 'verified archive CLI member is not unique')
         reference = references[0]
+        server_reference = reference.with_name('assay-mcp-server')
+        require(server_reference.is_file() and not server_reference.is_symlink(),
+                'verified archive lacks the companion beside the CLI')
+        server_sha = digest(server_reference)
+        server_status = (results / 'journey-server-installability.txt').read_text().strip()
+        require(server_status in ('manual_step', 'installer'), 'invalid Unix server install status')
         prefix = run_root / 'install'
         receipt.update(archive=archive.name, archive_sha256=digest(archive), reference_binary_sha256=digest(reference))
         source = root / 'released-install.sh'
@@ -443,8 +449,9 @@ def main():
             mode_root.mkdir()
             home, scratch = mode_root / 'home', mode_root / 'tmp'
             home.mkdir(); scratch.mkdir()
-            selected_prefix = prefix if mode == 'default' else mode_root / 'install'
-            require(not (selected_prefix / 'bin/assay').exists(), 'install destination already populated')
+            selected_prefix = prefix if mode == 'default' else run_root / 'signed-install'
+            bin_dir = selected_prefix / 'bin'
+            require(not bin_dir.exists() or not any(bin_dir.iterdir()), 'install destination already populated')
             env = child_environment(home, selected_prefix, scratch, cosign if mode == 'signed' else None)
             env['ASSAY_VERSION'] = version
             require(shutil.which('cosign', path=env['PATH']) is None, 'default PATH unexpectedly provides cosign')
@@ -462,8 +469,16 @@ def main():
                                             'pipeline_status': result['pipeline_status'],
                                             'capture_sha256': digest(capture), 'binary_sha256': binary_sha,
                                             'prefix': str(selected_prefix), 'version': version})
-        contrasts(source, archive, api, env, root, reference, version)
-        (root / 'signed/install/bin/assay').unlink()
+            if server_status == 'installer':
+                installed_server = bin_dir / 'assay-mcp-server'
+                require(installed_server.is_file() and not installed_server.is_symlink()
+                        and os.access(installed_server, os.X_OK), 'installed MCP server missing or unsafe')
+                require(digest(installed_server) == server_sha, 'installed MCP server differs from verified archive member')
+                receipt['installations'][-1]['server_sha256'] = server_sha
+            else:
+                require(not os.path.lexists(bin_dir / 'assay-mcp-server'),
+                        'historical installer unexpectedly supplied the MCP server')
+        contrasts(source, archive, api, env, root, reference, version, run_root / 'contrast-install')
         require(digest(prefix / 'bin/assay') == digest(reference), 'default binary changed during sidephase')
         path = root / 'post-release.json'
         receipt['post_release_attempts'] = []
@@ -476,6 +491,15 @@ def main():
         write_json(root / 'post-tag.json', after_tag)
         require(after_tag['object_sha'] == old_tag['sha'] and after_tag['commit_sha'] == source_sha,
                 'tag metadata changed during installation')
+        installed_server = prefix / 'bin/assay-mcp-server'
+        if server_status == 'manual_step':
+            shutil.copy2(server_reference, installed_server)
+        require(digest(installed_server) == server_sha, 'default MCP server changed during sidephase')
+        write_json(results / 'server-install.json', {
+            'schema': 'assay.published_release_server_install.v1',
+            'source_kind': 'installer' if server_status == 'installer' else 'verified-release-archive-member',
+            'archive': archive.name, 'binary_sha256': server_sha,
+        })
         receipt['status'] = 'completed'
     except Exception as error:
         receipt['failure'] = str(error)
