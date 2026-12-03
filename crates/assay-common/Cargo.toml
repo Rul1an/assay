@@ -21,6 +21,9 @@ chrono = { workspace = true, optional = true }
 serde_ignored = { workspace = true, optional = true }
 serde_yaml = { workspace = true, optional = true }
 libyaml-rs = { version = "0.3", optional = true }
+# DSSE `payload` and `sig` fields arrive in standard or URL-safe base64; `dsse::decode_base64`
+# is the one reader of them, so every verifier accepts the same encodings.
+base64 = { version = "0.23", optional = true }
 
 aya = { workspace = true, optional = true }
 
@@ -31,7 +34,7 @@ winapi-util = { version = "0.1.11", optional = true }
 
 [features]
 default = ["std"]
-std = ["serde/std", "chrono/std", "dep:serde_json", "dep:nix", "dep:same-file", "dep:winapi-util"]
+std = ["serde/std", "chrono/std", "dep:serde_json", "dep:nix", "dep:same-file", "dep:winapi-util", "dep:base64"]
 user = ["std", "dep:aya"]
 # The shared reader for user-authored documents (ADR-052). Hidden and unstable. Off by default,
 # so a build that takes `assay-common` without `std` (the eBPF programs) never compiles it.
