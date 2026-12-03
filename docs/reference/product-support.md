@@ -21,7 +21,7 @@ Released 5.4 admits privileged-mcp-action/v0 and privileged-mcp-action/v1 as sel
 |---|---|---|
 | `privileged-mcp-action-v0-v1-reader-admission` | `observation` | [gap #2574](https://github.com/Rul1an/assay/issues/2574) |
 
-## Published v8.0.2 Assay CLI archives (`published-cli`)
+## Published v8.1.0 Assay CLI archives (`published-cli`)
 
 Attested Assay CLI release archives are published for the listed targets. Each carries assay-mcp-server beside assay.
 
@@ -36,9 +36,9 @@ Attested Assay CLI release archives are published for the listed targets. Each c
 
 | Claim | Axis | Evidence state |
 |---|---|---|
-| `v8-0-2-cli-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-0-2-cli-release-assets)) |
+| `v8-1-0-cli-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-1-0-cli-release-assets)) |
 
-## Published v8.0.2 local MCP server (`published-mcp-server`)
+## Published v8.1.0 local MCP server (`published-mcp-server`)
 
 Attested release archives carry the assay-mcp-server executable for the listed targets: standalone archives for Linux, and the Assay CLI archive on every target.
 
@@ -53,7 +53,7 @@ Attested release archives carry the assay-mcp-server executable for the listed t
 
 | Claim | Axis | Evidence state |
 |---|---|---|
-| `v8-0-2-mcp-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-0-2-mcp-release-assets)) |
+| `v8-1-0-mcp-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-1-0-mcp-release-assets)) |
 
 ## Published release golden path (`published-release-golden-path`)
 
