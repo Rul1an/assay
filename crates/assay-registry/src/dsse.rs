@@ -215,6 +215,38 @@ mod tests {
         .into_bytes()
     }
 
+    /// DSSE protocol: "Either standard or URL-safe base64 encodings are allowed. Signers may use
+    /// either, and verifiers MUST accept either." Payload and signature are both URL-safe here.
+    #[test]
+    fn url_safe_base64_payload_and_signature_verify() {
+        use base64::engine::general_purpose::URL_SAFE;
+        // "?" and ">" encode to "/" and "+" in standard base64, so the URL-safe payload differs.
+        let payload = format!(
+            r#"{{"_type":"https://in-toto.io/Statement/v1","subject":[{{"name":"artifact","digest":{{"sha256":"{ARTIFACT_SHA256}"}}}}],"predicateType":"x","predicate":{{"note":"???>>>"}}}}"#
+        )
+        .into_bytes();
+        assert_ne!(URL_SAFE.encode(&payload), BASE64.encode(&payload));
+        // The keys are random; take the first signature whose standard form has a + or /, so the
+        // signature field exercises the alphabet difference too.
+        let (leaf, sig) = (0..64)
+            .find_map(|_| {
+                let (leaf, key) = leaf_with_key();
+                let sig = sign(&key, &dsse_pae(IN_TOTO_PAYLOAD_TYPE, &payload));
+                let standard = BASE64.encode(&sig);
+                (standard.contains('+') || standard.contains('/')).then_some((leaf, sig))
+            })
+            .expect("a signature with + or / in its standard encoding");
+        let env = format!(
+            r#"{{"payloadType":"{}","payload":"{}","signatures":[{{"keyid":"","sig":"{}"}}]}}"#,
+            IN_TOTO_PAYLOAD_TYPE,
+            URL_SAFE.encode(&payload),
+            URL_SAFE.encode(&sig)
+        )
+        .into_bytes();
+        let out = verify_dsse_envelope_offline(&leaf, &env, ARTIFACT_SHA256);
+        assert_eq!(out.status, CheckStatus::Verified, "{}", out.reason);
+    }
+
     #[test]
     fn valid_dsse_envelope_verifies() {
         let (leaf, key) = leaf_with_key();

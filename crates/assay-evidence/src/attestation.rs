@@ -1286,6 +1286,35 @@ mod tests {
         verify_envelope_signature(&read, &k.verifying_key()).expect("verifies");
     }
 
+    /// DSSE protocol: "Either standard or URL-safe base64 encodings are allowed. Signers may use
+    /// either, and verifiers MUST accept either." An envelope whose payload and signature are
+    /// URL-safe encoded is read and verified like a standard one.
+    #[test]
+    fn an_envelope_in_url_safe_base64_is_read_and_verified() {
+        use base64::engine::general_purpose::URL_SAFE;
+        let k = key();
+        let mut statement = statement_for_bundle(&bundle()).unwrap();
+        // "?" and ">" encode to "/" and "+" in standard base64, so the URL-safe payload differs.
+        statement.predicate["note"] = serde_json::json!("???>>>");
+        let mut envelope = sign_statement(&statement, &k).unwrap();
+        let to_url_safe = |standard: &str| URL_SAFE.encode(BASE64.decode(standard).unwrap());
+        let payload = to_url_safe(&envelope.payload);
+        let sig = to_url_safe(&envelope.signatures[0].sig);
+        // The fixture has to exercise the alphabet difference, or this case proves nothing.
+        assert_ne!(
+            payload, envelope.payload,
+            "payload has no + or / in standard form"
+        );
+        assert_ne!(
+            sig, envelope.signatures[0].sig,
+            "signature has no + or / in standard form"
+        );
+        envelope.payload = payload;
+        envelope.signatures[0].sig = sig;
+        verify_envelope_signature(&envelope, &k.verifying_key())
+            .expect("a URL-safe envelope verifies");
+    }
+
     #[test]
     fn a_non_in_toto_payload_type_is_refused() {
         let k = key();
