@@ -44,7 +44,7 @@ Proof identities are checked for shape offline; this generator does not fetch th
 <a id="claim-v8-2-0-modern-stdio-download"></a>
 ### `v8-2-0-modern-stdio-download` (`observation`)
 - Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:aa151733ad702fd53015b8114d97bbc08e72754252530b8080b3c4707ab8f27a`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
-- Repository receipt: [docs/experiments/published-mcp-server-v8.2.0/receipt.json](../../docs/experiments/published-mcp-server-v8.2.0/receipt.json), `sha256:5f20132de7e078e4fb7b5753fd93ab5072673754b69d44ae4689f3556a026a76`
+- Repository receipt: [crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json](../../crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json), `sha256:5f20132de7e078e4fb7b5753fd93ab5072673754b69d44ae4689f3556a026a76`
 
 ## `published-release-golden-path`
 

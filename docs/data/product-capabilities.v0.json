@@ -147,7 +147,7 @@
             },
             {
               "kind": "repository-receipt",
-              "artifact": "docs/experiments/published-mcp-server-v8.2.0/receipt.json",
+              "artifact": "crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json",
               "digest": "sha256:5f20132de7e078e4fb7b5753fd93ab5072673754b69d44ae4689f3556a026a76"
             }
           ]

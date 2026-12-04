@@ -129,8 +129,7 @@ fn public_capabilities() -> Value {
 
 const RELEASE_PROOF: &str = "../../docs/experiments/published-mcp-server-v8.2.0";
 
-const RELEASE_RECEIPT: &[u8] =
-    include_bytes!("../../../docs/experiments/published-mcp-server-v8.2.0/receipt.json");
+const RELEASE_RECEIPT: &[u8] = include_bytes!("fixtures/published-stdio-v8.2.0/receipt.json");
 
 fn release_receipt() -> Value {
     serde_json::from_slice(RELEASE_RECEIPT).expect("checked-in v8.2.0 receipt")
@@ -139,7 +138,7 @@ fn release_receipt() -> Value {
 fn released_server_claim_matches(row: &Value) -> bool {
     let receipt = release_receipt();
     let measurement = json!({
-        "kind": "repository-receipt", "artifact": "docs/experiments/published-mcp-server-v8.2.0/receipt.json",
+        "kind": "repository-receipt", "artifact": "crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json",
         "digest": format!("sha256:{}", hex::encode(Sha256::digest(RELEASE_RECEIPT)))
     });
     let digest = format!("sha256:{}", receipt["archive_sha256"].as_str().unwrap());

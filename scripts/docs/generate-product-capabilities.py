@@ -155,9 +155,9 @@ def validate_proof(proof: object, claim_id: str) -> dict:
     if proof["kind"] == "repository-receipt":
         artifact = proof.get("artifact")
         if not isinstance(artifact, str) or not re.fullmatch(
-            r"docs/experiments/(?:[A-Za-z0-9][A-Za-z0-9._-]*/)+receipt\.json", artifact
+            r"(?:[A-Za-z0-9][A-Za-z0-9._-]*/)+receipt\.json", artifact
         ):
-            raise ValueError(f"claim {claim_id} repository receipt requires a docs/experiments receipt path")
+            raise ValueError(f"claim {claim_id} repository receipt requires a repository-relative receipt path")
         if set(proof) != {"kind", "artifact", "digest"}:
             raise ValueError(f"claim {claim_id} repository receipt requires only its path and digest")
     if "run_id" in proof:

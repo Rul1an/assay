@@ -249,10 +249,13 @@ class ProductCapabilityGeneratorTests(unittest.TestCase):
 
     def test_released_stdio_recording_matches_the_download_receipt(self) -> None:
         root = REPO_ROOT / "docs/experiments/published-mcp-server-v8.2.0"
-        receipt = json.loads((root / "receipt.json").read_bytes())
+        receipt_path = REPO_ROOT / "crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json"
+        receipt = json.loads(receipt_path.read_bytes())
         table = (root / "README.md").read_text()
         wire = receipt["six_tools"]
-        for name in ("receipt.json", "client.sent", "server.stdout"):
+        receipt_hash = hashlib.sha256(receipt_path.read_bytes()).hexdigest()
+        self.assertIn(f"| [receipt.json](../../../{receipt_path.relative_to(REPO_ROOT).as_posix()}) | `{receipt_hash}` |", table)
+        for name in ("client.sent", "server.stdout"):
             digest = hashlib.sha256((root / name).read_bytes()).hexdigest()
             self.assertIn(f"| [{name}]({name}) | `{digest}` |", table)
         for name, field in (("client.sent", "request_sha256"), ("server.stdout", "stdout_sha256")):
