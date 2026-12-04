@@ -3,7 +3,8 @@
 #
 # The canary is only worth its run if the run can fail: the canary step must execute the runner
 # exactly, unconditionally and without a swallowed exit code, against packages installed from the
-# lockfile and an assay built from the locked tree; and Dependabot must keep moving the client.
+# lockfile and an assay built from the locked tree; the server canary likewise against an
+# assay-mcp-server built from the locked tree; and Dependabot must keep moving the client.
 # Each claim is read from the parsed documents, never from text, and every rule has a mutation
 # below that must make it fail.
 set -euo pipefail
@@ -51,6 +52,24 @@ expected_pin_test = {
 }
 fail!('pin example tests must use the explicit bash step without overrides') unless pin_test == expected_pin_test
 fail!('pin example tests must follow dependency installation') unless steps.index(pin_test) > steps.index(install)
+# The server canary drives assay-mcp-server built from the locked tree with the pinned client in
+# the legacy, auto and 2026-07-28 pin modes. Same executable-shape binding as the pin test.
+server_build = exactly_one(steps, 'cargo build --locked -p assay-mcp-server --bin assay-mcp-server')
+expected_server_build = {
+  'name' => 'Build assay-mcp-server',
+  'shell' => 'bash',
+  'run' => 'cargo build --locked -p assay-mcp-server --bin assay-mcp-server',
+}
+fail!('the server build must use the explicit bash step without overrides') unless server_build == expected_server_build
+server_canary = exactly_one(steps, 'node scripts/ci/mcp-client-canary/server-canary.mjs')
+expected_server_canary = {
+  'name' => 'Run the server canary',
+  'shell' => 'bash',
+  'run' => 'node scripts/ci/mcp-client-canary/server-canary.mjs',
+}
+fail!('the server canary must use the explicit bash step without overrides') unless server_canary == expected_server_canary
+server_order = [steps.index(install), steps.index(server_build), steps.index(server_canary)]
+fail!('npm ci, the server build and the server canary must run in that order') unless server_order == server_order.sort && server_order.uniq.length == 3
 build = exactly_one(steps, 'cargo build --locked -p assay-cli --bin assay')
 canary = exactly_one(steps, 'node scripts/ci/mcp-client-canary/canary.mjs --binary head --binary release')
 fail!('the canary must be the last step') unless steps.last.equal?(canary)
@@ -73,7 +92,7 @@ fail!('build, release install and canary must run in that order') unless order =
 on = wf['on'] || wf[true]
 fail!('the canary needs a schedule') unless on.is_a?(Hash) && on['schedule'].is_a?(Array) && !on['schedule'].empty?
 pr_paths = on.dig('pull_request', 'paths') || []
-['scripts/ci/mcp-client-canary/**', 'crates/assay-core/src/mcp/**', 'docs/guides/editor-mcp-recipe.md', 'docs/guides/print-tool-pin.mjs', 'docs/guides/own-server-pins.md'].each do |p|
+['scripts/ci/mcp-client-canary/**', 'crates/assay-core/src/mcp/**', 'crates/assay-mcp-server/src/**', 'tests/fixtures/mcp/**', 'docs/guides/editor-mcp-recipe.md', 'docs/guides/print-tool-pin.mjs', 'docs/guides/own-server-pins.md'].each do |p|
   fail!("pull_request paths must include #{p}") unless pr_paths.include?(p)
 end
 updates = Psych.safe_load_file(dependabot_path, aliases: false).fetch('updates')
@@ -115,6 +134,12 @@ PY
 }
 expect_fail() {
   local label="$1" workflow="$2" dependabot="${3:-${DEPENDABOT}}"
+  # A mutation whose anchor was not found writes no file; refusing it here keeps a missing file
+  # from reading as a caught mutation.
+  if [ ! -f "${workflow}" ] || [ ! -f "${dependabot}" ]; then
+    echo "FAIL: mutation '${label}' produced no document (anchor not found)" >&2
+    exit 1
+  fi
   if validate "${workflow}" "${dependabot}" "${FIXTURE}" 2>/dev/null; then
     echo "FAIL: mutation '${label}' was not caught" >&2
     exit 1
@@ -163,6 +188,28 @@ expect_fail 'pin example test skipped' "$(mutate pin-skip '      - name: Test th
 ' '      - name: Test the pin-extraction example
         if: false
 ')"
+server_canary_run='node scripts/ci/mcp-client-canary/server-canary.mjs'
+expect_fail 'server canary omitted' "$(mutate server-omit "run: ${server_canary_run}" "run: echo skipped")"
+expect_fail 'server canary failure swallowed' "$(mutate server-swallow "run: ${server_canary_run}" "run: ${server_canary_run} || true")"
+expect_fail 'server canary skipped' "$(mutate server-skip '      - name: Run the server canary
+' '      - name: Run the server canary
+        if: false
+')"
+expect_fail 'server canary continue-on-error' "$(mutate server-coe '      - name: Run the server canary
+' '      - name: Run the server canary
+        continue-on-error: true
+')"
+expect_fail 'server canary made inert by its shell' "$(mutate server-shell '      - name: Run the server canary
+        shell: bash
+' '      - name: Run the server canary
+        shell: echo {0}
+')"
+expect_fail 'unlocked server build' "$(mutate server-unlocked 'cargo build --locked -p assay-mcp-server' 'cargo build -p assay-mcp-server')"
+expect_fail 'server source dropped from pull_request paths' "$(mutate server-paths '      - "crates/assay-mcp-server/src/**"
+      - "tests/fixtures/mcp/**"
+      - "Cargo.lock"
+  push:' '      - "Cargo.lock"
+  push:')"
 # Positive controls: the explicit shell remains authoritative when defaults differ.
 # These controls concern the pin-test step, not execution of other workflow steps.
 validate "$(mutate workflow-default-shell 'permissions:
@@ -177,4 +224,4 @@ validate "$(mutate job-default-shell '    timeout-minutes: 45
       run:
         shell: echo {0}
 ')" "${DEPENDABOT}" "${FIXTURE}"
-echo "mcp-client-canary contract: ok (20 mutations caught, 2 shell-precedence controls passed)"
+echo "mcp-client-canary contract: ok (27 mutations caught, 2 shell-precedence controls passed)"
