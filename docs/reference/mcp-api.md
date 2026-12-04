@@ -9,8 +9,8 @@ Stdio invalid JSON lines are ignored and produce no JSON-RPC response; the
 server continues to the next line. On a valid `tools/call`, missing or malformed tool arguments
 are not a distinct client error: they are published as the
 fixed outer-dispatch payload `E_INTERNAL` / `Tool execution failed` with
-`allowed: false` and `isError: true`. `ping` is answered with an empty result
-(`{}`). Unknown JSON-RPC methods remain protocol error `-32601`.
+`allowed: false` and `isError: true`. In the handshake-era protocol, a `ping` request
+receives an empty result (`{}`). Unknown JSON-RPC methods return protocol error `-32601`.
 
 Before any method runs, two more checks apply. A request whose `jsonrpc` member is not exactly
 `"2.0"` is protocol error `-32600` (`Invalid Request`). A request whose declared revision
