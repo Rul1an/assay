@@ -12,6 +12,12 @@ const CURSOR_INTERMEDIATE_VERSION: &str = "2025-06-18";
 /// Independent of the negotiation table so deleting a row fails this set comparison.
 const EXPECTED_ECHOED_REVISIONS: &[&str] = &["2024-11-05", "2025-06-18", "2025-11-25"];
 
+/// Every revision the server serves: the handshake revisions it echoes, then 2026-07-28, which
+/// has no handshake and is served per request (#2483 slice B). Written out, not read from the
+/// production constant, so a revision dropped from either arm fails a comparison.
+const EXPECTED_SUPPORTED_REVISIONS: &[&str] =
+    &["2024-11-05", "2025-06-18", "2025-11-25", "2026-07-28"];
+
 const PRODUCTION_TOOL_NAMES: &[&str] = &[
     "assay_check_args",
     "assay_check_sequence",
@@ -26,11 +32,10 @@ const PRODUCTION_TOOL_NAMES: &[&str] = &[
 ///
 /// This lives in an integration test because that compiles as a separate crate: a unit test
 /// inside `server.rs` still sees the item after a `pub` is dropped, so it could not fail on the
-/// visibility half of the contract. The `allow` is the assertion -- the item is deprecated
-/// precisely because this crate does not implement the revision it names.
+/// visibility half of the contract. The constant now names a revision the server serves, so it is
+/// no longer deprecated.
 #[test]
-#[allow(deprecated)]
-fn deprecated_modern_protocol_version_stays_publicly_reachable() {
+fn modern_protocol_version_stays_publicly_reachable() {
     assert_eq!(
         assay_mcp_server::server::MODERN_PROTOCOL_VERSION,
         "2026-07-28"
@@ -336,7 +341,7 @@ fn ping_keeps_the_revision_gate_and_the_notification_rule() {
         ping_request(
             serde_json::json!(2),
             Some(serde_json::json!({
-                "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" }
+                "_meta": { "io.modelcontextprotocol/protocolVersion": "2099-01-01" }
             })),
         ),
     ];
@@ -351,8 +356,10 @@ fn ping_keeps_the_revision_gate_and_the_notification_rule() {
     assert!(parsed[0].get("result").is_none());
 }
 
+/// 2026-07-28 requires the client's capabilities in every request's `_meta`. A request declaring
+/// the revision without them is invalid params, not served and not refused as an unknown version.
 #[test]
-fn a_modern_revision_claim_is_refused_with_the_legacy_set() {
+fn a_modern_revision_claim_without_client_capabilities_is_invalid_params() {
     let request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -361,21 +368,14 @@ fn a_modern_revision_claim_is_refused_with_the_legacy_set() {
     });
     let output = run_session(&[request]);
     let response = responses(&output).pop().expect("tools/list response");
-    assert_eq!(response["error"]["code"].as_i64(), Some(-32022));
-    assert_eq!(response["error"]["data"]["requested"], "2026-07-28");
-    assert_eq!(
-        response["error"]["data"]["supported"],
-        serde_json::json!(EXPECTED_ECHOED_REVISIONS)
-    );
+    assert_eq!(response["error"]["code"].as_i64(), Some(-32602));
     assert!(response.get("result").is_none());
 }
 
-/// The wire model is deliberately independent from the legacy server's accepted set.
-///
-/// Adding the modeled revision to `LegacyProtocolVersion::ALL` turns the response into a success
-/// and makes this test fail. That is the #2483 negotiation/advertisement tripwire.
+/// The wire model in assay-core and the server agree: a request the model validates is one the
+/// built binary serves, with the release tool list.
 #[test]
-fn the_modeled_revision_is_validated_but_not_advertised() {
+fn the_modeled_revision_is_validated_and_served() {
     let request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -389,20 +389,19 @@ fn the_modeled_revision_is_validated_but_not_advertised() {
     });
     assert_eq!(validate_request_metadata(&request), Ok(()));
     assert!(!EXPECTED_ECHOED_REVISIONS.contains(&MODELED_PROTOCOL_VERSION));
+    assert!(EXPECTED_SUPPORTED_REVISIONS.contains(&MODELED_PROTOCOL_VERSION));
 
     let response = responses(&run_session(&[request]))
         .pop()
-        .expect("refusal response");
-    assert_eq!(response["error"]["code"].as_i64(), Some(-32022));
-    assert_eq!(
-        response["error"]["data"]["requested"],
-        MODELED_PROTOCOL_VERSION
-    );
-    assert_eq!(
-        response["error"]["data"]["supported"],
-        serde_json::json!(EXPECTED_ECHOED_REVISIONS)
-    );
-    assert!(response.get("result").is_none());
+        .expect("tools/list response");
+    assert!(response.get("error").is_none(), "{response}");
+    let names: Vec<&str> = response["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, PRODUCTION_TOOL_NAMES);
 }
 
 /// A revision this server does not implement is refused by name, with the set it does implement.
@@ -427,7 +426,7 @@ fn an_unimplemented_revision_is_refused_with_the_supported_set() {
         .expect("supported set");
     assert!(supported.iter().any(|v| v == "2024-11-05"));
     assert!(supported.iter().any(|v| v == LATEST_LEGACY_VERSION));
-    assert!(!supported.iter().any(|v| v == "2026-07-28"));
+    assert!(supported.iter().any(|v| v == "2026-07-28"));
     assert!(response.get("result").is_none());
 }
 
@@ -557,7 +556,7 @@ fn negotiation_table_echoes_supported_set_and_falls_back_for_unknown_modern() {
     assert_eq!(refused["error"]["code"].as_i64(), Some(-32022));
     assert_eq!(
         refused["error"]["data"]["supported"],
-        serde_json::json!(EXPECTED_ECHOED_REVISIONS),
-        "-32022 data.supported must equal the revisions that echo"
+        serde_json::json!(EXPECTED_SUPPORTED_REVISIONS),
+        "-32022 data.supported must equal the revisions that echo, then 2026-07-28"
     );
 }
