@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [8.1.1] - 2026-12-04
+
+### Fixed
+
+- Every DSSE envelope verifier accepts standard or URL-safe base64 in `payload` and `sig`, as the
+  DSSE protocol requires, through one shared reader, `assay_common::dsse::decode_base64` (#3747).
+  This covers attestations, pack and leaf-key signatures, SLSA provenance, the DSSE fields of a
+  Sigstore bundle and the run-end seal. A URL-safe envelope was refused before, and inside a
+  Sigstore bundle its payload was read as empty. Unpadded and mixed-alphabet input stay refused.
+  Tool and mandate signatures keep the standard alphabet their specifications require.
+- `install.sh` installs `assay-mcp-server` beside `assay` from the same verified archive (#3748).
+  It prepares both binaries before activating either. It refuses an archive from v6.9.0 or later
+  that lacks the server, before changing anything. For earlier releases it installs `assay` alone
+  and says why the server was not installed.
+- From this release, the release documentation lists `assay-mcp-server` as installed by the Unix
+  installer on the four Unix targets (Windows stays a manual step), and the post-publication check
+  compares the installed server with the archive member (#3750).
+- `pin-project-lite` moves to 0.2.19 because 0.2.17 was yanked (#3743).
+
+### Documentation
+
+- The pack documentation no longer describes registry and BYOS pack sources that the CLI does not
+  resolve (#3740).
+- The plugin's data-handling notes describe Assay 8.1.0 (#3746). The product capability rows name
+  the published v8.1.0 artifacts (#3745), and the install pins point at v8.1.0 (#3741).
+
 ## [8.1.0] - 2026-12-02
 
 ### Security
