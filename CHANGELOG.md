@@ -12,9 +12,12 @@ All notable changes to this project will be documented in this file.
   `assay-mcp-server`, list its six tools and call them. Clients using the
   existing initialize handshake can still negotiate `2025-11-25` (#3756).
 - The enforcing MCP proxy forwards modern discovery and uses the revision of
-  each list request to read its reply. A client can supply the catalogue or
-  the proxy can fetch it before deciding a call. A partial catalogue or a
-  paging chain that switches revision cannot authorize a classified call (#3757).
+  each list request to read its reply. The proxy observes the upstream catalogue
+  when the client requests it, or fetches it privately before deciding a call.
+  An incomplete catalogue or a paging chain that switches between legacy and
+  modern page formats cannot authorize a classified call (#3757).
+- Rust callers can validate a list reply against its request metadata with
+  `assay_core::mcp::unique_json::live_list_page_for` (#3757).
 
 ### Development
 
