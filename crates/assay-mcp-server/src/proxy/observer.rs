@@ -17,26 +17,20 @@ const HEALTH_SCHEMA: &str = "assay.proxy_observation_health.v0";
 
 /// Page grammar for this request. A private list never inherits caller credentials or metadata.
 pub(super) fn catalog_revision(frame: &Value) -> RequestMetadata {
-    match observe_request_params(frame.get("params")) {
-        RequestMetadata::Absent => RequestMetadata::Absent,
-        RequestMetadata::Present(version) if version == modern_wire::MODERN_PROTOCOL_VERSION => {
-            if modern_wire::validate_request_metadata(frame).is_ok() {
-                RequestMetadata::Present(version)
-            } else {
-                RequestMetadata::Malformed
-            }
-        }
-        RequestMetadata::Present(version)
-            if assay_mcp_server::server::ACCEPTED_PROTOCOL_VERSIONS.contains(&version.as_str()) =>
-        {
-            RequestMetadata::Absent
-        }
-        #[expect(
-            clippy::wildcard_enum_match_arm,
-            reason = "unknown metadata cannot establish a catalogue"
-        )]
-        _ => RequestMetadata::Malformed,
+    let observed = observe_request_params(frame.get("params"));
+    if observed == RequestMetadata::Absent {
+        return RequestMetadata::Absent;
     }
+    if let RequestMetadata::Present(version) = observed {
+        if version == modern_wire::MODERN_PROTOCOL_VERSION {
+            if modern_wire::validate_request_metadata(frame).is_ok() {
+                return RequestMetadata::Present(version);
+            }
+        } else if assay_mcp_server::server::ACCEPTED_PROTOCOL_VERSIONS.contains(&version.as_str()) {
+            return RequestMetadata::Absent;
+        }
+    }
+    RequestMetadata::Malformed
 }
 
 #[derive(Default)]
