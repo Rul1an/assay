@@ -28,7 +28,7 @@ CAPABILITY_FIELDS = {
 CLAIM_FIELDS = {"id", "axis", "proofs", "gap"}
 GAP_FIELDS = {"issue"}
 PROOF_FIELDS = {"kind", "url", "run_id", "commit_sha", "digest", "artifact"}
-PROOF_KIND_VALUES = {"release-asset", "github-actions-artifact"}
+PROOF_KIND_VALUES = {"release-asset", "github-actions-artifact", "repository-receipt"}
 ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 COMMIT_SHA_PATTERN = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -152,6 +152,14 @@ def validate_proof(proof: object, claim_id: str) -> dict:
     )
     if proof["kind"] not in PROOF_KIND_VALUES:
         raise ValueError(f"claim {claim_id} proof has unknown kind")
+    if proof["kind"] == "repository-receipt":
+        artifact = proof.get("artifact")
+        if not isinstance(artifact, str) or not re.fullmatch(
+            r"docs/experiments/(?:[A-Za-z0-9][A-Za-z0-9._-]*/)+receipt\.json", artifact
+        ):
+            raise ValueError(f"claim {claim_id} repository receipt requires a docs/experiments receipt path")
+        if set(proof) != {"kind", "artifact", "digest"}:
+            raise ValueError(f"claim {claim_id} repository receipt requires only its path and digest")
     if "run_id" in proof:
         run_id = proof["run_id"]
         if not isinstance(run_id, int) or isinstance(run_id, bool) or run_id <= 0:
@@ -344,6 +352,10 @@ def render_proof(manifest: dict) -> str:
                 lines.append(f"- Gap issue: `#{claim['gap']['issue']}`")
             else:
                 for proof in claim["proofs"]:
+                    if proof["kind"] == "repository-receipt":
+                        path = proof["artifact"]
+                        lines.append(f"- Repository receipt: [{path}](../../{path}), `{proof['digest']}`")
+                        continue
                     field_names = {
                         "release-asset": {
                             "artifact": "release_asset",

@@ -1,10 +1,5 @@
-//! Activation gate for MCP 2026-07-28 (#2483 slice B).
-//!
-//! Production serves the revision: the public stdio loop routes a request that declares it to
-//! the stateless adapter. The published capability rows describe released artifacts, so they
-//! keep the ceiling of the release they name until a release carries the revision and its
-//! evidence (#2483 slice D). These tests pin both halves, and pair the adapter in process with
-//! the built binary on the same requests.
+//! Keep the negotiated revisions, released stdio observation and historical golden path distinct.
+//! Pair the adapter in process with the built binary on the same requests.
 
 use assay_mcp_server::modern_adapter::{
     serve, CachePolicy, StatelessAdapter, CACHE_SCOPE, CACHE_TTL_MS, ERROR_INVALID_PARAMS,
@@ -15,6 +10,7 @@ use assay_mcp_server::server::{
 };
 use assay_mcp_server::tools::{list_tools, ToolContext};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -131,9 +127,33 @@ fn public_capabilities() -> Value {
         .unwrap_or_else(|error| panic!("public capability JSON: {error}; {ACTIVATION_GUIDANCE}"))
 }
 
-/// Production must serve the modern revision. The published rows are a claim about released
-/// artifacts, so until a release carries the revision with its evidence they must not name it:
-/// a ceiling, not a mirror of HEAD.
+const RELEASE_PROOF: &str = "../../docs/experiments/published-mcp-server-v8.2.0";
+
+fn released_server_claim_matches(row: &Value) -> bool {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(RELEASE_PROOF);
+    let raw = std::fs::read(path.join("receipt.json")).unwrap();
+    let receipt: Value = serde_json::from_slice(&raw).expect("published server receipt");
+    let measurement = json!({
+        "kind": "repository-receipt", "artifact": "docs/experiments/published-mcp-server-v8.2.0/receipt.json",
+        "digest": format!("sha256:{}", hex::encode(Sha256::digest(&raw)))
+    });
+    let digest = format!("sha256:{}", receipt["archive_sha256"].as_str().unwrap());
+    let expected = json!({
+        "kind": "release-asset",
+        "artifact": receipt["archive"],
+        "commit_sha": receipt["sha"],
+        "digest": digest,
+        "run_id": 47381941363_u64
+    });
+    row["claims"].as_array().is_some_and(|claims| {
+        claims.iter().any(|claim| {
+            claim["id"] == "v8-2-0-modern-stdio-download"
+                && claim["axis"] == "observation"
+                && claim["proofs"] == json!([expected, measurement])
+        })
+    })
+}
+
 fn activation_gate(accepted: &[&str], capabilities: &Value) -> Result<(), String> {
     let fail = |reason: &str| format!("{reason}; {ACTIVATION_GUIDANCE}");
     if !accepted.contains(&MODERN_PROTOCOL_VERSION) || !accepted.contains(&LATEST_LEGACY_VERSION) {
@@ -158,6 +178,7 @@ fn activation_gate(accepted: &[&str], capabilities: &Value) -> Result<(), String
             .and_then(Value::as_array)
             .filter(|versions| !versions.is_empty())
             .ok_or_else(|| fail(&format!("{id}: protocol_versions must be a nonempty array")))?;
+        let mut modern_count = 0;
         for version in versions {
             for field in ["protocol", "version", "transport"] {
                 if version
@@ -170,10 +191,22 @@ fn activation_gate(accepted: &[&str], capabilities: &Value) -> Result<(), String
                 }
             }
             if version["version"] == MODERN_PROTOCOL_VERSION {
+                modern_count += 1;
+                if version["protocol"] != "mcp" || version["transport"] != "stdio" {
+                    return Err(fail(&format!("{id}: modern evidence covers MCP stdio")));
+                }
+            }
+        }
+        if id == "published-mcp-server" {
+            if modern_count != 1 || !released_server_claim_matches(row) {
                 return Err(fail(&format!(
-                    "{id}: a published row names modern before a release carries it"
+                    "{id}: expected one released modern stdio observation"
                 )));
             }
+        } else if modern_count != 0 {
+            return Err(fail(&format!(
+                "{id}: historical golden path predates modern stdio"
+            )));
         }
     }
     Ok(())
@@ -207,7 +240,7 @@ fn activation_gate_rejects_production_without_either_era() {
 }
 
 #[test]
-fn activation_gate_rejects_a_published_row_naming_modern_in_either_row() {
+fn activation_gate_rejects_unproven_or_duplicate_modern_revisions() {
     for id in ["published-mcp-server", "published-release-golden-path"] {
         let mut capabilities = public_capabilities();
         let row = capabilities["capabilities"]
@@ -224,6 +257,69 @@ fn activation_gate_rejects_a_published_row_naming_modern_in_either_row() {
             }));
         assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &capabilities, id);
     }
+}
+
+#[test]
+fn modern_release_claim_requires_the_measured_archive() {
+    let mut capabilities = public_capabilities();
+    let row = capabilities["capabilities"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["id"] == "published-mcp-server")
+        .unwrap();
+    let claim = row["claims"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|c| c["id"] == "v8-2-0-modern-stdio-download")
+        .unwrap();
+    claim["proofs"][0]["digest"] = json!("sha256:wrong");
+    assert_activation_gate_rejects(
+        ACCEPTED_PROTOCOL_VERSIONS,
+        &capabilities,
+        "published-mcp-server",
+    );
+}
+
+#[test]
+fn released_modern_wire_records_the_server_catalog_and_cache_policy() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(RELEASE_PROOF);
+    let receipt: Value =
+        serde_json::from_slice(&std::fs::read(path.join("receipt.json")).unwrap()).unwrap();
+    let wire = &receipt["six_tools"];
+    for (name, field) in [
+        ("client.sent", "request_sha256"),
+        ("server.stdout", "stdout_sha256"),
+    ] {
+        assert_eq!(
+            hex::encode(Sha256::digest(std::fs::read(path.join(name)).unwrap())),
+            wire[field]
+        );
+    }
+    let bytes = std::fs::read_to_string(path.join("server.stdout")).unwrap();
+    let responses: Vec<Value> = bytes
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let result = |id: u64| &responses.iter().find(|r| r["id"] == id).unwrap()["result"];
+    for id in [100, 101] {
+        assert_eq!(result(id)["resultType"], "complete");
+        assert_eq!(result(id)["ttlMs"], 0);
+        assert_eq!(result(id)["cacheScope"], "private");
+        assert_eq!(
+            result(id)["_meta"]["io.modelcontextprotocol/serverInfo"],
+            json!({"name": "assay-mcp-server", "version": "8.2.0"})
+        );
+    }
+    let names: Vec<_> = result(101)["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| &tool["name"])
+        .collect();
+    assert_eq!(json!(names), wire["order"]);
+    assert_eq!(names.len(), 6);
 }
 
 #[test]

@@ -202,7 +202,7 @@ repos:
         entry: python3 scripts/ci/test-generate-product-capabilities.py
         language: system
         pass_filenames: false
-        files: ^(scripts/(ci/test-generate-product-capabilities|docs/generate-product-capabilities)\.py|docs/data/product-capabilities\.v0\.json|docs/(reference/product-support|generated/product-claim-proof)\.md)$
+        files: ^(scripts/(ci/test-generate-product-capabilities|docs/generate-product-capabilities)\.py|docs/data/product-capabilities\.v0\.json|docs/(reference/product-support|generated/product-claim-proof)\.md|docs/experiments/published-mcp-server-v8\.2\.0/.*)$
 
       - id: crate-deps-generator-contract
         name: Crate-deps generator pipefail membership contract
