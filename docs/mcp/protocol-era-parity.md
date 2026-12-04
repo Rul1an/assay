@@ -121,7 +121,7 @@ The one change a legacy client can see is that a `-32022` refusal now lists `202
 the supported revisions. Under `2026-07-28`, `ping` and `initialize` are `-32601` because that
 revision removed them.
 
-Published releases up to and including 8.1.1 refuse `_meta: 2026-07-28` with `-32022`. The
+Assay v8.1.1 refuses `_meta: 2026-07-28` with `-32022`. The
 published capability rows describe released artifacts, so they name the revision only once a
 release carries it with its evidence.
 

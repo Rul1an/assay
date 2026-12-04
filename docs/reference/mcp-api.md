@@ -32,7 +32,7 @@ answers `server/discover` (offering `2026-07-28`), `tools/list` and `tools/call`
 `ttlMs: 0` and `cacheScope: "private"`: nothing is cached across requests or principals. The
 tools and their results are the same as on the handshake-era wire.
 
-Published releases up to and including 8.1.1 refuse `2026-07-28` with `-32022`.
+Assay v8.1.1 refuses `2026-07-28` with `-32022`.
 
 ### Error Shape
 
@@ -130,10 +130,12 @@ constraints. Live tool call argument strings and member names must be NUL-free.
 
 ### Live catalog observations
 
-The live pin check uses a complete sequence of legacy `tools/list` pages.
-A `nextCursor` string, including the empty string, signals another page.
-Only a terminal page with the cursor omitted can complete the sequence.
+The wrapper checks a tool against its configured pin using a complete sequence
+of valid `tools/list` pages. It reads each reply using the revision declared by the
+matching request. For `2026-07-28`, each page must report
+`resultType: "complete"` and valid `ttlMs` and `cacheScope` values.
+Those fields in a reply to a legacy request invalidate the observation.
 
-A server using the 2026-07-28 list format sends `resultType`, `ttlMs` and
-`cacheScope`. The live observer currently cannot renew a pin from that
-format. This limits live enforcement even when the server response is valid.
+In both formats, a `nextCursor` string, including the empty string, signals
+another page. Only a terminal page with the cursor omitted can complete the
+sequence.

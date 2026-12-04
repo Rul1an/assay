@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [8.2.0] - 2026-12-04
+
+### Added
+
+- Clients that request MCP revision `2026-07-28` over stdio can discover
+  `assay-mcp-server`, list its six tools and call them. Clients using the
+  existing initialize handshake can still negotiate `2025-11-25` (#3756).
+- The enforcing MCP proxy forwards modern discovery and uses the revision of
+  each list request to read its reply. The proxy observes the upstream catalogue
+  when the client requests it, or fetches it privately before deciding a call.
+  An incomplete catalogue or a paging chain that switches between legacy and
+  modern page formats cannot authorize a classified call (#3757).
+- Rust callers can validate a list reply against its request metadata with
+  `assay_core::mcp::unique_json::live_list_page_for` (#3757).
+
+### Development
+
+- The main performance workflow retains the Criterion samples and estimates
+  for the sr/wc benchmark so its advisory result can be checked (#3755).
+
 ## [8.1.1] - 2026-12-04
 
 ### Fixed
