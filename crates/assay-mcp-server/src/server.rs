@@ -38,23 +38,17 @@ pub(crate) fn next_rid() -> String {
     format!("r-{n:06}")
 }
 
-/// MCP revision `2026-07-28`, which `assay-mcp-server` does not implement.
+/// MCP revision `2026-07-28`, served statelessly by [`crate::modern_adapter`].
 ///
-/// Retained at its 5.0.0 path, type, and value only so that code compiled against
-/// `assay-mcp-server` 5.0.0 keeps compiling. It is an API compatibility artifact, not a capability
-/// claim: the constant is absent from the accepted version set, is never advertised on the wire,
-/// and no accept or dispatch path reads it. A request declaring `2026-07-28` in `_meta` is refused
-/// with a typed `-32022` before dispatch, and `server/discover`, which that revision makes
-/// mandatory, returns `-32601`.
-#[deprecated(
-    note = "assay-mcp-server does not implement MCP revision 2026-07-28; this constant is retained only for API compatibility with 5.0.0"
-)]
+/// A request that declares this revision in `_meta["io.modelcontextprotocol/protocolVersion"]`
+/// is routed to that arm by [`handle_line`]; every other request keeps the legacy dispatch.
 pub const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 
 /// `UnsupportedProtocolVersionError`, per the 2026-07-28 versioning spec.
 pub const ERROR_UNSUPPORTED_PROTOCOL_VERSION: i32 = -32022;
 
-/// JSON-RPC `Method not found`. `server/discover` stays on this code while the gate is closed.
+/// JSON-RPC `Method not found`. A `server/discover` that declares no revision is a legacy
+/// request, and legacy has no such method, so it answers this code.
 pub const ERROR_METHOD_NOT_FOUND: i32 = -32601;
 
 /// JSON-RPC `Invalid Request`: the line is a request, but not a JSON-RPC 2.0 one.
@@ -70,14 +64,24 @@ const JSONRPC_VERSION: &str = "2.0";
 /// `params._meta` that is not an object, or a version that is not a calendar-date string.
 const DATA_KIND_MALFORMED_REQUEST_METADATA: &str = "malformed_request_metadata";
 
-/// Every protocol revision this server accepts on the public wire, oldest to newest.
-///
-/// Independent of [`MODERN_PROTOCOL_VERSION`]. Adding that name here is the #2483 tripwire.
+/// Every protocol revision this server accepts on the public wire, oldest to newest: the three
+/// handshake-era revisions and [`MODERN_PROTOCOL_VERSION`]. A `-32022` refusal lists exactly
+/// this set as `supported`.
 pub const ACCEPTED_PROTOCOL_VERSIONS: &[&str] = &[
     LegacyProtocolVersion::V2024_11_05.as_str(),
     LegacyProtocolVersion::V2025_06_18.as_str(),
     LegacyProtocolVersion::V2025_11_25.as_str(),
+    MODERN_PROTOCOL_VERSION,
 ];
+
+/// Which arm serves a request, from the revision it declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeclaredEra {
+    /// No declared revision, or one of the handshake-era revisions.
+    Legacy,
+    /// [`MODERN_PROTOCOL_VERSION`]: served by [`crate::modern_adapter`].
+    Modern,
+}
 
 /// Why a request was refused for the revision it declared, before any method ran.
 #[derive(Debug)]
@@ -100,7 +104,7 @@ impl RevisionRefusal {
                 "unsupported protocol version".to_string(),
                 serde_json::json!({
                     "requested": requested,
-                    "supported": LegacyProtocolVersion::supported(),
+                    "supported": ACCEPTED_PROTOCOL_VERSIONS,
                 }),
             ),
             // Value-free: a fixed message and kind, nothing from the request.
@@ -114,30 +118,36 @@ impl RevisionRefusal {
     }
 }
 
-/// Read the revision a request declared and refuse one this legacy server cannot serve.
+/// Read the revision a request declared: which arm serves it, or why neither may.
 ///
 /// The reading is assay-core's, the same one the proxy applies to the same bytes, so the two
 /// cannot disagree about what a request declared. `params` is the member exactly as it arrived:
 /// `None` only when it was absent, so a `"params": null` reads as malformed, not as absent.
 ///
-/// - Absent: served, as every legacy request without `_meta` always was.
-/// - Present and one of [`ACCEPTED_PROTOCOL_VERSIONS`]: served.
+/// - Absent: legacy, as every request without `_meta` always was.
+/// - Present and a handshake-era revision: legacy.
+/// - Present and [`MODERN_PROTOCOL_VERSION`]: the modern arm.
 /// - Present and any other date: `-32022`.
 /// - Malformed (a `params` or `_meta` that is not an object, or a version that is not a
-///   calendar-date string): `-32602`, and never served as legacy.
-fn check_request_version(params: Option<&Value>) -> Result<(), RevisionRefusal> {
+///   calendar-date string): `-32602`, and never served by either arm.
+///
+/// The stdio loop reads a planned `tools/call` through this same function to decide how to
+/// finish its result, so the planning and the finishing cannot disagree about the era.
+fn check_request_version(params: Option<&Value>) -> Result<DeclaredEra, RevisionRefusal> {
     use assay_core::mcp::{observe_request_params, RequestMetadata};
 
     match observe_request_params(params) {
-        RequestMetadata::Absent => Ok(()),
+        RequestMetadata::Absent => Ok(DeclaredEra::Legacy),
         RequestMetadata::Present(requested) => {
             if LegacyProtocolVersion::parse(&requested).is_some() {
-                Ok(())
+                Ok(DeclaredEra::Legacy)
+            } else if requested == MODERN_PROTOCOL_VERSION {
+                Ok(DeclaredEra::Modern)
             } else {
                 Err(RevisionRefusal::Unsupported(requested))
             }
         }
-        // `Malformed`, and any reading a later assay-core adds: refused, never served as legacy.
+        // `Malformed`, and any reading a later assay-core adds: refused by both arms.
         _ => Err(RevisionRefusal::Unreadable),
     }
 }
@@ -160,10 +170,6 @@ impl LegacyProtocolVersion {
             .iter()
             .copied()
             .find(|version| version.as_str() == requested)
-    }
-
-    fn supported() -> Vec<&'static str> {
-        ACCEPTED_PROTOCOL_VERSIONS.to_vec()
     }
 
     fn negotiate(params: Option<&Value>) -> Result<Self, ()> {
@@ -392,7 +398,10 @@ fn respond_json(resp: JsonRpcResponse) -> String {
 /// single typed parse (which rejects duplicate members), then the
 /// notification skip (absent `id`), then the `jsonrpc == "2.0"` check, then
 /// the revision gate, then dispatch. Both checks after the skip answer every
-/// method alike, `notifications/initialized` with an id included.
+/// method alike, `notifications/initialized` with an id included. The
+/// revision gate also picks the arm: a request declaring
+/// [`MODERN_PROTOCOL_VERSION`] is planned by [`crate::modern_adapter`], every
+/// other served request by the legacy dispatch below.
 pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
     if line.len() > max_msg_bytes {
         tracing::warn!(
@@ -465,9 +474,12 @@ pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
     // with the supported set in `data`, and one it cannot read is refused as invalid params,
     // rather than either being served as whatever the method happens to do -- which is the
     // silent best-effort the 2026-07-28 spec replaced.
-    if let Err(refusal) = check_request_version(req.params.as_ref()) {
-        return LineOutcome::Respond(respond_json(refusal.response(req.response_id())));
-    }
+    let era = match check_request_version(req.params.as_ref()) {
+        Ok(era) => era,
+        Err(refusal) => {
+            return LineOutcome::Respond(respond_json(refusal.response(req.response_id())));
+        }
+    };
 
     // Dispatch. Destructured so the `tools/call` arm can move `params` into
     // the plan while the other arms only need the id.
@@ -475,6 +487,9 @@ pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
         method, params, id, ..
     } = req;
     let response_id = id.clone().flatten();
+    if era == DeclaredEra::Modern {
+        return plan_modern(&method, params, response_id);
+    }
     match method.as_str() {
         "initialize" => match LegacyProtocolVersion::negotiate(params.as_ref()) {
             Ok(version) => LineOutcome::Respond(respond_json(JsonRpcResponse::ok(
@@ -531,6 +546,51 @@ pub fn handle_line(line: &str, max_msg_bytes: usize, rid: &str) -> LineOutcome {
             ERROR_METHOD_NOT_FOUND,
             "Method not found".to_string(),
         ))),
+    }
+}
+
+/// Plan a request that declared [`MODERN_PROTOCOL_VERSION`], through the modern arm's own
+/// planner, and put its answer in the same response envelope the legacy arm uses.
+fn plan_modern(method: &str, params: Option<Value>, response_id: Option<Value>) -> LineOutcome {
+    use crate::modern_adapter::{plan, ModernPlan};
+
+    match plan(method, params.as_ref()) {
+        ModernPlan::Result(result) => {
+            LineOutcome::Respond(respond_json(JsonRpcResponse::ok(response_id, result)))
+        }
+        ModernPlan::Error {
+            code,
+            message,
+            data,
+        } => {
+            let response = match data {
+                Some(data) => {
+                    JsonRpcResponse::error_with_data(response_id, code, message.to_string(), data)
+                }
+                None => JsonRpcResponse::error(response_id, code, message.to_string()),
+            };
+            LineOutcome::Respond(respond_json(response))
+        }
+        ModernPlan::Call(dispatch) => LineOutcome::ExecuteTool(Box::new(ToolCallPlan {
+            response_id,
+            name: dispatch.name,
+            arguments: dispatch.arguments,
+            params,
+        })),
+    }
+}
+
+/// Finish a planned `tools/call`'s `CallToolResult` for the revision its request declared.
+///
+/// The era is read again from the plan's `params` with [`check_request_version`], the function
+/// that planned it, so a plan from the modern arm cannot leave with a legacy result or the other
+/// way round.
+fn finish_tool_result(plan: &ToolCallPlan, result: Value) -> Value {
+    match check_request_version(plan.params.as_ref()) {
+        Ok(DeclaredEra::Modern) => crate::modern_adapter::complete_call(result),
+        // A plan only exists past the revision gate, so a refusal cannot occur here; the legacy
+        // result is the one the loop always sent.
+        _ => result,
     }
 }
 
@@ -747,6 +807,7 @@ impl Server {
             // A planned `tools/call` for a known tool. Envelope classification already
             // happened in `handle_line`; the executor runs the validated plan as it stands.
             let result = execute_tool_call(&ctx, &plan, &rid, line.len()).await?;
+            let result = finish_tool_result(&plan, result);
             let ToolCallPlan { response_id, .. } = *plan;
             let resp = JsonRpcResponse::ok(response_id, result);
 
@@ -958,17 +1019,16 @@ pub(crate) mod claims_boundary_tests {
         }
     }
 
+    /// The accepted set is the legacy enum followed by the modern revision, and nothing else, so
+    /// a `-32022` refusal's `supported` names exactly the revisions the two arms serve.
     #[test]
-    fn accepted_protocol_versions_match_the_legacy_enum() {
-        let from_enum: Vec<&str> = LegacyProtocolVersion::ALL
+    fn accepted_protocol_versions_are_the_legacy_enum_then_the_modern_revision() {
+        let mut expected: Vec<&str> = LegacyProtocolVersion::ALL
             .iter()
             .map(|version| version.as_str())
             .collect();
-        assert_eq!(from_enum, super::ACCEPTED_PROTOCOL_VERSIONS);
-        #[allow(deprecated)]
-        {
-            assert!(!super::ACCEPTED_PROTOCOL_VERSIONS.contains(&super::MODERN_PROTOCOL_VERSION));
-        }
+        expected.push(super::MODERN_PROTOCOL_VERSION);
+        assert_eq!(expected, super::ACCEPTED_PROTOCOL_VERSIONS);
     }
 
     #[test]
@@ -1278,15 +1338,24 @@ mod line_handler_tests {
 
     #[test]
     fn tools_list_response_fits_the_fuzz_overhead() {
-        let line = r#"{"jsonrpc":"2.0","method":"tools/list","params":{},"id":1}"#;
-        match handle_line(line, MAX, "test") {
-            LineOutcome::Respond(text) => assert!(
-                text.len() <= MAX_RESPONSE_OVERHEAD_BYTES,
-                "tools/list response ({} bytes) outgrew the fuzz ceiling ({MAX_RESPONSE_OVERHEAD_BYTES})",
-                text.len()
-            ),
-            outcome => panic!("expected tools/list response, got {outcome:?}"),
+        // The legacy list, and the 2026-07-28 list, which adds the cache members and the server
+        // identity under `_meta` to the same tools.
+        for line in [
+            r#"{"jsonrpc":"2.0","method":"tools/list","params":{},"id":1}"#,
+            r#"{"jsonrpc":"2.0","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}},"id":1}"#,
+        ] {
+            match handle_line(line, MAX, "test") {
+                LineOutcome::Respond(text) => {
+                    assert!(text.contains("\"tools\":["), "not a tool list: {text}");
+                    assert!(
+                        text.len() <= MAX_RESPONSE_OVERHEAD_BYTES,
+                        "tools/list response ({} bytes) outgrew the fuzz ceiling ({MAX_RESPONSE_OVERHEAD_BYTES})",
+                        text.len()
+                    );
+                }
+                outcome => panic!("expected tools/list response, got {outcome:?}"),
+            }
+            assert_outcome_eq(line);
         }
-        assert_outcome_eq(line);
     }
 }

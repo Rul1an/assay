@@ -17,7 +17,22 @@ Before any method runs, two more checks apply. A request whose `jsonrpc` member 
 (`_meta["io.modelcontextprotocol/protocolVersion"]`) cannot be read, because `params` or `_meta`
 is not an object or the version is not a calendar-date string, is protocol error `-32602` with
 `data: {"kind": "malformed_request_metadata"}`; a readable revision the server does not support
-remains `-32022`. A notification of either shape gets no response.
+remains `-32022`, whose `data.supported` lists every revision the server serves. A notification
+of either shape gets no response.
+
+### MCP 2026-07-28
+
+A request whose `_meta["io.modelcontextprotocol/protocolVersion"]` is `2026-07-28` is served by
+the stateless arm; every other request keeps the handshake-era dispatch. Each such request must
+also carry `_meta["io.modelcontextprotocol/clientCapabilities"]`, or it is `-32602`. The arm
+answers `server/discover` (offering `2026-07-28`), `tools/list` and `tools/call`; `ping`,
+`initialize` and any other method are `-32601`. Every result carries
+`resultType: "complete"` and the server's name and version under
+`_meta["io.modelcontextprotocol/serverInfo"]`. `server/discover` and `tools/list` also carry
+`ttlMs: 0` and `cacheScope: "private"`: nothing is cached across requests or principals. The
+tools and their results are the same as on the handshake-era wire.
+
+This is the server on main. Published releases up to 8.1.1 refuse `2026-07-28` with `-32022`.
 
 ### Error Shape
 

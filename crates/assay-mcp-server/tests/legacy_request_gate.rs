@@ -7,7 +7,11 @@
 //!   declared revision, all six tools on an allowed, a denied and a failing path, the envelope
 //!   faults, the existing `-32022` and `-32601` refusals, notifications, and the lines that stay
 //!   silent. `session.stdout` is what the binary built from main `7592aa909` wrote for it, with the
-//!   crate version replaced by a placeholder. Any byte that differs fails the test.
+//!   crate version replaced by a placeholder. Any byte that differs fails the test. Serving
+//!   2026-07-28 (#2483 slice B) moved exactly two recorded lines, both answers to a request that
+//!   declares a revision outside the handshake era: the `tools/list` declaring `2026-07-28`
+//!   without client capabilities is now the modern arm's `-32602`, and the `-32022` for
+//!   `2099-01-01` lists `2026-07-28` as supported. Every other line is the 7592aa909 bytes.
 //! - **Named refusals.** A request whose declared revision cannot be read, and a request whose
 //!   `jsonrpc` member is not `"2.0"`, used to be served. Each is now refused with one fixed error,
 //!   and a notification of either shape stays silent.
@@ -401,7 +405,9 @@ fn every_unreadable_revision_shape_is_refused_before_dispatch() {
 }
 
 /// A version that reads as a date keeps the `-32022` refusal with its `requested` echo; only a
-/// version that is not a date moved, from `-32022` to `-32602`.
+/// version that is not a date moved, from `-32022` to `-32602`. `2025-03-26` is a published MCP
+/// revision this server does not implement; `supported` lists every revision it serves,
+/// `2026-07-28` included.
 #[test]
 fn unsupported_dates_keep_32022_and_non_dates_move_to_32602() {
     let output = run_lines(&[
@@ -413,7 +419,7 @@ fn unsupported_dates_keep_32022_and_non_dates_move_to_32602() {
         request(
             json!(2),
             "tools/list",
-            Some(json!({"_meta": {META_KEY: "2026-07-28"}})),
+            Some(json!({"_meta": {META_KEY: "2025-03-26"}})),
         ),
         request(
             json!(3),
@@ -423,12 +429,12 @@ fn unsupported_dates_keep_32022_and_non_dates_move_to_32602() {
     ]);
     let responses = responses(&output);
     assert_eq!(responses.len(), 3, "{responses:?}");
-    for (response, requested) in responses.iter().zip(["2099-01-01", "2026-07-28"]) {
+    for (response, requested) in responses.iter().zip(["2099-01-01", "2025-03-26"]) {
         assert_eq!(response["error"]["code"], -32022, "{response}");
         assert_eq!(response["error"]["data"]["requested"], requested);
         assert_eq!(
             response["error"]["data"]["supported"],
-            json!(["2024-11-05", "2025-06-18", "2025-11-25"])
+            json!(["2024-11-05", "2025-06-18", "2025-11-25", "2026-07-28"])
         );
     }
     assert_malformed_metadata_refusal(&responses[2], &json!(3));
