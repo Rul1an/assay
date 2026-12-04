@@ -54,3 +54,8 @@ scripts/ci/fixtures/published-release-golden-path/v1/harness-manifest.json text 
 
 # Preserve the original release-runner JSON bytes, including Windows line endings.
 docs/experiments/published-journey-v8.0.0/*/*.json -text whitespace=cr-at-eol
+
+# Preserve the measured v8.2.0 stdio receipt and wire bytes on every checkout.
+crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json -text
+docs/experiments/published-mcp-server-v8.2.0/client.sent -text
+docs/experiments/published-mcp-server-v8.2.0/server.stdout -text
