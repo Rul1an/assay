@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [8.2.0] - 2026-12-04
+
+### Added
+
+- Clients that request MCP revision `2026-07-28` over stdio can discover
+  `assay-mcp-server`, list its six tools and call them. Clients using the
+  existing initialize handshake can still negotiate `2025-11-25` (#3756).
+- The enforcing MCP proxy forwards modern discovery and uses the revision of
+  each list request to read its reply. A client can supply the catalogue or
+  the proxy can fetch it before deciding a call. A partial catalogue or a
+  paging chain that switches revision cannot authorize a classified call (#3757).
+
+### Development
+
+- The main performance workflow retains the Criterion samples and estimates
+  for the sr/wc benchmark so its advisory result can be checked (#3755).
+
 ## [8.1.1] - 2026-12-04
 
 ### Fixed
