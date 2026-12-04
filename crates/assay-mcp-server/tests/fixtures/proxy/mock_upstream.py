@@ -162,6 +162,22 @@ def main():
                 _send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
         elif method == "ping":
             _send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        elif method == "server/discover" and MODE.startswith("modern_"):
+            _send({"jsonrpc": "2.0", "id": mid, "result": {
+                "supportedVersions": ["2026-07-28"], "resultType": "complete",
+                "ttlMs": 0, "cacheScope": "private", "capabilities": {"tools": {}},
+                "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "mock-upstream", "version": "1"}},
+            }})
+        elif method == "tools/list" and MODE.startswith("modern_"):
+            meta = msg.get("params", {}).get("_meta", {})
+            if (meta.get("io.modelcontextprotocol/protocolVersion") != "2026-07-28"
+                    or meta.get("io.modelcontextprotocol/clientCapabilities") != {}):
+                _send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32022, "message": "unsupported version"}})
+            else:
+                page = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "tools": _P60A_TOOLS}
+                if MODE == "modern_incomplete":
+                    del page["resultType"]
+                _send({"jsonrpc": "2.0", "id": mid, "result": page})
         elif method == "tools/list":
             _handle_tools_list(mid, (msg.get("params") or {}).get("cursor"))
         elif method == "tools/call":

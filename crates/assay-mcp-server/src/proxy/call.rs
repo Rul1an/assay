@@ -1,3 +1,4 @@
+use assay_core::mcp::RequestMetadata;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{atomic::AtomicU64, Arc};
@@ -33,6 +34,7 @@ impl EnforcementRuntime<'_> {
     async fn effective_observation(
         &self,
         tool: &str,
+        revision: &RequestMetadata,
     ) -> (bool, enforce::ObservedToolDigest, Option<Value>) {
         let client = self.observer.lock().await;
         let private = client.can_establish_privately();
@@ -40,9 +42,9 @@ impl EnforcementRuntime<'_> {
             self.private_observer
                 .lock()
                 .await
-                .effective_tool_observation(tool)
+                .effective_tool_observation(tool, revision)
         } else {
-            client.effective_tool_observation(tool)
+            client.effective_tool_observation(tool, revision)
         };
         (private, digest, annotations)
     }
@@ -63,7 +65,8 @@ pub(super) async fn handle_tools_call<W: AsyncWriteExt + Unpin>(
     let empty = json!({});
     let call_args = v.pointer("/params/arguments").unwrap_or(&empty);
 
-    let (private, observed, _) = runtime.effective_observation(tool_name).await;
+    let revision = super::observer::catalog_revision(v);
+    let (private, observed, _) = runtime.effective_observation(tool_name, &revision).await;
     let mut decision = enforce::decide(
         runtime.policy,
         runtime.baseline,
@@ -78,6 +81,7 @@ pub(super) async fn handle_tools_call<W: AsyncWriteExt + Unpin>(
     let mut run_outcome: Option<EstablishRunOutcome> = None;
     if !decision.allow
         && private
+        && revision != RequestMetadata::Malformed
         && decision.reason == "manifest_current_observation_incomplete"
         && matches!(
             est_action,
@@ -90,6 +94,7 @@ pub(super) async fn handle_tools_call<W: AsyncWriteExt + Unpin>(
             runtime.private_observer,
             runtime.establish_id_counter,
             runtime.establish_budget,
+            &revision,
         )
         .await;
         run_outcome = Some(outcome);
@@ -98,7 +103,8 @@ pub(super) async fn handle_tools_call<W: AsyncWriteExt + Unpin>(
     // Capture ONE effective observation after establish has run or been skipped, and decide the FINAL
     // verdict from it. The tool-annotation carrier reads its declared annotations and digest from this
     // SAME snapshot, so the verdict and the carrier cannot diverge.
-    let (_, eff_digest, eff_annotations) = runtime.effective_observation(tool_name).await;
+    let (_, eff_digest, eff_annotations) =
+        runtime.effective_observation(tool_name, &revision).await;
     decision = enforce::decide(
         runtime.policy,
         runtime.baseline,

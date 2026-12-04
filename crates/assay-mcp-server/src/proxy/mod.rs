@@ -300,12 +300,24 @@ pub async fn run(
                         break;
                     }
                 }
-                Some(method) if ALLOWLIST.contains(&method) => {
+                Some(method)
+                    if ALLOWLIST.contains(&method)
+                        || (mode == Mode::Enforce
+                            && method == "server/discover"
+                            && assay_core::mcp::modern_wire::validate_discover_request(&v)
+                                .is_ok()) =>
+                {
                     if method == "tools/list" {
-                        observer
-                            .lock()
-                            .await
-                            .on_client_tools_list(v.get("id"), v.pointer("/params/cursor"));
+                        let revision = if mode == Mode::Enforce {
+                            observer::catalog_revision(&v)
+                        } else {
+                            assay_core::mcp::RequestMetadata::Absent
+                        };
+                        observer.lock().await.on_client_tools_list(
+                            v.get("id"),
+                            v.pointer("/params/cursor"),
+                            &revision,
+                        );
                     }
                     if io::forward_line(&mut child_stdin, &line).await.is_err() {
                         break;
