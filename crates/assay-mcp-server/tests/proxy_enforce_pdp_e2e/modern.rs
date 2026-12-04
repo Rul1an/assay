@@ -1,5 +1,8 @@
 use crate::support::*;
+use assay_common::limits::{LimitKind, LimitReader};
+use assay_core::mcp::parse_unique_json;
 use serde_json::{json, Value};
+use std::io::Read;
 
 fn metadata() -> Value {
     json!({
@@ -70,8 +73,16 @@ fn check_modern_call(mode: &str, client_lists: bool, allowed: bool) {
     let reply = conn.read_response();
     conn.shutdown();
     let methods = std::fs::read_to_string(log).unwrap();
-    let records = std::fs::read_to_string(decisions).unwrap();
-    let record: Value = serde_json::from_str(&records).unwrap();
+    // This fixture emits one short decision. Reject overflow before parsing the whole record.
+    let mut decision_json = String::new();
+    LimitReader::new(
+        std::fs::File::open(decisions).unwrap(),
+        4096,
+        LimitKind::SourceBytes,
+    )
+    .read_to_string(&mut decision_json)
+    .unwrap();
+    let record = parse_unique_json(&decision_json).expect("exactly one valid decision record");
     let carriers = read_establish_records(&establish);
     assert_eq!(carriers.len(), 1);
     let expected_outcome = if client_lists {
