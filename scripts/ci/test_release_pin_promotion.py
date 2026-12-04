@@ -1,4 +1,5 @@
 """Offline integration tests: real renderer/checker; synthetic publication metadata."""
+import importlib.util
 import json
 import os
 import re
@@ -31,6 +32,13 @@ def command(args, root):
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     env.pop('GITHUB_OUTPUT', None)
     return subprocess.run(args, cwd=root, env=env, text=True, capture_output=True)
+
+
+def load_promotion():
+    spec = importlib.util.spec_from_file_location('promotion', SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def copy_checkout(test):
@@ -92,6 +100,14 @@ class PromotionTests(unittest.TestCase):
             if name not in ('docs/guides/agent-golden-path.md',) and not name.endswith('.json'):
                 path = self.root / name
                 path.write_text(path.read_text().replace(current_version, '6.8.0'))
+        # The installability matrix depends on the tag, so substituting the version
+        # string cannot rebuild the baseline's rows. Render them as promotion does.
+        promotion = load_promotion()
+        release = self.root / 'docs/reference/release.md'
+        text = release.read_text()
+        block = promotion.matrix_block(text)
+        release.write_text(text[:block.start(2)] + promotion.installability(self.root, 'v6.8.0')
+                           + text[block.end(2):])
         # The recipe's checked-with release may trail the pin; the baseline names the pin there too.
         set_recipe_claims(self.root, '6.8.0', '6.8.0', '6.8.0')
         (self.root / '.github/assay-release-run-id').write_text('36200000000\n')
