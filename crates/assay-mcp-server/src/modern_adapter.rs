@@ -1,7 +1,7 @@
 //! The MCP 2026-07-28 stateless server arm.
 //!
 //! [`crate::server::handle_line`] routes every request that declares `2026-07-28` in
-//! `_meta["io.modelcontextprotocol/protocolVersion"]` here, through [`plan`]. Every other request
+//! `_meta["io.modelcontextprotocol/protocolVersion"]` here, through `plan`. Every other request
 //! keeps the legacy dispatch. There is no session, no `initialize` and no `Mcp-Session-Id`: each
 //! request carries its own metadata, so any instance can serve any request.
 
