@@ -17,6 +17,8 @@ mod denied_observation;
 mod drift_allow;
 #[path = "proxy_enforce_pdp_e2e/establish.rs"]
 mod establish;
+#[path = "proxy_enforce_pdp_e2e/modern.rs"]
+mod modern;
 #[path = "proxy_enforce_pdp_e2e/pre_drift.rs"]
 mod pre_drift;
 #[path = "proxy_enforce_pdp_e2e/startup.rs"]

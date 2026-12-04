@@ -20,6 +20,20 @@ The review sentence to keep: *P61e turns tool-call forwarding into an enforcing,
 point. It does not make the proxy an authorization server, does not prove side effects, and does not
 allow observe-only privileged forwarding.*
 
+### Modern stdio requests
+
+The enforcing proxy forwards a valid `2026-07-28` `server/discover` to the upstream. A client
+can also send `tools/list` or `tools/call` directly. The proxy reads each list reply using the
+revision of the matching request. A complete modern page must include its cache metadata. An
+unreadable page or a paging chain that switches between legacy and modern cannot establish a
+current catalogue. A classified call then receives the existing incomplete-observation denial.
+
+If the client has not requested a list, the proxy may obtain one privately before deciding the
+call. Its modern list request declares the protocol revision and empty client capabilities on
+every page. Caller-supplied metadata is not copied. The resulting observation describes what
+the upstream returned to the proxy. The local policy still supplies the single declared caller
+and credential for the lifetime of this process.
+
 ## 0. Why this is its own arc
 
 P61b–d deliberately never forward `tools/call` (not even observe-only) — a credential-bearing proxy
