@@ -19,13 +19,13 @@ Proof identities are checked for shape offline; this generator does not fetch th
 - Profile versions: privileged-mcp-action/v0
 - Non-claims: Asset publication does not prove installation or every command on every host.
 
-<a id="claim-v8-1-0-cli-release-assets"></a>
-### `v8-1-0-cli-release-assets` (`observation`)
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:adafc6ade9c29b9ab35f60f4f316d243569e95a9f0664e2ab22fb5a8d45b8d29`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:fde2f90cd282d43fc13629fbe7f37081b53841aec38be23a9d463f230dbea86a`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:a2b3b99e2cff8c438805d0dadf49740a9d302759c3d9b4b01a8f22a0a0bed30c`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:22eb71944025022ad0ec4f0b176f873ef1ca0101c1d669793565ec4114db1f83`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:66030347004c348042643f8597921d7dfa6c57e453c78285b0a19e3dbee904da`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
+<a id="claim-v8-1-1-cli-release-assets"></a>
+### `v8-1-1-cli-release-assets` (`observation`)
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:5a4a3b40b63b3ff8be4962d7642c75541f260dabb8313e9c831df2419b44429a`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:a285539ded1ba14497cb03e268c5495ee4dd4d22868454cc4708f25bc528904a`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:e27e53b5d559e1d4b415bf7d5b197b976b22f2cf92f93208cd5d676ede51390c`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:6e74fef097637361286d8c90fc39d92f5325e14bc67b65c475c4318b672f5073`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:37f57c24f443c95f803cc3dca2a17d0cbf815ace05f7657ce2b78bbe065f44f6`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
 
 ## `published-mcp-server`
 
@@ -33,13 +33,13 @@ Proof identities are checked for shape offline; this generator does not fetch th
 - Profile versions: None declared
 - Non-claims: Asset publication does not prove installation, universal editor support, transport support or protocol compatibility.
 
-<a id="claim-v8-1-0-mcp-release-assets"></a>
-### `v8-1-0-mcp-release-assets` (`observation`)
-- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.1.0-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:4bc02f7b6555c1ebafffd753d80edd6d716427ab77f3e2ca41e0ddc247aca41d`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.1.0-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:bdf62aa52d3a9baf95e83fb0943a9be455b7464083214d35c674887a58f8bf1c`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:adafc6ade9c29b9ab35f60f4f316d243569e95a9f0664e2ab22fb5a8d45b8d29`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:a2b3b99e2cff8c438805d0dadf49740a9d302759c3d9b4b01a8f22a0a0bed30c`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:22eb71944025022ad0ec4f0b176f873ef1ca0101c1d669793565ec4114db1f83`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
+<a id="claim-v8-1-1-mcp-release-assets"></a>
+### `v8-1-1-mcp-release-assets` (`observation`)
+- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.1.1-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:bd15e5dfe06db3f1199fd5e8bbb3545a28ac5e96706245bf153cb95f5728a7ae`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.1.1-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:dd10c743fcfcbe2fc8a76d5769269b7e8e016dd092848442d35d1f1177683888`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:5a4a3b40b63b3ff8be4962d7642c75541f260dabb8313e9c831df2419b44429a`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:e27e53b5d559e1d4b415bf7d5b197b976b22f2cf92f93208cd5d676ede51390c`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.1.1-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:6e74fef097637361286d8c90fc39d92f5325e14bc67b65c475c4318b672f5073`, `run_id=47278095953`, `commit_sha=60640949c43db5f2ecbd3162a18d0e9433d72219`
 
 ## `published-release-golden-path`
 
