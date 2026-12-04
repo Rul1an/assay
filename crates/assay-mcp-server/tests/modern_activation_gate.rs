@@ -129,13 +129,18 @@ fn public_capabilities() -> Value {
 
 const RELEASE_PROOF: &str = "../../docs/experiments/published-mcp-server-v8.2.0";
 
+const RELEASE_RECEIPT: &[u8] =
+    include_bytes!("../../../docs/experiments/published-mcp-server-v8.2.0/receipt.json");
+
+fn release_receipt() -> Value {
+    serde_json::from_slice(RELEASE_RECEIPT).expect("checked-in v8.2.0 receipt")
+}
+
 fn released_server_claim_matches(row: &Value) -> bool {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(RELEASE_PROOF);
-    let raw = std::fs::read(path.join("receipt.json")).unwrap();
-    let receipt: Value = serde_json::from_slice(&raw).expect("published server receipt");
+    let receipt = release_receipt();
     let measurement = json!({
         "kind": "repository-receipt", "artifact": "docs/experiments/published-mcp-server-v8.2.0/receipt.json",
-        "digest": format!("sha256:{}", hex::encode(Sha256::digest(&raw)))
+        "digest": format!("sha256:{}", hex::encode(Sha256::digest(RELEASE_RECEIPT)))
     });
     let digest = format!("sha256:{}", receipt["archive_sha256"].as_str().unwrap());
     let expected = json!({
@@ -285,8 +290,7 @@ fn modern_release_claim_requires_the_measured_archive() {
 #[test]
 fn released_modern_wire_records_the_server_catalog_and_cache_policy() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(RELEASE_PROOF);
-    let receipt: Value =
-        serde_json::from_slice(&std::fs::read(path.join("receipt.json")).unwrap()).unwrap();
+    let receipt = release_receipt();
     let wire = &receipt["six_tools"];
     for (name, field) in [
         ("client.sent", "request_sha256"),
