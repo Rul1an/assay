@@ -6,8 +6,9 @@
 # `docs/guides/editor-mcp-recipe.md` is an *executable* recipe: a reader runs its commands
 # against a real editor. That makes every sentence in it a claim about shipped behaviour, and
 # the shipped MCP boundary is the legacy stdio handshake: the released `assay-mcp-server` the
-# recipe installs refuses MCP 2026-07-28, which main serves from #2483 slice B but no release
-# carries yet. Assay ships no remote HTTP transport, no OAuth/OIDC, and no MCP UI.
+# recipe installs refuses MCP 2026-07-28. The server source serves it since #2483 slice B; the
+# recipe moves with a release that carries the revision and its evidence. Assay ships no remote
+# HTTP transport, no OAuth/OIDC, and no MCP UI.
 #
 # The recipe nevertheless carried release-candidate wording ("provisional", "will be finalised
 # once the spec is final") plus OAuth 2.1 / sandboxed-iframe instructions, which reads as an

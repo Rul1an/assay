@@ -32,7 +32,7 @@ answers `server/discover` (offering `2026-07-28`), `tools/list` and `tools/call`
 `ttlMs: 0` and `cacheScope: "private"`: nothing is cached across requests or principals. The
 tools and their results are the same as on the handshake-era wire.
 
-This is the server on main. Published releases up to 8.1.1 refuse `2026-07-28` with `-32022`.
+Published releases up to and including 8.1.1 refuse `2026-07-28` with `-32022`.
 
 ### Error Shape
 
