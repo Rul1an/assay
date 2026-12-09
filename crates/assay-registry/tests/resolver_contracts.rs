@@ -8,9 +8,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn resolver_config(mock_server: &MockServer) -> ResolverConfig {
     ResolverConfig {
-        registry: RegistryConfig::default()
-            .with_url(mock_server.uri())
-            .with_token("test-token"),
+        registry: RegistryConfig::new(mock_server.uri()).with_token("test-token"),
         no_cache: false,
         allow_unsigned: true,
         bundled_packs_dir: None,

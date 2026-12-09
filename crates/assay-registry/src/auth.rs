@@ -121,9 +121,7 @@ impl OidcProvider {
     /// Requires:
     /// - `ACTIONS_ID_TOKEN_REQUEST_URL`: URL to request OIDC token
     /// - `ACTIONS_ID_TOKEN_REQUEST_TOKEN`: Token to authenticate request
-    ///
-    /// Optional:
-    /// - `ASSAY_REGISTRY_URL`: Custom registry URL (default: <https://registry.getassay.dev/v1>)
+    /// - `ASSAY_REGISTRY_URL`: Registry base URL, http(s); the audience is its origin
     pub fn from_github_actions() -> RegistryResult<Self> {
         auth_next::oidc::from_github_actions()
     }

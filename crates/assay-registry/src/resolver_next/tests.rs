@@ -3,6 +3,7 @@ use tempfile::TempDir;
 use tokio::fs;
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_local_file() {
     let temp_dir = TempDir::new().unwrap();
     let pack_path = temp_dir.path().join("test.yaml");
@@ -10,7 +11,8 @@ async fn test_resolve_local_file() {
         .await
         .unwrap();
 
-    let config = ResolverConfig::default().allow_unsigned();
+    let config = ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))
+        .allow_unsigned();
     let resolver = PackResolver::with_config(config).unwrap();
 
     let result = resolver.resolve(pack_path.to_str().unwrap()).await.unwrap();
@@ -20,8 +22,10 @@ async fn test_resolve_local_file() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_local_file_not_found() {
-    let config = ResolverConfig::default().allow_unsigned();
+    let config = ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))
+        .allow_unsigned();
     let resolver = PackResolver::with_config(config).unwrap();
 
     let result = resolver.resolve("/nonexistent/pack.yaml").await;
@@ -32,8 +36,10 @@ async fn test_resolve_local_file_not_found() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_bundled_not_found() {
-    let config = ResolverConfig::default().allow_unsigned();
+    let config = ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))
+        .allow_unsigned();
     let resolver = PackResolver::with_config(config).unwrap();
 
     let result = resolver.resolve("nonexistent-pack").await;
@@ -44,6 +50,7 @@ async fn test_resolve_bundled_not_found() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_bundled_from_config_dir() {
     let temp_dir = TempDir::new().unwrap();
     let pack_path = temp_dir.path().join("my-pack.yaml");
@@ -51,7 +58,7 @@ async fn test_resolve_bundled_from_config_dir() {
         .await
         .unwrap();
 
-    let config = ResolverConfig::default()
+    let config = ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))
         .allow_unsigned()
         .with_bundled_dir(temp_dir.path().to_str().unwrap());
     let resolver = PackResolver::with_config(config).unwrap();
@@ -63,8 +70,12 @@ async fn test_resolve_bundled_from_config_dir() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_with_config_bootstraps_embedded_production_roots() -> crate::RegistryResult<()> {
-    let resolver = PackResolver::with_config(ResolverConfig::default().allow_unsigned())?;
+    let resolver = PackResolver::with_config(
+        ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))
+            .allow_unsigned(),
+    )?;
     let keys = resolver.trust_store().list_keys().await;
     assert!(!keys.is_empty());
     Ok(())

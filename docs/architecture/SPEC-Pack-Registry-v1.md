@@ -99,9 +99,13 @@ When digest is specified, CLI MUST verify fetched content matches before use.
 ### 4.1 Base URL
 
 ```
-Default: https://registry.getassay.dev/v1
-Override: ASSAY_REGISTRY_URL environment variable
+Required: ASSAY_REGISTRY_URL environment variable (or RegistryConfig::url)
+Default:  none
 ```
+
+The client has no default registry host since 9.0. Earlier releases fell back to
+`https://registry.getassay.dev/v1`, which does not resolve. Hosts named in the examples below are
+illustrative.
 
 ### 4.2 Namespaces
 
@@ -436,7 +440,7 @@ steps:
 | Field | Value |
 |-------|-------|
 | Issuer | `https://token.actions.githubusercontent.com` |
-| Audience | `https://registry.getassay.dev` |
+| Audience | Origin of the configured registry URL (scheme, host and non-default port), e.g. `https://registry.example.com` for `https://registry.example.com/v1` |
 | JWKS URI | `https://token.actions.githubusercontent.com/.well-known/jwks` |
 
 **Subject claim patterns (NORMATIVE):**

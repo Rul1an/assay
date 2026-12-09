@@ -12,9 +12,7 @@ async fn test_authentication_header() {
         .mount(&mock_server)
         .await;
 
-    let config = RegistryConfig::default()
-        .with_url(mock_server.uri())
-        .with_token("secret-token");
+    let config = RegistryConfig::new(mock_server.uri()).with_token("secret-token");
     let client = RegistryClient::new(config).expect("failed to create client");
 
     let result = client.fetch_pack("test", "1.0.0", None).await;
@@ -31,11 +29,7 @@ async fn test_no_auth_when_no_token() {
         .mount(&mock_server)
         .await;
 
-    let config = RegistryConfig {
-        url: mock_server.uri(),
-        token: None,
-        ..Default::default()
-    };
+    let config = RegistryConfig::new(mock_server.uri());
     let client = RegistryClient::new(config).expect("failed to create client");
 
     assert!(!client.is_authenticated());

@@ -67,7 +67,7 @@ impl RegistryClient {
     }
 
     pub fn from_env() -> RegistryResult<Self> {
-        Self::new(RegistryConfig::from_env())
+        Self::new(RegistryConfig::from_env()?)
     }
 
     pub async fn get_pack_meta(&self, name: &str, version: &str) -> RegistryResult<PackMeta> {
@@ -203,6 +203,17 @@ mod tests {
     use crate::digest::sha256_hex_bytes;
     use crate::verify::compute_digest as verify_compute_digest;
 
+    /// There is no registry host to fall back to (#3767): a configuration that names none is
+    /// refused instead of silently pointing at a host that does not resolve.
+    #[test]
+    fn registry_config_without_url_does_not_deserialize() {
+        let parsed = serde_json::from_str::<RegistryConfig>("{}");
+        assert!(
+            parsed.is_err(),
+            "a registry config without `url` must not pick a default host: {parsed:?}"
+        );
+    }
+
     #[test]
     fn test_compute_digest_canonical() {
         let content = "name: test\nversion: \"1.0.0\"";
@@ -261,20 +272,51 @@ mod tests {
     }
 
     #[test]
-    fn test_config_from_env_defaults() {
+    #[serial_test::serial]
+    fn from_env_without_a_registry_url_is_a_config_error() {
+        let _env = crate::test_env::EnvGuard::new(&["ASSAY_REGISTRY_URL", "ASSAY_REGISTRY_TOKEN"]);
         std::env::remove_var("ASSAY_REGISTRY_URL");
         std::env::remove_var("ASSAY_REGISTRY_TOKEN");
 
         let config = RegistryConfig::from_env();
-        assert_eq!(config.url, "https://registry.getassay.dev/v1");
+        assert!(
+            matches!(config, Err(crate::error::RegistryError::Config { .. })),
+            "{config:?}"
+        );
+
+        std::env::set_var("ASSAY_REGISTRY_URL", "   ");
+        let blank = RegistryConfig::from_env();
+        assert!(
+            matches!(blank, Err(crate::error::RegistryError::Config { .. })),
+            "{blank:?}"
+        );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn from_env_trims_the_configured_registry_url() {
+        let _env = crate::test_env::EnvGuard::new(&["ASSAY_REGISTRY_URL", "ASSAY_REGISTRY_TOKEN"]);
+        std::env::set_var("ASSAY_REGISTRY_URL", "  https://packs.example.test/v1  ");
+        let config = RegistryConfig::from_env().expect("configured registry");
+        assert_eq!(config.url, "https://packs.example.test/v1");
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn from_env_reads_the_configured_registry_url() {
+        let _env = crate::test_env::EnvGuard::new(&["ASSAY_REGISTRY_URL", "ASSAY_REGISTRY_TOKEN"]);
+        std::env::remove_var("ASSAY_REGISTRY_TOKEN");
+        std::env::set_var("ASSAY_REGISTRY_URL", "https://packs.example.test/v1");
+        let config = RegistryConfig::from_env();
+
+        let config = config.expect("configured registry");
+        assert_eq!(config.url, "https://packs.example.test/v1");
         assert!(config.token.is_none());
     }
 
     #[test]
     fn test_config_builder() {
-        let config = RegistryConfig::default()
-            .with_url("https://custom.registry.dev/v1")
-            .with_token("my-token");
+        let config = RegistryConfig::new("https://custom.registry.dev/v1").with_token("my-token");
 
         assert_eq!(config.url, "https://custom.registry.dev/v1");
         assert_eq!(config.token, Some("my-token".to_string()));

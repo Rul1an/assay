@@ -10,7 +10,7 @@ Assay is a **Policy-as-Code** engine for Model Context Protocol (MCP) that valid
 
 ## Workspace Structure
 
-Rust monorepo, workspace version `8.2.0`, 20 workspace packages (19 under `crates/` plus
+Rust monorepo, workspace version `9.0.0`, 20 workspace packages (19 under `crates/` plus
 `assay-python-sdk`; 5 are `publish = false`). `crates/assay-adapter-acp` and
 `crates/assay-adapter-ucp` are not members: ADR-052 retired them from workspace builds and their
 source stays for reference. `scripts/ci/check-claude-md-workspace-facts.py` checks these numbers

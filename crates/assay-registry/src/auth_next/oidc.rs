@@ -28,7 +28,15 @@ pub(in crate::auth) fn from_github_actions() -> RegistryResult<OidcProvider> {
         })?;
 
     let registry_base = std::env::var("ASSAY_REGISTRY_URL")
-        .unwrap_or_else(|_| "https://registry.getassay.dev/v1".to_string());
+        .ok()
+        .map(|url| url.trim().to_string())
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| RegistryError::Config {
+            message:
+                "ASSAY_REGISTRY_URL is not set; OIDC exchange needs the registry to exchange with"
+                    .into(),
+        })?;
+    let audience = registry_audience(&registry_base)?;
     let registry_exchange_url =
         format!("{}/auth/oidc/exchange", registry_base.trim_end_matches('/'));
 
@@ -36,9 +44,25 @@ pub(in crate::auth) fn from_github_actions() -> RegistryResult<OidcProvider> {
         token_request_url,
         request_token,
         registry_exchange_url,
-        audience: "https://registry.getassay.dev".to_string(),
+        audience,
         cached_token: std::sync::Arc::new(tokio::sync::RwLock::new(None)),
     })
+}
+
+/// The audience a token for this registry is requested with: the origin of its base URL
+/// (scheme, host and any non-default port), so a token minted for one registry does not name
+/// another.
+fn registry_audience(registry_base: &str) -> RegistryResult<String> {
+    let parsed = url::Url::parse(registry_base).map_err(|error| RegistryError::Config {
+        message: format!("ASSAY_REGISTRY_URL is not a valid URL: {error}"),
+    })?;
+    // Check the scheme itself: ws, wss, ftp and blob URLs have tuple origins too.
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
+        return Err(RegistryError::Config {
+            message: "ASSAY_REGISTRY_URL must be an http(s) URL with a host".into(),
+        });
+    }
+    Ok(parsed.origin().ascii_serialization())
 }
 
 pub(in crate::auth) fn new(
@@ -166,4 +190,46 @@ pub(in crate::auth) async fn exchange_for_registry_token(
     );
 
     Ok(token_response.access_token)
+}
+
+#[cfg(test)]
+mod audience_tests {
+    use super::registry_audience;
+    use crate::error::RegistryError;
+
+    #[test]
+    fn audience_is_the_origin_of_an_http_registry_url() {
+        assert_eq!(
+            registry_audience("https://packs.example.test/v1/").unwrap(),
+            "https://packs.example.test"
+        );
+        assert_eq!(
+            registry_audience("http://127.0.0.1:8080/v1").unwrap(),
+            "http://127.0.0.1:8080"
+        );
+        assert_eq!(
+            registry_audience("https://packs.example.test:443/v1").unwrap(),
+            "https://packs.example.test"
+        );
+    }
+
+    /// Only http(s) names a registry. Other special schemes have tuple origins too, so the
+    /// check must be on the scheme, not on the origin's shape.
+    #[test]
+    fn audience_refuses_non_http_and_invalid_registry_urls() {
+        for url in [
+            "ws://packs.example.test/v1",
+            "wss://packs.example.test/v1",
+            "ftp://packs.example.test/v1",
+            "blob:https://packs.example.test/v1",
+            "file:///tmp/registry",
+            "not a url",
+            "",
+        ] {
+            assert!(
+                matches!(registry_audience(url), Err(RegistryError::Config { .. })),
+                "{url:?} must be a configuration error"
+            );
+        }
+    }
 }

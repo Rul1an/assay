@@ -77,18 +77,23 @@ pub struct ResolverConfig {
     pub bundled_packs_dir: Option<String>,
 }
 
-impl Default for ResolverConfig {
-    fn default() -> Self {
+impl ResolverConfig {
+    /// Resolve against `registry`, with the cache on, signatures required and no bundled packs.
+    pub fn new(registry: RegistryConfig) -> Self {
         Self {
-            registry: RegistryConfig::from_env(),
+            registry,
             no_cache: false,
             allow_unsigned: false,
             bundled_packs_dir: None,
         }
     }
-}
 
-impl ResolverConfig {
+    /// [`ResolverConfig::new`] with the registry read by [`RegistryConfig::from_env`], which
+    /// requires `ASSAY_REGISTRY_URL`.
+    pub fn from_env() -> RegistryResult<Self> {
+        Ok(Self::new(RegistryConfig::from_env()?))
+    }
+
     /// Skip cache.
     pub fn no_cache(mut self) -> Self {
         self.no_cache = true;
@@ -124,9 +129,9 @@ pub struct PackResolver {
 }
 
 impl PackResolver {
-    /// Create a new resolver with default configuration.
+    /// Create a resolver configured from the environment; see [`ResolverConfig::from_env`].
     pub fn new() -> RegistryResult<Self> {
-        Self::with_config(ResolverConfig::default())
+        Self::with_config(ResolverConfig::from_env()?)
     }
 
     /// Create a resolver with custom configuration.
