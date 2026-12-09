@@ -208,6 +208,12 @@ async function recipePins(bin, recipe, mode, failures) {
   return digests[0] ?? null;
 }
 
+// This harness compares the candidate with an earlier release, which may only emit legacy identity.
+function relayedIdentity(tool) {
+  const key = 'dev.assay/tool_identity';
+  return tool?._meta && Object.hasOwn(tool._meta, key) ? tool._meta[key] : tool?.tool_identity;
+}
+
 // The pin is taken from what wrap reports for an unpinned 2025 listing of the same server.
 async function changingPin(bin) {
   const dir = scratch('pin');
@@ -216,7 +222,7 @@ async function changingPin(bin) {
   await s.listTools();
   await s.close();
   const listed = s.frames.map((f) => f.result?.tools?.find((t) => t.name === 'snapshot')).find(Boolean);
-  const identity = listed?.tool_identity;
+  const identity = relayedIdentity(listed);
   if (!identity?.schema_hash || !identity?.meta_hash) throw new HarnessError('wrap reported no tool_identity for snapshot in a 2025 listing');
   return 'version: "2.0"\nname: canary\ntools:\n  allow: [snapshot, mutate, tabs]\ntool_pins:\n  snapshot:\n'
     + `    server_id: changing\n    tool_name: snapshot\n    schema_hash: ${identity.schema_hash}\n    meta_hash: ${identity.meta_hash}\n`;
@@ -252,8 +258,10 @@ async function changingList(bin, policy, mode, target, failures) {
     `the client holds ${target} as ${JSON.stringify(find(held, target)?.description)}, expected ${JSON.stringify(CHANGED[target])}`);
   expect(failures, label, find(after, target)?.description === CHANGED[target] && find(before, target)?.description !== CHANGED[target],
     `${target} description ${JSON.stringify(find(before, target)?.description)} -> ${JSON.stringify(find(after, target)?.description)}`);
-  expect(failures, label, find(before, target)?.tool_identity?.meta_hash && find(after, target)?.tool_identity?.meta_hash
-    && find(before, target).tool_identity.meta_hash !== find(after, target).tool_identity.meta_hash,
+  const beforeIdentity = relayedIdentity(find(before, target));
+  const afterIdentity = relayedIdentity(find(after, target));
+  expect(failures, label, beforeIdentity?.meta_hash && afterIdentity?.meta_hash
+    && beforeIdentity.meta_hash !== afterIdentity.meta_hash,
     `wrap's identity for ${target} did not move with its definition`);
   expect(failures, label, JSON.stringify(find(before, other)) === JSON.stringify(find(after, other)), `${other} changed as well`);
   rowsAre(failures, label, rows, ['snapshot allow E_TOOL_UNCONSTRAINED', 'mutate allow E_TOOL_UNCONSTRAINED',

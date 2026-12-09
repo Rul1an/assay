@@ -1,3 +1,4 @@
+use assay_core::mcp::identity::relayed_tool_identity;
 use assay_core::metrics_api::{Metric, MetricResult};
 use assay_core::model::{Expected, LlmResponse, TestCase};
 use async_trait::async_trait;
@@ -51,8 +52,7 @@ impl Metric for ToolCollisionDetectMetric {
             let Some(name) = def.get("name").and_then(|n| n.as_str()) else {
                 continue;
             };
-            let server = def
-                .get("tool_identity")
+            let server = relayed_tool_identity(def)
                 .and_then(|id| id.get("server_id"))
                 .and_then(|s| s.as_str())
                 .or_else(|| def.get("server_id").and_then(|s| s.as_str()));

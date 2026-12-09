@@ -227,8 +227,10 @@ start in a fresh directory: `--decision-log-new` refuses an existing log.
 
 The decision records permission to forward. To check its tool-definition digest
 later, retain the observed tool list and the server label alongside the log.
-Wrap adds `tool_identity` to entries in the tool list; its `server_id` comes
-from `--label`. Its `schema_hash` and `meta_hash` supply the pin values.
+The Assay release in this walkthrough adds a top-level `tool_identity` to
+entries in the tool list. New builds also emit the same value under
+`_meta["dev.assay/tool_identity"]`; prefer that key when present.
+Its `server_id` comes from `--label`. Its `schema_hash` and `meta_hash` supply the pin values.
 For another server, use the [pin-extraction example](own-server-pins.md)
 to list definitions without tool calls, inspect them, and start a fresh pinned session.
 The pin above binds the schema and description of

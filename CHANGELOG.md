@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `assay mcp wrap` relays its existing tool identity under `_meta["dev.assay/tool_identity"]`
+  and retains an identical top-level `tool_identity` for compatibility. The identity and pin
+  calculations are unchanged.
+
 ## [8.2.0] - 2026-12-04
 
 ### Added

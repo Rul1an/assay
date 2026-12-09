@@ -150,7 +150,9 @@ fn pin_deploy(dir: &Path) -> (String, String, String) {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let listed: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let identity = &listed["result"]["tools"][0]["tool_identity"];
+    let tool = &listed["result"]["tools"][0];
+    let identity = &tool["_meta"]["dev.assay/tool_identity"];
+    assert_eq!(identity, &tool["tool_identity"]);
     (
         identity["server_id"].as_str().unwrap().to_string(),
         identity["schema_hash"].as_str().unwrap().to_string(),

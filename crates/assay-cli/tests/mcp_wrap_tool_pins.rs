@@ -361,7 +361,10 @@ fn pinned_policy() -> String {
     session.list(1, None);
     let listed = session.receive();
     session.finish();
-    let identity = &listed["result"]["tools"][0]["tool_identity"];
+    let tool = &listed["result"]["tools"][0];
+    let identity = &tool["_meta"]["dev.assay/tool_identity"];
+    assert_eq!(identity, &tool["tool_identity"]);
+    assert!(identity.is_object(), "{tool}");
     format!(
         "{UNPINNED}tool_pins:\n  deploy:\n    server_id: {}\n    tool_name: deploy\n    schema_hash: {}\n    meta_hash: {}\n",
         identity["server_id"], identity["schema_hash"], identity["meta_hash"],
