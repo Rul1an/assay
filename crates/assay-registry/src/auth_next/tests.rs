@@ -61,6 +61,54 @@ mod oidc_tests {
     use wiremock::matchers::{body_json, header, method, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    fn set_github_actions_token_env() {
+        std::env::set_var(
+            "ACTIONS_ID_TOKEN_REQUEST_URL",
+            "https://token.example.test/request?api-version=2.0",
+        );
+        std::env::set_var("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-token");
+    }
+
+    fn clear_github_actions_token_env() {
+        std::env::remove_var("ACTIONS_ID_TOKEN_REQUEST_URL");
+        std::env::remove_var("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
+        std::env::remove_var("ASSAY_REGISTRY_URL");
+    }
+
+    /// The audience names the registry the token is for, so it follows the configured registry
+    /// rather than a fixed host (#3767).
+    #[test]
+    #[serial]
+    fn oidc_audience_and_exchange_follow_the_configured_registry() {
+        clear_github_actions_token_env();
+        set_github_actions_token_env();
+        std::env::set_var("ASSAY_REGISTRY_URL", "https://packs.example.test:8443/v1/");
+        let provider = OidcProvider::from_github_actions();
+        clear_github_actions_token_env();
+
+        let provider = provider.expect("configured registry");
+        assert_eq!(provider.audience, "https://packs.example.test:8443");
+        assert_eq!(
+            provider.registry_exchange_url,
+            "https://packs.example.test:8443/v1/auth/oidc/exchange"
+        );
+    }
+
+    /// Without a configured registry there is nothing to exchange a token with (#3767).
+    #[test]
+    #[serial]
+    fn oidc_without_a_registry_url_is_a_config_error() {
+        clear_github_actions_token_env();
+        set_github_actions_token_env();
+        let provider = OidcProvider::from_github_actions();
+        clear_github_actions_token_env();
+
+        assert!(
+            matches!(provider, Err(crate::error::RegistryError::Config { .. })),
+            "{provider:?}"
+        );
+    }
+
     #[tokio::test]
     async fn test_oidc_full_flow() {
         let github_mock = MockServer::start().await;

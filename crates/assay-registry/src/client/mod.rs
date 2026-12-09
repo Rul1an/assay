@@ -203,6 +203,17 @@ mod tests {
     use crate::digest::sha256_hex_bytes;
     use crate::verify::compute_digest as verify_compute_digest;
 
+    /// There is no registry host to fall back to (#3767): a configuration that names none is
+    /// refused instead of silently pointing at a host that does not resolve.
+    #[test]
+    fn registry_config_without_url_does_not_deserialize() {
+        let parsed = serde_json::from_str::<RegistryConfig>("{}");
+        assert!(
+            parsed.is_err(),
+            "a registry config without `url` must not pick a default host: {parsed:?}"
+        );
+    }
+
     #[test]
     fn test_compute_digest_canonical() {
         let content = "name: test\nversion: \"1.0.0\"";
