@@ -13,15 +13,17 @@ All notable changes to this project will be documented in this file.
   required when deserializing. `RegistryConfig::from_env`, `ResolverConfig::from_env` and the
   OIDC provider return a configuration error when `ASSAY_REGISTRY_URL` is unset. `RegistryConfig`
   and `ResolverConfig` no longer implement `Default`; use `RegistryConfig::new(url)` and
-  `ResolverConfig::new(registry)`. The OIDC audience is now the origin of the configured registry
-  URL instead of a fixed host. The `assay` CLI does not use the registry client and is
-  unaffected (#3767).
+  `ResolverConfig::new(registry)`. The OIDC provider accepts only an http(s) registry URL and
+  requests its origin as the audience instead of a fixed host. The `assay` CLI does not use the
+  registry client and is unaffected (#3767).
 
 ### Changed
 
 - `assay mcp wrap` relays its existing tool identity under `_meta["dev.assay/tool_identity"]`
   and retains an identical top-level `tool_identity` for compatibility. The identity and pin
-  calculations are unchanged (#3742).
+  calculations are unchanged. In `assay-core`, `mcp::identity::relayed_tool_identity` reads the
+  identity from either location, preferring `_meta`, and `McpToolDef` refuses duplicate JSON
+  members before choosing one (#3742).
 
 ### Security
 
