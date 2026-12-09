@@ -30,7 +30,7 @@ validate() {
   ruby -ryaml -rjson -ropen3 -rtmpdir -rfileutils - "$1" "${OTHER_WORKFLOWS[@]}" <<'RUBY'
 path, *others = ARGV
 
-BENCHER = "bencherdev/bencher@b2484bc6734c8e6da4fad141bd13527a11da3988"
+BENCHER = "bencherdev/bencher@c1af422ce465c0caec8070ec00e1966ba24c0ef1"
 UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
 ARTIFACT = "perf-pr-bench-output-${{ github.run_id }}-${{ github.run_attempt }}"
@@ -313,7 +313,7 @@ when "token-in-bench-step" then (store["env"] ||= {})["GH"] = "${{ github.token 
 when "secret-in-workflow-env" then (doc["env"] ||= {})["BENCHER_API_TOKEN"] = "${{ secrets.BENCHER_API_TOKEN }}"
 when "write-on-measure" then measure["permissions"]["pull-requests"] = "write"
 when "write-on-workflow" then doc["permissions"]["pull-requests"] = "write"
-when "bencher-in-measure" then msteps.insert(msteps.index(upload), { "uses" => "bencherdev/bencher@b2484bc6734c8e6da4fad141bd13527a11da3988" })
+when "bencher-in-measure" then msteps.insert(msteps.index(upload), { "uses" => "bencherdev/bencher@c1af422ce465c0caec8070ec00e1966ba24c0ef1" })
 when "no-head-assert" then msteps.reject! { |s| s["run"].to_s.include?('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"') }
 when "soft-bench" then store["continue-on-error"] = true
 when "upload-always" then upload["if"] = "always()"
