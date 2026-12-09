@@ -294,6 +294,15 @@ mod tests {
 
     #[test]
     #[serial_test::serial]
+    fn from_env_trims_the_configured_registry_url() {
+        let _env = crate::test_env::EnvGuard::new(&["ASSAY_REGISTRY_URL", "ASSAY_REGISTRY_TOKEN"]);
+        std::env::set_var("ASSAY_REGISTRY_URL", "  https://packs.example.test/v1  ");
+        let config = RegistryConfig::from_env().expect("configured registry");
+        assert_eq!(config.url, "https://packs.example.test/v1");
+    }
+
+    #[test]
+    #[serial_test::serial]
     fn from_env_reads_the_configured_registry_url() {
         std::env::remove_var("ASSAY_REGISTRY_TOKEN");
         std::env::set_var("ASSAY_REGISTRY_URL", "https://packs.example.test/v1");

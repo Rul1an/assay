@@ -190,3 +190,45 @@ pub(in crate::auth) async fn exchange_for_registry_token(
 
     Ok(token_response.access_token)
 }
+
+#[cfg(test)]
+mod audience_tests {
+    use super::registry_audience;
+    use crate::error::RegistryError;
+
+    #[test]
+    fn audience_is_the_origin_of_an_http_registry_url() {
+        assert_eq!(
+            registry_audience("https://packs.example.test/v1/").unwrap(),
+            "https://packs.example.test"
+        );
+        assert_eq!(
+            registry_audience("http://127.0.0.1:8080/v1").unwrap(),
+            "http://127.0.0.1:8080"
+        );
+        assert_eq!(
+            registry_audience("https://packs.example.test:443/v1").unwrap(),
+            "https://packs.example.test"
+        );
+    }
+
+    /// Only http(s) names a registry. Other special schemes have tuple origins too, so the
+    /// check must be on the scheme, not on the origin's shape.
+    #[test]
+    fn audience_refuses_non_http_and_invalid_registry_urls() {
+        for url in [
+            "ws://packs.example.test/v1",
+            "wss://packs.example.test/v1",
+            "ftp://packs.example.test/v1",
+            "blob:https://packs.example.test/v1",
+            "file:///tmp/registry",
+            "not a url",
+            "",
+        ] {
+            assert!(
+                matches!(registry_audience(url), Err(RegistryError::Config { .. })),
+                "{url:?} must be a configuration error"
+            );
+        }
+    }
+}

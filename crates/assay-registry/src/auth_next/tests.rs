@@ -94,6 +94,26 @@ mod oidc_tests {
         );
     }
 
+    /// Surrounding whitespace in the variable is not part of the registry URL.
+    #[test]
+    #[serial]
+    fn oidc_trims_the_configured_registry_url() {
+        let _env = crate::test_env::EnvGuard::new(&[
+            "ACTIONS_ID_TOKEN_REQUEST_URL",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+            "ASSAY_REGISTRY_URL",
+        ]);
+        set_github_actions_token_env();
+        std::env::set_var("ASSAY_REGISTRY_URL", "  https://packs.example.test/v1/  ");
+        let provider = OidcProvider::from_github_actions().expect("configured registry");
+
+        assert_eq!(provider.audience, "https://packs.example.test");
+        assert_eq!(
+            provider.registry_exchange_url,
+            "https://packs.example.test/v1/auth/oidc/exchange"
+        );
+    }
+
     /// Without a configured registry there is nothing to exchange a token with (#3767).
     #[test]
     #[serial]

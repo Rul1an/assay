@@ -65,6 +65,9 @@ pub mod trust;
 pub mod types;
 pub mod verify;
 
+#[cfg(test)]
+mod test_env;
+
 /// User-Agent string sent by the registry client. Single source for client and tests.
 pub const REGISTRY_USER_AGENT: &str = concat!("assay-registry/", env!("CARGO_PKG_VERSION"));
 
