@@ -815,7 +815,7 @@ class InstallerContract(unittest.TestCase):
 
 class InstallerMainFunnel(unittest.TestCase):
     """Transport/process boundaries are offline fakes; main's identity decisions are real."""
-    def run_case(self, mismatch=None):
+    def run_case(self, mismatch=None, version="8.1.1"):
         from contextlib import ExitStack
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -826,16 +826,26 @@ class InstallerMainFunnel(unittest.TestCase):
             pin.write_text('          cosign-release: v3.1.3\n')
             results = root / 'results'
             (results / 'release-assets').mkdir(parents=True)
-            archive = results / 'release-assets/assay-v6.9.0-x86_64-unknown-linux-gnu.tar.gz'
+            release_tag = f'v{version}'
+            archive = results / f'release-assets/assay-{release_tag}-x86_64-unknown-linux-gnu.tar.gz'
             archive.write_bytes(b'opaque verified archive fixture')
             reference = root / 'cli-extract/assay'
             reference.parent.mkdir()
             reference.write_bytes(b'opaque matching executable bytes')
             reference.chmod(0o755)
+            server = reference.with_name('assay-mcp-server')
+            server.write_bytes(b'#!/bin/sh\necho companion\n')
+            server.chmod(0o755)
+            historical = version == '8.1.0'
+            (results / 'journey-server-installability.txt').write_text('manual_step' if historical else 'installer')
+            if mismatch == 'preexisting':
+                seeded = root / 'install/bin/assay-mcp-server'
+                seeded.parent.mkdir(parents=True)
+                shutil.copy2(server, seeded)
             cosign = root / 'cosign'
             cosign.write_bytes(b'opaque tool fixture')
             cosign.chmod(0o755)
-            api = {'id': 71, 'tag_name': 'v6.9.0', 'draft': False,
+            api = {'id': 71, 'tag_name': release_tag, 'draft': False,
                    'prerelease': False, 'assets': []}
             tag = {'object': {'type': 'commit', 'sha': 'a' * 40}}
             (results / 'release-api.json').write_text(json.dumps(api))
@@ -860,13 +870,18 @@ class InstallerMainFunnel(unittest.TestCase):
                 stages.append(mode)
                 capture.write_bytes(source + (b'# distinct response\n' if mismatch == 'capture' else b''))
                 binary = Path(env['ASSAY_INSTALL_DIR']) / 'assay'
-                binary.parent.mkdir(parents=True)
+                binary.parent.mkdir(parents=True, exist_ok=True)
                 binary.write_bytes(reference.read_bytes() + (b'different' if mismatch == 'binary' else b''))
                 binary.chmod(0o755)
+                if not historical and mismatch != mode + '-cli-only':
+                    installed = binary.with_name('assay-mcp-server')
+                    shutil.copy2(server, installed)
+                    if mismatch == 'different-server':
+                        installed.write_bytes(b'other executable')
                 output.mkdir()
                 observation = ('signed_manifest_skipped reason=cosign_not_installed' if mode == 'default' else
                                'signed_manifest_verified asset=' + archive.name +
-                               ' identity=https://github.com/Rul1an/assay/.github/workflows/release.yml@refs/tags/v6.9.0')
+                               ' identity=https://github.com/Rul1an/assay/.github/workflows/release.yml@refs/tags/' + release_tag)
                 (output / 'stdout').write_text('verification=checksum_verified asset=' + archive.name +
                                               ' sha256=' + subject.digest(archive) +
                                               '\nverification=provenance_not_requested\nverification=' + observation)
@@ -876,7 +891,7 @@ class InstallerMainFunnel(unittest.TestCase):
             def process(argv, env, output):
                 output.mkdir()
                 value = 'GitVersion: v3.1.3' if str(argv[0]) == str(cosign) else (
-                    'assay 6.9.0' if argv[-1] == '--version' else '6.9.0')
+                    'assay ' + version if argv[-1] == '--version' else version)
                 (output / 'stdout').write_text(value + '\n')
                 return {'exit_code': 0}
 
@@ -903,7 +918,38 @@ class InstallerMainFunnel(unittest.TestCase):
                 except ValueError as error:
                     failure = str(error)
             receipt = json.loads((results / 'installer/receipt.json').read_text())
+            proof = results / 'server-install.json'
+            if failure is None and mismatch is None:
+                self.assertEqual((root / 'install/bin/assay-mcp-server').read_bytes(), server.read_bytes())
+                record = json.loads(proof.read_text())
+                self.assertEqual(record['source_kind'], 'verified-release-archive-member' if historical else 'installer')
+                self.assertEqual(record['binary_sha256'], subject.digest(server))
+                if not historical:
+                    self.assertEqual([row['server_sha256'] for row in receipt['installations']],
+                                     [subject.digest(server)] * 2)
+            else:
+                self.assertFalse(proof.exists())
             return failure, receipt, stages
+
+    def test_cli_only_installer_fails_each_new_release_mode(self):
+        for mode in ('default', 'signed'):
+            with self.subTest(mode=mode):
+                failure, receipt, stages = self.run_case(mode + '-cli-only')
+                self.assertEqual(failure, 'installed MCP server missing or unsafe')
+                self.assertEqual(receipt['status'], 'failed')
+                self.assertEqual(stages[-1], mode)
+
+    def test_refuses_wrong_and_preexisting_server(self):
+        for case, message in [('different-server', 'installed MCP server differs from verified archive member'),
+                              ('preexisting', 'install destination already populated')]:
+            with self.subTest(case=case):
+                failure, receipt, _ = self.run_case(case)
+                self.assertEqual(failure, message)
+                self.assertEqual(receipt['status'], 'failed')
+
+    def test_810_keeps_manual_server_provenance(self):
+        failure, _, _ = self.run_case(version='8.1.0')
+        self.assertIsNone(failure)
 
     def test_matching_main_funnel_completes_both_modes(self):
         failure, receipt, stages = self.run_case()

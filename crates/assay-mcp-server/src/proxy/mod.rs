@@ -43,7 +43,7 @@ use tokio::io::BufReader;
 use tokio::process::Command;
 use tokio::sync::{mpsc, Mutex};
 
-/// The exhaustive v0 allowlist of client→upstream methods. Everything else is denied.
+/// Client methods forwarded in both modes. Enforce additionally handles discovery and tool calls.
 const ALLOWLIST: &[&str] = &[
     "initialize",
     "notifications/initialized",
@@ -56,7 +56,7 @@ const ALLOWLIST: &[&str] = &[
 /// `proxy_unsupported`. Enforce runs the P61e-c PDP on every `tools/call` — classification,
 /// caller-allowance, credential-scope, and drift gates — denying with the precedence-pinned reason of
 /// the first gate that fails and FORWARDING only a call that clears every gate (the single allow path).
-/// Everything other than `tools/call` is identical to Observe.
+/// Enforce also forwards valid modern discovery and observes list pages in the request’s revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Observe,
@@ -64,8 +64,8 @@ pub enum Mode {
 }
 
 /// Run the proxy against one stdio upstream. `mode` selects observe (manifest-observation, P61a-d) or
-/// enforce (the P61e-c PDP on `tools/call`); the only behavioral difference is how `tools/call` is
-/// answered. `policy` and `baseline` are both required and present in enforce mode (loaded + validated
+/// enforce (discovery, revision-aware list observation and the P61e-c PDP on `tools/call`).
+/// `policy` and `baseline` are both required and present in enforce mode (loaded + validated
 /// at startup) and `None` in observe mode: the c3 drift gate compares the current observed per-tool
 /// digest against the approved `baseline`. `decision_out` (enforce only) is the optional NDJSON path
 /// for the per-call `assay.enforcement_decision.v0` evidence record (P61e-d). Manifest emission flags
@@ -300,12 +300,24 @@ pub async fn run(
                         break;
                     }
                 }
-                Some(method) if ALLOWLIST.contains(&method) => {
+                Some(method)
+                    if ALLOWLIST.contains(&method)
+                        || (mode == Mode::Enforce
+                            && method == "server/discover"
+                            && assay_core::mcp::modern_wire::validate_discover_request(&v)
+                                .is_ok()) =>
+                {
                     if method == "tools/list" {
-                        observer
-                            .lock()
-                            .await
-                            .on_client_tools_list(v.get("id"), v.pointer("/params/cursor"));
+                        let revision = if mode == Mode::Enforce {
+                            observer::catalog_revision(&v)
+                        } else {
+                            assay_core::mcp::RequestMetadata::Absent
+                        };
+                        observer.lock().await.on_client_tools_list(
+                            v.get("id"),
+                            v.pointer("/params/cursor"),
+                            &revision,
+                        );
                     }
                     if io::forward_line(&mut child_stdin, &line).await.is_err() {
                         break;

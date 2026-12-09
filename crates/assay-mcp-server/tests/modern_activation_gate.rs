@@ -1,9 +1,5 @@
-//! Closed-gate control for the modern stateless adapter (#2482).
-//!
-//! The adapter can serve. The public stdio loop must not. These tests pair the
-//! same request shapes against both surfaces and assert over shipping constants.
-
-#![allow(deprecated)]
+//! Keep the negotiated revisions, released stdio observation and historical golden path distinct.
+//! Pair the adapter in process with the built binary on the same requests.
 
 use assay_mcp_server::modern_adapter::{
     serve, CachePolicy, StatelessAdapter, CACHE_SCOPE, CACHE_TTL_MS, ERROR_INVALID_PARAMS,
@@ -14,11 +10,11 @@ use assay_mcp_server::server::{
 };
 use assay_mcp_server::tools::{list_tools, ToolContext};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-const SERVER_SRC: &str = include_str!("../src/server.rs");
 const LATEST_LEGACY_VERSION: &str = ACCEPTED_PROTOCOL_VERSIONS[2];
 const ACTIVATION_GUIDANCE: &str =
     "#2483 requires release-bound activation evidence; preserve historical release observations";
@@ -115,8 +111,8 @@ fn assert_cacheable(result: &Value) {
 }
 
 #[test]
-fn shipping_accepted_set_excludes_the_modern_revision() {
-    closed_gate(ACCEPTED_PROTOCOL_VERSIONS, &public_capabilities()).unwrap();
+fn production_serves_the_modern_revision_and_published_rows_keep_their_ceiling() {
+    activation_gate(ACCEPTED_PROTOCOL_VERSIONS, &public_capabilities()).unwrap();
     assert_eq!(ERROR_UNSUPPORTED_PROTOCOL_VERSION, -32022);
     assert_eq!(ERROR_METHOD_NOT_FOUND, -32601);
 }
@@ -131,12 +127,42 @@ fn public_capabilities() -> Value {
         .unwrap_or_else(|error| panic!("public capability JSON: {error}; {ACTIVATION_GUIDANCE}"))
 }
 
-// Historical release evidence is a closed-era ceiling, not a mirror of future HEAD support.
-fn closed_gate(accepted: &[&str], capabilities: &Value) -> Result<(), String> {
+const RELEASE_PROOF: &str = "../../docs/experiments/published-mcp-server-v8.2.0";
+
+const RELEASE_RECEIPT: &[u8] = include_bytes!("fixtures/published-stdio-v8.2.0/receipt.json");
+
+fn release_receipt() -> Value {
+    serde_json::from_slice(RELEASE_RECEIPT).expect("checked-in v8.2.0 receipt")
+}
+
+fn released_server_claim_matches(row: &Value) -> bool {
+    let receipt = release_receipt();
+    let measurement = json!({
+        "kind": "repository-receipt", "artifact": "crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json",
+        "digest": format!("sha256:{}", hex::encode(Sha256::digest(RELEASE_RECEIPT)))
+    });
+    let digest = format!("sha256:{}", receipt["archive_sha256"].as_str().unwrap());
+    let expected = json!({
+        "kind": "release-asset",
+        "artifact": receipt["archive"],
+        "commit_sha": receipt["sha"],
+        "digest": digest,
+        "run_id": 47381941363_u64
+    });
+    row["claims"].as_array().is_some_and(|claims| {
+        claims.iter().any(|claim| {
+            claim["id"] == "v8-2-0-modern-stdio-download"
+                && claim["axis"] == "observation"
+                && claim["proofs"] == json!([expected, measurement])
+        })
+    })
+}
+
+fn activation_gate(accepted: &[&str], capabilities: &Value) -> Result<(), String> {
     let fail = |reason: &str| format!("{reason}; {ACTIVATION_GUIDANCE}");
-    if accepted.is_empty() || accepted.contains(&MODERN_PROTOCOL_VERSION) {
+    if !accepted.contains(&MODERN_PROTOCOL_VERSION) || !accepted.contains(&LATEST_LEGACY_VERSION) {
         return Err(fail(
-            "production accepted-version set must be nonempty and exclude modern",
+            "production accepted-version set must serve both the latest handshake revision and modern",
         ));
     }
     let rows = capabilities
@@ -156,6 +182,7 @@ fn closed_gate(accepted: &[&str], capabilities: &Value) -> Result<(), String> {
             .and_then(Value::as_array)
             .filter(|versions| !versions.is_empty())
             .ok_or_else(|| fail(&format!("{id}: protocol_versions must be a nonempty array")))?;
+        let mut modern_count = 0;
         for version in versions {
             for field in ["protocol", "version", "transport"] {
                 if version
@@ -168,15 +195,30 @@ fn closed_gate(accepted: &[&str], capabilities: &Value) -> Result<(), String> {
                 }
             }
             if version["version"] == MODERN_PROTOCOL_VERSION {
-                return Err(fail(&format!("{id}: public support must exclude modern")));
+                modern_count += 1;
+                if version["protocol"] != "mcp" || version["transport"] != "stdio" {
+                    return Err(fail(&format!("{id}: modern evidence covers MCP stdio")));
+                }
             }
+        }
+        if id == "published-mcp-server" {
+            if modern_count != 1 || !released_server_claim_matches(row) {
+                return Err(fail(&format!(
+                    "{id}: expected one released modern stdio observation"
+                )));
+            }
+        } else if modern_count != 0 {
+            return Err(fail(&format!(
+                "{id}: historical golden path predates modern stdio"
+            )));
         }
     }
     Ok(())
 }
 
-fn assert_closed_gate_rejects(accepted: &[&str], capabilities: &Value, reason: &str) {
-    let error = closed_gate(accepted, capabilities).expect_err("invalid closed-era claim accepted");
+fn assert_activation_gate_rejects(accepted: &[&str], capabilities: &Value, reason: &str) {
+    let error =
+        activation_gate(accepted, capabilities).expect_err("invalid activation state accepted");
     assert!(error.contains(reason), "{error}");
     assert!(error.contains("#2483"), "{error}");
     assert!(
@@ -186,15 +228,23 @@ fn assert_closed_gate_rejects(accepted: &[&str], capabilities: &Value, reason: &
 }
 
 #[test]
-fn closed_gate_rejects_production_only_activation_with_owner_diagnostic() {
-    let mut accepted = ACCEPTED_PROTOCOL_VERSIONS.to_vec();
-    accepted.push(MODERN_PROTOCOL_VERSION);
-    assert_closed_gate_rejects(&accepted, &public_capabilities(), "production");
-    assert_closed_gate_rejects(&[], &public_capabilities(), "production");
+fn activation_gate_rejects_production_without_either_era() {
+    let legacy_only: Vec<&str> = ACCEPTED_PROTOCOL_VERSIONS
+        .iter()
+        .copied()
+        .filter(|version| *version != MODERN_PROTOCOL_VERSION)
+        .collect();
+    assert_activation_gate_rejects(&legacy_only, &public_capabilities(), "production");
+    assert_activation_gate_rejects(
+        &[MODERN_PROTOCOL_VERSION],
+        &public_capabilities(),
+        "production",
+    );
+    assert_activation_gate_rejects(&[], &public_capabilities(), "production");
 }
 
 #[test]
-fn closed_gate_rejects_public_only_activation_in_either_row() {
+fn activation_gate_rejects_unproven_or_duplicate_modern_revisions() {
     for id in ["published-mcp-server", "published-release-golden-path"] {
         let mut capabilities = public_capabilities();
         let row = capabilities["capabilities"]
@@ -209,12 +259,74 @@ fn closed_gate_rejects_public_only_activation_in_either_row() {
             .push(json!({
                 "protocol": "mcp", "version": MODERN_PROTOCOL_VERSION, "transport": "stdio"
             }));
-        assert_closed_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &capabilities, id);
+        assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &capabilities, id);
     }
 }
 
 #[test]
-fn closed_gate_requires_each_public_row_and_typed_version_collection() {
+fn modern_release_claim_requires_the_measured_archive() {
+    let mut capabilities = public_capabilities();
+    let row = capabilities["capabilities"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["id"] == "published-mcp-server")
+        .unwrap();
+    let claim = row["claims"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|c| c["id"] == "v8-2-0-modern-stdio-download")
+        .unwrap();
+    claim["proofs"][0]["digest"] = json!("sha256:wrong");
+    assert_activation_gate_rejects(
+        ACCEPTED_PROTOCOL_VERSIONS,
+        &capabilities,
+        "published-mcp-server",
+    );
+}
+
+#[test]
+fn released_modern_wire_records_the_server_catalog_and_cache_policy() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(RELEASE_PROOF);
+    let receipt = release_receipt();
+    let wire = &receipt["six_tools"];
+    for (name, field) in [
+        ("client.sent", "request_sha256"),
+        ("server.stdout", "stdout_sha256"),
+    ] {
+        assert_eq!(
+            hex::encode(Sha256::digest(std::fs::read(path.join(name)).unwrap())),
+            wire[field]
+        );
+    }
+    let bytes = std::fs::read_to_string(path.join("server.stdout")).unwrap();
+    let responses: Vec<Value> = bytes
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let result = |id: u64| &responses.iter().find(|r| r["id"] == id).unwrap()["result"];
+    for id in [100, 101] {
+        assert_eq!(result(id)["resultType"], "complete");
+        assert_eq!(result(id)["ttlMs"], 0);
+        assert_eq!(result(id)["cacheScope"], "private");
+        assert_eq!(
+            result(id)["_meta"]["io.modelcontextprotocol/serverInfo"],
+            json!({"name": "assay-mcp-server", "version": "8.2.0"})
+        );
+    }
+    let names: Vec<_> = result(101)["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| &tool["name"])
+        .collect();
+    assert_eq!(json!(names), wire["order"]);
+    assert_eq!(names.len(), 6);
+}
+
+#[test]
+fn activation_gate_requires_each_public_row_and_typed_version_collection() {
     for id in ["published-mcp-server", "published-release-golden-path"] {
         let original = public_capabilities();
         let mut missing = original.clone();
@@ -222,7 +334,7 @@ fn closed_gate_requires_each_public_row_and_typed_version_collection() {
             .as_array_mut()
             .unwrap()
             .retain(|row| row["id"] != id);
-        assert_closed_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &missing, id);
+        assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &missing, id);
 
         let mut duplicate = original.clone();
         let row = original["capabilities"]
@@ -233,7 +345,7 @@ fn closed_gate_requires_each_public_row_and_typed_version_collection() {
             .unwrap()
             .clone();
         duplicate["capabilities"].as_array_mut().unwrap().push(row);
-        assert_closed_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &duplicate, id);
+        assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &duplicate, id);
 
         let mut absent_versions = original.clone();
         let row = absent_versions["capabilities"]
@@ -243,7 +355,7 @@ fn closed_gate_requires_each_public_row_and_typed_version_collection() {
             .find(|row| row["id"] == id)
             .unwrap();
         row.as_object_mut().unwrap().remove("protocol_versions");
-        assert_closed_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &absent_versions, id);
+        assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &absent_versions, id);
 
         for versions in [
             Value::Null,
@@ -262,7 +374,7 @@ fn closed_gate_requires_each_public_row_and_typed_version_collection() {
                 .find(|row| row["id"] == id)
                 .unwrap();
             row["protocol_versions"] = versions;
-            assert_closed_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &malformed, id);
+            assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &malformed, id);
         }
         for field in ["protocol", "version", "transport"] {
             for value in [Value::Null, json!(42), json!(""), json!([])] {
@@ -274,7 +386,7 @@ fn closed_gate_requires_each_public_row_and_typed_version_collection() {
                     .find(|row| row["id"] == id)
                     .unwrap();
                 row["protocol_versions"][0][field] = value;
-                assert_closed_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &malformed, id);
+                assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &malformed, id);
             }
         }
     }
@@ -283,16 +395,8 @@ fn closed_gate_requires_each_public_row_and_typed_version_collection() {
         json!({"capabilities":null}),
         json!({"capabilities":{}}),
     ] {
-        assert_closed_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &capabilities, "capabilities");
+        assert_activation_gate_rejects(ACCEPTED_PROTOCOL_VERSIONS, &capabilities, "capabilities");
     }
-}
-
-#[test]
-fn public_dispatch_source_does_not_name_the_adapter() {
-    assert!(
-        !SERVER_SRC.contains("modern_adapter"),
-        "Server::run named the modern adapter; that is a public dispatch path"
-    );
 }
 
 #[tokio::test]
@@ -465,65 +569,41 @@ async fn two_adapter_instances_serve_interleaved_requests() {
     assert!(from_left["result"]["tools"].is_array());
 }
 
+/// The adapter in process and the built binary answer the same 2026-07-28 requests alike, so
+/// the stdio loop adds routing and nothing else. A `server/discover` that declares no revision
+/// is a legacy request and stays `-32601` on the wire.
 #[tokio::test]
-async fn the_same_adapter_requests_are_refused_on_the_public_wire() {
-    let discover = modern_request(1, "server/discover", json!({}));
-    let listed = modern_request(2, "tools/list", json!({}));
-    let call = modern_request(
-        3,
-        "tools/call",
-        json!({
-            "name": "assay_check_args",
-            "arguments": {
-                "tool": "discount_tool",
-                "arguments": {"percent": 10},
-                "policy": "policy.yaml"
-            }
-        }),
-    );
+async fn the_same_adapter_requests_are_answered_alike_on_the_public_wire() {
+    let ctx = tool_context();
+    let requests = [
+        modern_request(1, "server/discover", json!({})),
+        modern_request(2, "tools/list", json!({})),
+        modern_request(
+            3,
+            "tools/call",
+            json!({
+                "name": "assay_check_args",
+                "arguments": {
+                    "tool": "discount_tool",
+                    "arguments": {"percent": 10},
+                    "policy": "policy.yaml"
+                }
+            }),
+        ),
+        modern_request(4, "ping", json!({})),
+    ];
+    for request in &requests {
+        let in_process = serve(request, Some(&ctx)).await;
+        let on_the_wire = live_response(request);
+        assert_eq!(on_the_wire, in_process, "{request}");
+    }
+
     let empty_discover = json!({
         "jsonrpc": "2.0",
-        "id": 4,
+        "id": 5,
         "method": "server/discover",
         "params": {}
     });
-
-    assert!(serve(&discover, None).await.get("result").is_some());
-    assert!(serve(&listed, None).await.get("result").is_some());
-
-    let live_discover = live_response(&discover);
-    assert_eq!(
-        live_discover["error"]["code"],
-        ERROR_UNSUPPORTED_PROTOCOL_VERSION
-    );
-    assert_eq!(
-        live_discover["error"]["data"]["requested"],
-        MODERN_PROTOCOL_VERSION
-    );
-    assert_eq!(
-        live_discover["error"]["data"]["supported"],
-        json!(ACCEPTED_PROTOCOL_VERSIONS)
-    );
-    assert!(live_discover.get("result").is_none());
-
-    let live_list = live_response(&listed);
-    assert_eq!(
-        live_list["error"]["code"],
-        ERROR_UNSUPPORTED_PROTOCOL_VERSION
-    );
-    assert_eq!(
-        live_list["error"]["data"]["supported"],
-        json!(ACCEPTED_PROTOCOL_VERSIONS)
-    );
-    assert!(live_list.get("result").is_none());
-
-    let live_call = live_response(&call);
-    assert_eq!(
-        live_call["error"]["code"],
-        ERROR_UNSUPPORTED_PROTOCOL_VERSION
-    );
-    assert!(live_call.get("result").is_none());
-
     let live_empty = live_response(&empty_discover);
     assert_eq!(live_empty["error"]["code"], ERROR_METHOD_NOT_FOUND);
     assert!(live_empty.get("result").is_none());

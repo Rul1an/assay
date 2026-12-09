@@ -2,7 +2,8 @@ name: MCP client canary
 
 # Drives `assay mcp wrap` with the official MCP TypeScript client in both negotiation modes:
 # the documented Filesystem recipe with its tool pins, and a pinned tool under a changing tool
-# list. Every run checks two binaries with the same fixture: `head`, built from this checkout,
+# list. Before that, the same client drives `assay-mcp-server` built from this checkout in the
+# legacy, auto and 2026-07-28 pin modes (server-canary.mjs). Every run checks two binaries with the same fixture: `head`, built from this checkout,
 # and `release`, the release the recipe names, installed through scripts/install.sh with
 # provenance required into target/assay-release. The runner takes only these two fixed routes.
 # The client package is updated by Dependabot, so a client release that changes what hosts send
@@ -20,6 +21,8 @@ on:
       - "docs/guides/own-server-pins.md"
       - "crates/assay-core/src/mcp/**"
       - "crates/assay-cli/src/**"
+      - "crates/assay-mcp-server/src/**"
+      - "tests/fixtures/mcp/**"
       - "Cargo.lock"
   push:
     branches:
@@ -33,6 +36,8 @@ on:
       - "docs/guides/own-server-pins.md"
       - "crates/assay-core/src/mcp/**"
       - "crates/assay-cli/src/**"
+      - "crates/assay-mcp-server/src/**"
+      - "tests/fixtures/mcp/**"
       - "Cargo.lock"
   schedule:
     - cron: "23 5 * * *"
@@ -95,6 +100,14 @@ jobs:
       - name: Test the pin-extraction example
         shell: bash
         run: node --test scripts/ci/mcp-client-canary/print-tool-pin.test.mjs
+
+      - name: Build assay-mcp-server
+        shell: bash
+        run: cargo build --locked -p assay-mcp-server --bin assay-mcp-server
+
+      - name: Run the server canary
+        shell: bash
+        run: node scripts/ci/mcp-client-canary/server-canary.mjs
 
       - name: Build assay
         run: cargo build --locked -p assay-cli --bin assay

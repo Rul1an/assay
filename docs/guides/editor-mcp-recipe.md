@@ -22,8 +22,8 @@ From the project where Claude Code should use Assay:
 
 ```bash
 # 1. Install both prerequisites and confirm they are on PATH.
-cargo install assay-cli --version 8.1.0 --locked
-cargo install assay-mcp-server --version 8.1.0 --locked
+cargo install assay-cli --version 8.2.0 --locked
+cargo install assay-mcp-server --version 8.2.0 --locked
 assay version
 assay-mcp-server --version
 
@@ -139,12 +139,12 @@ server. A real server can act on a forwarded call.
 ## Try the Filesystem server with Claude Code
 
 Use a POSIX shell, Node.js 24 with npm and the
-[Assay 8.1.0 CLI](https://github.com/Rul1an/assay/releases/tag/v8.1.0) on
+[Assay 8.2.0 CLI](https://github.com/Rul1an/assay/releases/tag/v8.2.0) on
 `PATH`. For the interactive route, sign in to Claude Code. The model-free
 route uses Python 3. No repository checkout or editor plugin is required. From a new terminal:
 
 ```sh
-assay version   # Check that this prints 8.1.0 before continuing.
+assay version   # Check that this prints 8.2.0 before continuing.
 trial=$(mktemp -d)
 cd "$trial"
 mkdir files
@@ -278,16 +278,14 @@ server entry. Codex uses project `.codex/config.toml` or user
 
 ## Remote servers
 
-This recipe covers local stdio servers only, because that is the transport Assay
-enforces today. `assay-mcp-server` negotiates the legacy revisions `2024-11-05`,
-`2025-06-18`, and `2025-11-25` over stdio; a request declaring MCP revision `2026-07-28` is refused with
-JSON-RPC error `-32022` rather than accepted, and the constant naming that revision is
-deprecated and read by no dispatch path.
+This recipe uses local stdio. In v8.1.1, `assay-mcp-server` negotiates the handshake
+revisions `2024-11-05`, `2025-06-18`, and `2025-11-25`. That release returns JSON-RPC
+error `-32022` for a request declaring `2026-07-28`. See the [protocol revision
+table](../mcp/protocol-era-parity.md) for the server and proxy behavior in later versions.
 
-Assay ships no remote HTTP transport for the wrapped server, so there is nothing here
-to point an editor at for a remote endpoint. The negotiated modern surface is tracked
-in [#2358](https://github.com/Rul1an/assay/issues/2358) and is not delivered; treat any
-remote-transport guidance as design work under that issue, not as a step in this recipe.
+The transport in this recipe is stdio. Assay does not provide a remote HTTP endpoint for
+the wrapped server. [#2358](https://github.com/Rul1an/assay/issues/2358) records the
+scope of the protocol update.
 
 ## Honest limits
 

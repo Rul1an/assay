@@ -103,15 +103,31 @@ not an assertion that the two implementations have matching runtime behavior:
 The official Rust SDK remains a pinned upstream reference in
 [`mcp-upstream-reference.yml`](../../.github/workflows/mcp-upstream-reference.yml), not a
 production dependency. There is no dual implementation: Assay's codec owns the production model.
-## Closed 2026-07-28 server adapter
 
-`assay-mcp-server` compiles a complete stateless adapter for the pinned revision: per-request
-`_meta` validation, `server/discover`, deterministic `tools/list` with `ttlMs=0` /
-`cacheScope=private`, and the six release tools with modern result metadata. The public stdio
-loop does not call that adapter. A client still cannot obtain a modern result: `_meta: 2026-07-28`
-stays `-32022` with the legacy supported set, `server/discover` stays `-32601`, and initialize
-still falls back to `2025-11-25`. This is not negotiation and not an advertisement that the
-revision is served.
+## 2026-07-28 server arm
+
+Since #2483 slice B, `assay-mcp-server` serves the pinned revision statelessly over stdio. A
+request that declares `2026-07-28` in `_meta` is routed to the stateless arm:
+
+- per-request `_meta` validation, with client capabilities required;
+- `server/discover`, offering `2026-07-28`;
+- deterministic `tools/list` with `ttlMs=0` and `cacheScope=private`;
+- the six release tools with `resultType: complete`;
+- the server identity under `_meta["io.modelcontextprotocol/serverInfo"]` on every result.
+
+Every other request keeps the legacy dispatch, and the legacy handshake is preserved: `initialize`
+still falls back to `2025-11-25`, and a `server/discover` that declares no revision stays `-32601`.
+The one change a legacy client can see is that a `-32022` refusal now lists `2026-07-28` among
+the supported revisions. Under `2026-07-28`, `ping` and `initialize` are `-32601` because that
+revision removed them.
+
+Assay v8.1.1 refuses `_meta: 2026-07-28` with `-32022`. The
+published capability rows describe released artifacts, so they name the revision only once a
+release carries it with its evidence.
+
+This section covers the server's own tools. How `proxy-enforce` treats a client in front of an
+upstream server is described in the
+[proxy enforcement reference](../reference/mcp-upstream-proxy-enforcement.md).
 
 ## Claim Ceiling
 

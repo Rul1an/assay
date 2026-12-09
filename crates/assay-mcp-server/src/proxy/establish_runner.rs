@@ -1,3 +1,4 @@
+use assay_core::mcp::RequestMetadata;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -61,6 +62,7 @@ pub(super) async fn run_establish<W: AsyncWriteExt + Unpin>(
     observer: &Arc<Mutex<Observer>>,
     id_counter: &std::sync::atomic::AtomicU64,
     budget: std::time::Duration,
+    revision: &RequestMetadata,
 ) -> EstablishRunOutcome {
     use std::sync::atomic::Ordering;
     let deadline = tokio::time::Instant::now() + budget;
@@ -87,21 +89,22 @@ pub(super) async fn run_establish<W: AsyncWriteExt + Unpin>(
             None => return EstablishRunOutcome::RegisterRefused,
         };
         let cursor_value = cursor.as_ref().map(|c| Value::String(c.clone()));
-        observer
-            .lock()
-            .await
-            .on_private_tools_list(&Value::String(id.clone()), cursor_value.as_ref());
-        let mut req = serde_json::Map::new();
-        req.insert("jsonrpc".to_string(), Value::String("2.0".to_string()));
-        req.insert("id".to_string(), Value::String(id.clone()));
-        req.insert(
-            "method".to_string(),
-            Value::String("tools/list".to_string()),
+        observer.lock().await.on_private_tools_list(
+            &Value::String(id.clone()),
+            cursor_value.as_ref(),
+            revision,
         );
-        if let Some(c) = &cursor {
-            req.insert("params".to_string(), json!({ "cursor": c }));
+        let mut req = json!({ "jsonrpc": "2.0", "id": id, "method": "tools/list" });
+        if let Some(cursor) = &cursor {
+            req["params"]["cursor"] = json!(cursor);
         }
-        let line = Value::Object(req).to_string();
+        if let RequestMetadata::Present(version) = revision {
+            req["params"]["_meta"] = json!({
+                "io.modelcontextprotocol/protocolVersion": version,
+                "io.modelcontextprotocol/clientCapabilities": {}
+            });
+        }
+        let line = req.to_string();
         let result = async {
             tokio::time::timeout_at(deadline, forward_line(child_stdin, &line))
                 .await
@@ -127,7 +130,8 @@ pub(super) async fn run_establish<W: AsyncWriteExt + Unpin>(
         if resp.get("error").is_some() {
             return EstablishRunOutcome::ErrorResponse;
         }
-        let Some((_, next)) = assay_core::mcp::unique_json::live_list_page(&resp) else {
+        let Some((_, next)) = assay_core::mcp::unique_json::live_list_page_for(&resp, revision)
+        else {
             return EstablishRunOutcome::ErrorResponse;
         };
         pages_received += 1;
@@ -189,6 +193,7 @@ mod tests {
             &observer,
             &counter,
             std::time::Duration::from_secs(2),
+            &RequestMetadata::Absent,
         )
         .await;
         fake_reader.await.unwrap();
@@ -222,6 +227,7 @@ mod tests {
             &observer,
             &counter,
             std::time::Duration::from_millis(20),
+            &RequestMetadata::Absent,
         )
         .await;
 
@@ -232,7 +238,7 @@ mod tests {
         );
         assert!(!registry.is_pending("assay-establish-1"));
         let mut observer = observer.lock().await;
-        observer.on_private_tools_list(&json!("next"), None);
+        observer.on_private_tools_list(&json!("next"), None, &RequestMetadata::Absent);
         assert!(observer.on_upstream_response(&json!({"id":"next","result":{"tools":[]}})));
     }
 
@@ -252,6 +258,7 @@ mod tests {
             &observer,
             &counter,
             std::time::Duration::from_secs(2),
+            &RequestMetadata::Absent,
         )
         .await;
 
@@ -285,6 +292,7 @@ mod tests {
             &observer,
             &counter,
             std::time::Duration::from_secs(2),
+            &RequestMetadata::Absent,
         )
         .await;
         fake_reader.await.unwrap();
@@ -309,6 +317,7 @@ mod tests {
             &observer,
             &counter,
             std::time::Duration::from_millis(20),
+            &RequestMetadata::Absent,
         )
         .await;
 

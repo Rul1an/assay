@@ -21,7 +21,7 @@ Released 5.4 admits privileged-mcp-action/v0 and privileged-mcp-action/v1 as sel
 |---|---|---|
 | `privileged-mcp-action-v0-v1-reader-admission` | `observation` | [gap #2574](https://github.com/Rul1an/assay/issues/2574) |
 
-## Published v8.1.0 Assay CLI archives (`published-cli`)
+## Published v8.2.0 Assay CLI archives (`published-cli`)
 
 Attested Assay CLI release archives are published for the listed targets. Each carries assay-mcp-server beside assay.
 
@@ -36,24 +36,25 @@ Attested Assay CLI release archives are published for the listed targets. Each c
 
 | Claim | Axis | Evidence state |
 |---|---|---|
-| `v8-1-0-cli-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-1-0-cli-release-assets)) |
+| `v8-2-0-cli-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-2-0-cli-release-assets)) |
 
-## Published v8.1.0 local MCP server (`published-mcp-server`)
+## Published v8.2.0 local MCP server (`published-mcp-server`)
 
 Attested release archives carry the assay-mcp-server executable for the listed targets: standalone archives for Linux, and the Assay CLI archive on every target.
 
 - Maturity: `stable`
 - Introduced: `5.3.0`
 - Platforms: darwin-aarch64, darwin-x86_64, linux-aarch64, linux-x86_64, windows-x86_64
-- Protocol versions: mcp 2024-11-05 over stdio, mcp 2025-06-18 over stdio, mcp 2025-11-25 over stdio
+- Protocol versions: mcp 2024-11-05 over stdio, mcp 2025-06-18 over stdio, mcp 2025-11-25 over stdio, mcp 2026-07-28 over stdio
 - Profile versions: None declared
 - Enforcement points: mcp-server
-- Limitations: Standalone assay-mcp-server archives are published for Linux only. On macOS and Windows the executable ships only inside the Assay CLI archive.
+- Limitations: Standalone assay-mcp-server archives are published for Linux only. On macOS and Windows the executable ships only inside the Assay CLI archive. The [v8.2.0 stdio replay](../experiments/published-mcp-server-v8.2.0/README.md) observed the modern revision and six tool calls on macOS arm64. Other targets are listed on the strength of their published archives.
 - Non-claims: Asset publication does not prove installation, universal editor support, transport support or protocol compatibility.
 
 | Claim | Axis | Evidence state |
 |---|---|---|
-| `v8-1-0-mcp-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-1-0-mcp-release-assets)) |
+| `v8-2-0-mcp-release-assets` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-2-0-mcp-release-assets)) |
+| `v8-2-0-modern-stdio-download` | `observation` | proof-backed ([identities](../generated/product-claim-proof.md#claim-v8-2-0-modern-stdio-download)) |
 
 ## Published release golden path (`published-release-golden-path`)
 

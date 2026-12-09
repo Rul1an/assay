@@ -9,6 +9,52 @@ All notable changes to this project will be documented in this file.
   and retains an identical top-level `tool_identity` for compatibility. The identity and pin
   calculations are unchanged.
 
+## [8.2.0] - 2026-12-04
+
+### Added
+
+- Clients that request MCP revision `2026-07-28` over stdio can discover
+  `assay-mcp-server`, list its six tools and call them. Clients using the
+  existing initialize handshake can still negotiate `2025-11-25` (#3756).
+- The enforcing MCP proxy forwards modern discovery and uses the revision of
+  each list request to read its reply. The proxy observes the upstream catalogue
+  when the client requests it, or fetches it privately before deciding a call.
+  An incomplete catalogue or a paging chain that switches between legacy and
+  modern page formats cannot authorize a classified call (#3757).
+- Rust callers can validate a list reply against its request metadata with
+  `assay_core::mcp::unique_json::live_list_page_for` (#3757).
+
+### Development
+
+- The main performance workflow retains the Criterion samples and estimates
+  for the sr/wc benchmark so its advisory result can be checked (#3755).
+
+## [8.1.1] - 2026-12-04
+
+### Fixed
+
+- Every DSSE envelope verifier accepts standard or URL-safe base64 in `payload` and `sig`, as the
+  DSSE protocol requires, through one shared reader, `assay_common::dsse::decode_base64` (#3747).
+  This covers attestations, pack and leaf-key signatures, SLSA provenance, the DSSE fields of a
+  Sigstore bundle and the run-end seal. A URL-safe envelope was refused before, and inside a
+  Sigstore bundle its payload was read as empty. Unpadded and mixed-alphabet input stay refused.
+  Tool and mandate signatures keep the standard alphabet their specifications require.
+- `install.sh` installs `assay-mcp-server` beside `assay` from the same verified archive (#3748).
+  It prepares both binaries before activating either. It refuses an archive from v6.9.0 or later
+  that lacks the server, before changing anything. For earlier releases it installs `assay` alone
+  and says why the server was not installed.
+- From this release, the release documentation lists `assay-mcp-server` as installed by the Unix
+  installer on the four Unix targets (Windows stays a manual step), and the post-publication check
+  compares the installed server with the archive member (#3750).
+- `pin-project-lite` moves to 0.2.19 because 0.2.17 was yanked (#3743).
+
+### Documentation
+
+- The pack documentation no longer describes registry and BYOS pack sources that the CLI does not
+  resolve (#3740).
+- The plugin's data-handling notes describe Assay 8.1.0 (#3746). The product capability rows name
+  the published v8.1.0 artifacts (#3745), and the install pins point at v8.1.0 (#3741).
+
 ## [8.1.0] - 2026-12-02
 
 ### Security

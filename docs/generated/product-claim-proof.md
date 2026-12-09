@@ -19,27 +19,32 @@ Proof identities are checked for shape offline; this generator does not fetch th
 - Profile versions: privileged-mcp-action/v0
 - Non-claims: Asset publication does not prove installation or every command on every host.
 
-<a id="claim-v8-1-0-cli-release-assets"></a>
-### `v8-1-0-cli-release-assets` (`observation`)
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:adafc6ade9c29b9ab35f60f4f316d243569e95a9f0664e2ab22fb5a8d45b8d29`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:fde2f90cd282d43fc13629fbe7f37081b53841aec38be23a9d463f230dbea86a`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:a2b3b99e2cff8c438805d0dadf49740a9d302759c3d9b4b01a8f22a0a0bed30c`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:22eb71944025022ad0ec4f0b176f873ef1ca0101c1d669793565ec4114db1f83`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:66030347004c348042643f8597921d7dfa6c57e453c78285b0a19e3dbee904da`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
+<a id="claim-v8-2-0-cli-release-assets"></a>
+### `v8-2-0-cli-release-assets` (`observation`)
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:aa151733ad702fd53015b8114d97bbc08e72754252530b8080b3c4707ab8f27a`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:bf5870e70a88998c4fc5d07ab28a2f990df3959f89ba501619ebaeff75e755b3`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:e1d9483808e159e17cbc71f14713e049248101470c3990a4dac806e6fb8c8251`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:241aaf45ff004d4c26aaed386fe301b96a80655b39214811a60b72ada228c2eb`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:ab635149fc45d5f122fd4ae35a307a1fa270ea735b7f49ffd62f0a86e194ac73`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
 
 ## `published-mcp-server`
 
-- Protocol versions: mcp 2024-11-05 over stdio, mcp 2025-06-18 over stdio, mcp 2025-11-25 over stdio
+- Protocol versions: mcp 2024-11-05 over stdio, mcp 2025-06-18 over stdio, mcp 2025-11-25 over stdio, mcp 2026-07-28 over stdio
 - Profile versions: None declared
 - Non-claims: Asset publication does not prove installation, universal editor support, transport support or protocol compatibility.
 
-<a id="claim-v8-1-0-mcp-release-assets"></a>
-### `v8-1-0-mcp-release-assets` (`observation`)
-- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.1.0-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:4bc02f7b6555c1ebafffd753d80edd6d716427ab77f3e2ca41e0ddc247aca41d`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.1.0-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:bdf62aa52d3a9baf95e83fb0943a9be455b7464083214d35c674887a58f8bf1c`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:adafc6ade9c29b9ab35f60f4f316d243569e95a9f0664e2ab22fb5a8d45b8d29`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:a2b3b99e2cff8c438805d0dadf49740a9d302759c3d9b4b01a8f22a0a0bed30c`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
-- Proof: `kind=release-asset`, `release_asset=assay-v8.1.0-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:22eb71944025022ad0ec4f0b176f873ef1ca0101c1d669793565ec4114db1f83`, `run_id=46917040513`, `commit_sha=183d5f07174e61cbf284e80cf5af3f55dda022e6`
+<a id="claim-v8-2-0-mcp-release-assets"></a>
+### `v8-2-0-mcp-release-assets` (`observation`)
+- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.2.0-aarch64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:5c552a7754ce4fb615dcd8afdbb18f8da7e451e44f8f54044f244a815bd6f203`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-mcp-server-v8.2.0-x86_64-unknown-linux-gnu.tar.gz`, `release_asset_digest=sha256:a9eae0e2dc111e62528c819585db1b90376d032131001a60b6e2ef6d3fa8e70d`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:aa151733ad702fd53015b8114d97bbc08e72754252530b8080b3c4707ab8f27a`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-x86_64-apple-darwin.tar.gz`, `release_asset_digest=sha256:e1d9483808e159e17cbc71f14713e049248101470c3990a4dac806e6fb8c8251`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-x86_64-pc-windows-msvc.zip`, `release_asset_digest=sha256:241aaf45ff004d4c26aaed386fe301b96a80655b39214811a60b72ada228c2eb`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+
+<a id="claim-v8-2-0-modern-stdio-download"></a>
+### `v8-2-0-modern-stdio-download` (`observation`)
+- Proof: `kind=release-asset`, `release_asset=assay-v8.2.0-aarch64-apple-darwin.tar.gz`, `release_asset_digest=sha256:aa151733ad702fd53015b8114d97bbc08e72754252530b8080b3c4707ab8f27a`, `run_id=47381941363`, `commit_sha=878304b9458ad93ec89e5b8d050bc5d93f157fbe`
+- Repository receipt: [crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json](../../crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json), `sha256:5f20132de7e078e4fb7b5753fd93ab5072673754b69d44ae4689f3556a026a76`
 
 ## `published-release-golden-path`
 

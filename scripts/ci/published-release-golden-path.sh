@@ -234,18 +234,6 @@ select_journey_product_archives() {
   esac
 }
 
-record_published_server_install() {
-  "$PYTHON_BIN" - "$results/server-install.json" "$cli_asset" "$install_root/bin/assay-mcp-server" <<'PYDATA'
-import hashlib, json, pathlib, sys
-output, archive, binary = sys.argv[1:]
-pathlib.Path(output).write_text(json.dumps({
-    "schema": "assay.published_release_server_install.v1",
-    "source_kind": "verified-release-archive-member", "archive": archive,
-    "binary_sha256": hashlib.sha256(pathlib.Path(binary).read_bytes()).hexdigest(),
-}) + "\n")
-PYDATA
-}
-
 host_proc_translated=""
 host_target=""
 resolve_host_target
@@ -453,13 +441,9 @@ while IFS= read -r path; do
   mcp_candidates+=("$path")
 done < <(find "$cli_extract" -type f -name "$mcp_name")
 [[ "${#mcp_candidates[@]}" -eq 1 ]] || fail "CLI archive must contain exactly one companion server"
-cp "${mcp_candidates[0]}" "$install_root/bin/$mcp_name"
-if [[ "$target" != x86_64-pc-windows-msvc ]]; then
-  record_published_server_install
-fi
-
 cli_candidates=()
 if [[ "$target" == x86_64-pc-windows-msvc ]]; then
+  cp "${mcp_candidates[0]}" "$install_root/bin/$mcp_name"
   while IFS= read -r path; do
     cli_candidates+=("$path")
   done < <(find "$cli_extract" -type f -name assay.exe)
@@ -468,10 +452,12 @@ if [[ "$target" == x86_64-pc-windows-msvc ]]; then
   assay_path="$install_root/bin/assay.exe"
   mcp_path="$install_root/bin/assay-mcp-server.exe"
 else
+  # shellcheck source=scripts/ci/release_asset_contract.sh
+  source "$harness_root/scripts/ci/release_asset_contract.sh"
+  release_unix_server_install_status "$release_tag" >"$results/journey-server-installability.txt"
   ASSAY_RELEASE_METADATA_TOKEN="$release_metadata_token" "$PYTHON_BIN" -I "$harness_root/scripts/ci/published_release_installer.py"
   assay_path="$install_root/bin/assay"
   mcp_path="$install_root/bin/assay-mcp-server"
-  chmod 0755 "$assay_path" "$mcp_path"
 fi
 
 packaged_fixture="$cli_extract/assay-${release_tag}-${target}/packaging/agent-plugin/skills/assay-golden-path/assets/privileged-action-gate"
@@ -695,6 +681,8 @@ run_capture "verify-tampered-bundle" 2 "$results/tamper-verify.json" "$results/t
 if [[ "$target" != x86_64-pc-windows-msvc ]]; then
   [[ "$(sha256_file "$assay_path")" == "$("$JQ_BIN" -er '.reference_binary_sha256' "$results/installer/receipt.json")" ]] \
     || fail "installed CLI changed during the journey"
+  [[ "$(sha256_file "$mcp_path")" == "$("$JQ_BIN" -er '.binary_sha256' "$results/server-install.json")" ]] \
+    || fail "installed MCP server changed during the journey"
 fi
 
 driver_digest="$(sha256_file "$ROOT/scripts/ci/published-release-golden-path.sh")"

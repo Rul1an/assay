@@ -86,6 +86,9 @@ make_fixture() {
   local root="$1"
   local target="$2"
   local version="${3:-v5.5.2}"
+  # Releases from v6.9.0 pack assay-mcp-server beside assay; earlier ones do not. Each fixture
+  # says which it is, so a missing server is a case the test chooses, never an accident.
+  local server="${4:-no-server}"
   local archive_name="assay-${version}-${target}.tar.gz"
   local archive="$root/$archive_name"
   local payload_root="$root/payload-${version}-${target}"
@@ -97,6 +100,17 @@ make_fixture() {
 echo 'assay ${version#v} fixture'
 EOF
   chmod +x "$payload/assay"
+  case "$server" in
+    server)
+      cat > "$payload/assay-mcp-server" <<EOF
+#!/bin/sh
+echo 'assay-mcp-server ${version#v} fixture'
+EOF
+      chmod +x "$payload/assay-mcp-server"
+      ;;
+    no-server) ;;
+    *) fail "test bug: make_fixture server flag must be server or no-server, got $server" ;;
+  esac
   tar -C "$payload_root" -czf "$archive" "assay-${version}-${target}"
   printf '%s  %s\n' "$(compute_sha256 "$archive")" "$archive_name" > "${archive}.sha256"
 }
@@ -325,6 +339,13 @@ make_chmod_stub() {
 if [ "${CHMOD_MODE:-ok}" = fail ]; then
   exit 1
 fi
+if [ "${CHMOD_MODE:-ok}" = fail-second ]; then
+  # The first chmod succeeds and leaves a marker; every later one fails.
+  if [ -e "${CHMOD_MARKER:?}" ]; then
+    exit 1
+  fi
+  : > "$CHMOD_MARKER"
+fi
 if [ "${CHMOD_MODE:-ok}" = block-after-directory-change ]; then
   : > "$SIGNAL_MARKER"
   while :; do
@@ -507,6 +528,88 @@ assert_default_success() {
   grep -Fx "$expected_sidecar_bytes" "$case_dir/curl-limit.log" >/dev/null || \
     fail 'sidecar download did not apply its exact pre-materialization byte ceiling'
   test ! -s "$case_dir/gh.log" || fail 'default install invoked gh'
+}
+
+# A release that packs assay-mcp-server installs it beside assay, from the same verified archive
+# and through the same same-directory candidate, so a user does not fetch that archive twice.
+assert_server_installed_beside_assay() {
+  local case_dir
+  case_dir="$(new_case server-beside-assay)"
+  printf '%s\n' 'old server' > "$case_dir/install/assay-mcp-server"
+  run_installer "$case_dir" ASSAY_VERSION=8.1.0 > "$case_dir/stdout" 2> "$case_dir/stderr" || {
+    cat "$case_dir/stderr" >&2
+    fail 'v8.1.0 install with a packed server failed'
+  }
+  grep -F 'assay 8.1.0 fixture' "$case_dir/install/assay" >/dev/null || \
+    fail 'v8.1.0 install did not activate assay'
+  grep -F 'assay-mcp-server 8.1.0 fixture' "$case_dir/install/assay-mcp-server" >/dev/null || \
+    fail 'v8.1.0 install did not install assay-mcp-server beside assay'
+  test "$(file_mode "$case_dir/install/assay-mcp-server")" = 755 || \
+    fail 'installed assay-mcp-server mode is not exactly 0755'
+  grep -F "assay-mcp-server installed to: $case_dir/install/assay-mcp-server" "$case_dir/stdout" >/dev/null || \
+    fail 'v8.1.0 install did not report where assay-mcp-server went'
+  test "$(count_requests "$case_dir/curl.log" '.tar.gz')" -eq 1 || \
+    fail 'v8.1.0 install did not fetch the archive exactly once'
+  if find "$case_dir/install" -name '.assay*.install.*' -print -quit | grep -q .; then
+    fail 'v8.1.0 install left a same-directory candidate behind'
+  fi
+}
+
+# Every release from v6.9.0 packs the server, so an archive without it is malformed: the install
+# refuses before activating anything, and the binaries already installed stay.
+assert_missing_packed_server_is_refused() {
+  local case_dir
+  case_dir="$(new_case missing-packed-server)"
+  printf '%s\n' 'old server' > "$case_dir/install/assay-mcp-server"
+  if run_installer "$case_dir" ASSAY_VERSION=6.9.0 > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    fail 'v6.9.0 archive without assay-mcp-server was installed'
+  fi
+  grep -F 'Could not find assay-mcp-server after extraction' "$case_dir/stdout" "$case_dir/stderr" >/dev/null || \
+    fail 'v6.9.0 refusal did not name the missing assay-mcp-server'
+  assert_old_binary "$case_dir"
+  grep -Fx 'old server' "$case_dir/install/assay-mcp-server" >/dev/null || \
+    fail 'v6.9.0 refusal replaced the existing assay-mcp-server'
+  if find "$case_dir/install" -name '.assay*.install.*' -print -quit | grep -q .; then
+    fail 'v6.9.0 refusal left a same-directory candidate behind'
+  fi
+}
+
+# Releases before v6.9.0 never packed the server. Installing one still succeeds, says the server
+# was not installed and why, and creates no server file.
+assert_unpacked_server_is_reported_not_installed() {
+  local version="$1"
+  local case_dir
+  case_dir="$(new_case "unpacked-server-$version")"
+  run_installer "$case_dir" ASSAY_VERSION="$version" > "$case_dir/stdout" 2> "$case_dir/stderr" || {
+    cat "$case_dir/stderr" >&2
+    fail "v$version install without a packed server failed"
+  }
+  grep -F "assay $version fixture" "$case_dir/install/assay" >/dev/null || \
+    fail "v$version install did not activate assay"
+  grep -F "assay-mcp-server not installed: v$version archives do not pack it" "$case_dir/stdout" >/dev/null || \
+    fail "v$version install did not say assay-mcp-server was not installed"
+  test ! -e "$case_dir/install/assay-mcp-server" || \
+    fail "v$version install created assay-mcp-server"
+}
+
+# Preparing the server candidate can fail after the assay candidate is ready. Neither binary is
+# activated and neither candidate is left behind.
+assert_server_preparation_failure_preserves_both() {
+  local case_dir
+  case_dir="$(new_case server-preparation-failure)"
+  printf '%s\n' 'old server' > "$case_dir/install/assay-mcp-server"
+  if run_installer "$case_dir" ASSAY_VERSION=8.1.0 CHMOD_MODE=fail-second \
+    CHMOD_MARKER="$case_dir/chmod-first" > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    fail 'installer succeeded after the server candidate could not be prepared'
+  fi
+  test -e "$case_dir/chmod-first" || \
+    fail 'server preparation case never reached the first chmod'
+  assert_old_binary "$case_dir"
+  grep -Fx 'old server' "$case_dir/install/assay-mcp-server" >/dev/null || \
+    fail 'failed server preparation replaced the existing assay-mcp-server'
+  if find "$case_dir/install" -name '.assay*.install.*' -print -quit | grep -q .; then
+    fail 'failed server preparation left a same-directory candidate behind'
+  fi
 }
 
 assert_relative_install_dir_resolves_from_invocation_directory() {
@@ -1287,6 +1390,9 @@ main() {
     make_fixture "$TEST_TMP" x86_64-unknown-linux-gnu "$extra_version"
     write_signed_manifest_fixture "$TEST_TMP" "$extra_version"
   done
+  make_fixture "$TEST_TMP" x86_64-unknown-linux-gnu v8.1.0 server
+  make_fixture "$TEST_TMP" x86_64-unknown-linux-gnu v6.9.0 no-server
+  make_fixture "$TEST_TMP" x86_64-unknown-linux-gnu v6.8.9 no-server
 
   assert_default_success Linux linux
   assert_default_success Darwin macos
@@ -1329,6 +1435,11 @@ main() {
   assert_signal_stops_before_next_network_step \
     TERM 143 term-relative relative after-directory-change
   assert_activation_failure_preserves_binary
+  assert_server_installed_beside_assay
+  assert_missing_packed_server_is_refused
+  assert_unpacked_server_is_reported_not_installed 6.8.9
+  assert_unpacked_server_is_reported_not_installed 5.5.2
+  assert_server_preparation_failure_preserves_both
   assert_relative_install_dir_resolves_from_invocation_directory
   assert_relative_tmpdir_cleans_after_success
   run_live_transport_cases
@@ -1488,3 +1599,18 @@ run_named_mutation size-check-removed --no-mutations \
   'manifest over its cap (undeclared length) was accepted and installed' \
   '            if [ "$_fetch_bytes" -le "$_fetch_limit" ]; then' \
   '            if :; then'
+
+# The server threshold, from both sides, and the cleanup of a server candidate. v6.9.0 is the
+# first tag that packs assay-mcp-server; v6.8.9 is the last that does not.
+run_named_mutation server-threshold-raised --no-mutations \
+  'v6.9.0 archive without assay-mcp-server was installed' \
+  '    [ "$_min" -ge 9 ]' \
+  '    [ "$_min" -ge 10 ]'
+run_named_mutation server-threshold-lowered --no-mutations \
+  'v6.8.9 install without a packed server failed' \
+  '    [ "$_min" -ge 9 ]' \
+  '    [ "$_min" -ge 8 ]'
+run_named_mutation server-candidate-not-cleaned --no-mutations \
+  'failed server preparation left a same-directory candidate behind' \
+  '            rm -f "$SERVER_CANDIDATE"' \
+  '            :'

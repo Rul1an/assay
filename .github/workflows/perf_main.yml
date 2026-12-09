@@ -73,7 +73,7 @@ jobs:
             sudo DEBIAN_FRONTEND=noninteractive apt-get update -y -o Acquire::Retries=10 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang libsqlite3-dev
           }
-      - uses: bencherdev/bencher@b2484bc6734c8e6da4fad141bd13527a11da3988 # v0.6.17
+      - uses: bencherdev/bencher@c1af422ce465c0caec8070ec00e1966ba24c0ef1 # v0.6.19
       # stdin/pipe mode: cargo bench output piped to bencher run (no command after --)
       # This is more reliable than exec mode for capturing Criterion output.
       # Code cost: same workload as sw/*, write barrier held constant. This is the group
@@ -135,6 +135,7 @@ jobs:
           test -d target/criterion
           find target/criterion -name estimates.json -print -quit | grep -q .
       - name: Criterion (suite_run_worstcase)
+        id: suite_run
         env:
           BENCHER_PROJECT: ${{ secrets.BENCHER_PROJECT }}
           BENCHER_API_TOKEN: ${{ secrets.BENCHER_API_TOKEN }}
@@ -142,6 +143,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$BENCHER_PROJECT" ] || [ -z "$BENCHER_API_TOKEN" ]; then echo "Bencher not configured, skipping."; exit 0; fi
+          samples=target/criterion/sr/wc/new
+          rm -f -- "$samples/sample.json" "$samples/estimates.json"
+          bench_status=0
           cargo bench -p assay-cli --bench suite_run_worstcase 2>&1 \
             | grep -v "Gnuplot not found" \
             | bencher run \
@@ -157,6 +161,19 @@ jobs:
                 --threshold-max-sample-size 64 \
                 --threshold-upper-boundary 3.0 \
                 --thresholds-reset \
-                --github-actions "$GITHUB_TOKEN"
-          test -d target/criterion
-          find target/criterion -name estimates.json -print -quit | grep -q .
+                --github-actions "$GITHUB_TOKEN" || bench_status=$?
+          test -s "$samples/sample.json"
+          test -s "$samples/estimates.json"
+          echo "measured=true" >> "$GITHUB_OUTPUT"
+          exit "$bench_status"
+
+      - name: Retain Criterion samples from this measurement
+        if: ${{ !cancelled() && steps.suite_run.outputs.measured == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-wc-samples-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            target/criterion/sr/wc/new/sample.json
+            target/criterion/sr/wc/new/estimates.json
+          if-no-files-found: error
+          retention-days: 5

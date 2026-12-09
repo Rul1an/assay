@@ -45,6 +45,7 @@ scripts/ci/release_archive_inventory.sh text eol=lf
 scripts/ci/safe_extract_release_archive.py text eol=lf
 scripts/ci/bounded_download.py text eol=lf
 scripts/ci/published_release_installer.py text eol=lf
+scripts/ci/release_asset_contract.sh text eol=lf
 scripts/ci/cosign_release_pin.py text eol=lf
 
 # Executed as the digest-addressed public hosted route.
@@ -53,3 +54,8 @@ scripts/ci/fixtures/published-release-golden-path/v1/harness-manifest.json text 
 
 # Preserve the original release-runner JSON bytes, including Windows line endings.
 docs/experiments/published-journey-v8.0.0/*/*.json -text whitespace=cr-at-eol
+
+# Preserve the measured v8.2.0 stdio receipt and wire bytes on every checkout.
+crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json -text
+docs/experiments/published-mcp-server-v8.2.0/client.sent -text
+docs/experiments/published-mcp-server-v8.2.0/server.stdout -text

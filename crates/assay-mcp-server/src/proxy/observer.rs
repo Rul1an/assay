@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use assay_core::mcp::{modern_wire, observe_request_params, RequestMetadata};
 use assay_mcp_server::manifest_observed::{self, Completeness};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -14,11 +15,30 @@ const HEALTH_SCHEMA: &str = "assay.proxy_observation_health.v0";
 // chain whose start was never observed is unknown; an unfinished started chain is partial.
 // ---------------------------------------------------------------------------------------------------
 
+/// Page grammar for this request. A private list never inherits caller credentials or metadata.
+pub(super) fn catalog_revision(frame: &Value) -> RequestMetadata {
+    let observed = observe_request_params(frame.get("params"));
+    if observed == RequestMetadata::Absent {
+        return RequestMetadata::Absent;
+    }
+    if let RequestMetadata::Present(version) = observed {
+        if version == modern_wire::MODERN_PROTOCOL_VERSION {
+            if modern_wire::validate_request_metadata(frame).is_ok() {
+                return RequestMetadata::Present(version);
+            }
+        } else if assay_mcp_server::server::ACCEPTED_PROTOCOL_VERSIONS.contains(&version.as_str()) {
+            return RequestMetadata::Absent;
+        }
+    }
+    RequestMetadata::Malformed
+}
+
 #[derive(Default)]
 pub(super) struct Observer {
     server_id: Option<String>,
     /// tools/list request ids seen (so a response can be recognized as a list response).
     list_req_id: Option<Value>,
+    list_revision: Option<RequestMetadata>,
     budget: assay_core::mcp::unique_json::ListByteBudget,
     client_list_seen: bool,
     acc: Vec<Value>,
@@ -71,21 +91,37 @@ impl Observer {
         !self.client_list_seen
     }
 
-    pub(super) fn on_client_tools_list(&mut self, id: Option<&Value>, cursor: Option<&Value>) {
+    pub(super) fn on_client_tools_list(
+        &mut self,
+        id: Option<&Value>,
+        cursor: Option<&Value>,
+        revision: &RequestMetadata,
+    ) {
         self.client_list_seen = true;
-        self.start_page(id, cursor);
+        self.start_page(id, cursor, revision);
     }
 
-    pub(super) fn on_private_tools_list(&mut self, id: &Value, cursor: Option<&Value>) {
+    pub(super) fn on_private_tools_list(
+        &mut self,
+        id: &Value,
+        cursor: Option<&Value>,
+        revision: &RequestMetadata,
+    ) {
         if self.can_establish_privately() {
-            self.start_page(Some(id), cursor);
+            self.start_page(Some(id), cursor, revision);
         }
     }
 
-    fn start_page(&mut self, id: Option<&Value>, cursor: Option<&Value>) {
+    fn start_page(
+        &mut self,
+        id: Option<&Value>,
+        cursor: Option<&Value>,
+        revision: &RequestMetadata,
+    ) {
         self.any_tools_list_observed = true;
         self.complete_superseded_by_change = true;
-        let continued = self.op_active
+        let continued = self.list_revision.as_ref() == Some(revision)
+            && self.op_active
             && self.list_req_id.is_none()
             && self
                 .next_cursor
@@ -100,6 +136,7 @@ impl Observer {
             self.observed_list_operations += 1;
         }
         self.next_cursor = None;
+        self.list_revision = Some(revision.clone());
         self.list_req_id = id.filter(|id| id.is_string() || id.is_number()).cloned();
     }
 
@@ -152,7 +189,14 @@ impl Observer {
             self.invalidate_chain();
             return false;
         }
-        let Some((tools, cursor)) = assay_core::mcp::unique_json::live_list_page(v) else {
+        let Some(revision) = self.list_revision.as_ref() else {
+            return false;
+        };
+        if revision == &RequestMetadata::Malformed {
+            return false;
+        }
+        let Some((tools, cursor)) = assay_core::mcp::unique_json::live_list_page_for(v, revision)
+        else {
             return false;
         };
         self.acc.extend_from_slice(tools);
@@ -226,7 +270,12 @@ impl Observer {
     pub(super) fn effective_tool_observation(
         &self,
         tool_name: &str,
+        revision: &RequestMetadata,
     ) -> (enforce::ObservedToolDigest, Option<Value>) {
+        if self.list_revision.as_ref() != Some(revision) || revision == &RequestMetadata::Malformed
+        {
+            return (enforce::ObservedToolDigest::NoCompleteManifest, None);
+        }
         let digest = self.observed_tool_digest(tool_name);
         let annotations = if matches!(digest, enforce::ObservedToolDigest::Present(_)) {
             self.latest_complete.as_ref().and_then(|tools| {
@@ -368,7 +417,7 @@ mod tests {
     /// Drive a single complete cursorless tools/list (request + terminal response) into the observer.
     fn observe_complete(obs: &mut Observer, id: i64, tools: Vec<Value>) {
         let idv = json!(id);
-        obs.on_client_tools_list(Some(&idv), None);
+        obs.on_client_tools_list(Some(&idv), None, &RequestMetadata::Absent);
         let _ = obs.on_upstream_response(&json!({"id": id, "result": {"tools": tools}}));
     }
 
@@ -376,7 +425,7 @@ mod tests {
     fn client_refresh_requires_an_answer_before_authorizing_again() {
         let mut obs = Observer::default();
         observe_complete(&mut obs, 1, vec![tool("echo")]);
-        obs.on_client_tools_list(Some(&json!(2)), None);
+        obs.on_client_tools_list(Some(&json!(2)), None, &RequestMetadata::Absent);
         assert!(matches!(
             obs.observed_tool_digest("echo"),
             enforce::ObservedToolDigest::NoCompleteManifest
@@ -454,7 +503,11 @@ mod tests {
     #[test]
     fn on_upstream_response_ignores_method_bearing_messages() {
         let mut obs = Observer::default();
-        obs.on_client_tools_list(Some(&json!("assay-establish-1")), None);
+        obs.on_client_tools_list(
+            Some(&json!("assay-establish-1")),
+            None,
+            &RequestMetadata::Absent,
+        );
         let completed =
             obs.on_upstream_response(&json!({"id": "assay-establish-1", "method": "ping"}));
         assert!(!completed);

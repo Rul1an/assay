@@ -9,15 +9,30 @@ Stdio invalid JSON lines are ignored and produce no JSON-RPC response; the
 server continues to the next line. On a valid `tools/call`, missing or malformed tool arguments
 are not a distinct client error: they are published as the
 fixed outer-dispatch payload `E_INTERNAL` / `Tool execution failed` with
-`allowed: false` and `isError: true`. `ping` is answered with an empty result
-(`{}`). Unknown JSON-RPC methods remain protocol error `-32601`.
+`allowed: false` and `isError: true`. In the handshake-era protocol, a `ping` request
+receives an empty result (`{}`). Unknown JSON-RPC methods return protocol error `-32601`.
 
 Before any method runs, two more checks apply. A request whose `jsonrpc` member is not exactly
 `"2.0"` is protocol error `-32600` (`Invalid Request`). A request whose declared revision
 (`_meta["io.modelcontextprotocol/protocolVersion"]`) cannot be read, because `params` or `_meta`
 is not an object or the version is not a calendar-date string, is protocol error `-32602` with
 `data: {"kind": "malformed_request_metadata"}`; a readable revision the server does not support
-remains `-32022`. A notification of either shape gets no response.
+remains `-32022`, whose `data.supported` lists every revision the server serves. A notification
+of either shape gets no response.
+
+### MCP 2026-07-28
+
+A request whose `_meta["io.modelcontextprotocol/protocolVersion"]` is `2026-07-28` is served by
+the stateless arm; every other request keeps the handshake-era dispatch. Each such request must
+also carry `_meta["io.modelcontextprotocol/clientCapabilities"]`, or it is `-32602`. The arm
+answers `server/discover` (offering `2026-07-28`), `tools/list` and `tools/call`; `ping`,
+`initialize` and any other method are `-32601`. Every result carries
+`resultType: "complete"` and the server's name and version under
+`_meta["io.modelcontextprotocol/serverInfo"]`. `server/discover` and `tools/list` also carry
+`ttlMs: 0` and `cacheScope: "private"`: nothing is cached across requests or principals. The
+tools and their results are the same as on the handshake-era wire.
+
+Assay v8.1.1 refuses `2026-07-28` with `-32022`.
 
 ### Error Shape
 
@@ -115,10 +130,12 @@ constraints. Live tool call argument strings and member names must be NUL-free.
 
 ### Live catalog observations
 
-The live pin check uses a complete sequence of legacy `tools/list` pages.
-A `nextCursor` string, including the empty string, signals another page.
-Only a terminal page with the cursor omitted can complete the sequence.
+The wrapper checks a tool against its configured pin using a complete sequence
+of valid `tools/list` pages. It reads each reply using the revision declared by the
+matching request. For `2026-07-28`, each page must report
+`resultType: "complete"` and valid `ttlMs` and `cacheScope` values.
+Those fields in a reply to a legacy request invalidate the observation.
 
-A server using the 2026-07-28 list format sends `resultType`, `ttlMs` and
-`cacheScope`. The live observer currently cannot renew a pin from that
-format. This limits live enforcement even when the server response is valid.
+In both formats, a `nextCursor` string, including the empty string, signals
+another page. Only a terminal page with the cursor omitted can complete the
+sequence.

@@ -396,8 +396,8 @@ fn schema_dialects_are_strings(tool: &Value) -> bool {
 /// Validate the list result and every tool before either live observer uses a page.
 /// Only an absent cursor ends pagination. An empty string is a continuation, and null is invalid.
 ///
-/// This reads the page as the answer to a request that declared no revision. A caller in this
-/// crate that knows what the request declared uses `live_list_page_for`.
+/// This reads the page as the answer to a request that declared no revision. A caller that knows
+/// what the request declared uses `live_list_page_for`.
 pub fn live_list_page(frame: &Value) -> Option<(&[Value], Option<&str>)> {
     live_list_page_for(frame, &RequestMetadata::Absent)
 }
@@ -414,7 +414,7 @@ pub fn live_list_page(frame: &Value) -> Option<(&[Value], Option<&str>)> {
 /// which refuses the whole reply otherwise: `ttlMs` must be a safe JavaScript integer, and a
 /// tool schema's `$schema`, when present, a string. The schema contract in `modern_wire` stays
 /// as wide as the specification.
-pub(crate) fn live_list_page_for<'a>(
+pub fn live_list_page_for<'a>(
     frame: &'a Value,
     request: &RequestMetadata,
 ) -> Option<(&'a [Value], Option<&'a str>)> {

@@ -239,10 +239,58 @@ class ProductCapabilityGeneratorTests(unittest.TestCase):
             {"protocol": "mcp", "version": "2025-11-25", "transport": "stdio"},
         ]
 
-        self.assertEqual(capabilities["published-mcp-server"]["protocol_versions"], expected)
+        self.assertEqual(
+            capabilities["published-mcp-server"]["protocol_versions"],
+            [*expected, {"protocol": "mcp", "version": "2026-07-28", "transport": "stdio"}],
+        )
         self.assertEqual(
             capabilities["published-release-golden-path"]["protocol_versions"], expected
         )
+
+    def test_released_stdio_recording_matches_the_download_receipt(self) -> None:
+        root = REPO_ROOT / "docs/experiments/published-mcp-server-v8.2.0"
+        receipt_path = REPO_ROOT / "crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json"
+        receipt = json.loads(receipt_path.read_bytes())
+        table = (root / "README.md").read_text()
+        wire = receipt["six_tools"]
+        receipt_hash = hashlib.sha256(receipt_path.read_bytes()).hexdigest()
+        self.assertIn(f"| [receipt.json](../../../{receipt_path.relative_to(REPO_ROOT).as_posix()}) | `{receipt_hash}` |", table)
+        for name in ("client.sent", "server.stdout"):
+            digest = hashlib.sha256((root / name).read_bytes()).hexdigest()
+            self.assertIn(f"| [{name}]({name}) | `{digest}` |", table)
+        for name, field in (("client.sent", "request_sha256"), ("server.stdout", "stdout_sha256")):
+            self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), wire[field])
+        self.assertEqual(wire["binary_sha256"], receipt["binary_sha256"])
+        self.assertEqual(
+            receipt["standalone"][:3],
+            [
+                "legacy: era=legacy revision=2025-11-25 tools=6 frames=4",
+                "auto: era=modern revision=2026-07-28 tools=6 frames=3",
+                "pin 2026-07-28: era=modern revision=2026-07-28 tools=6 frames=3",
+            ],
+        )
+        requests = [json.loads(line) for line in (root / "client.sent").read_bytes().splitlines()]
+        responses = [json.loads(line) for line in (root / "server.stdout").read_bytes().splitlines()]
+        self.assertEqual([r["id"] for r in requests], [r["id"] for r in responses])
+        self.assertEqual(len(responses), wire["frames"])
+        results = {r["id"]: r["result"] for r in responses}
+        self.assertEqual(results[3]["protocolVersion"], "2025-11-25")
+        self.assertEqual(results[100]["supportedVersions"], ["2026-07-28"])
+        self.assertEqual(results[9]["tools"], results[101]["tools"])
+        self.assertEqual([t["name"] for t in results[101]["tools"]], wire["order"])
+        calls = [r for r in requests if r["method"] == "tools/call"]
+        self.assertEqual(len(calls), 2 * len(wire["order"]))
+        for index, name in enumerate(wire["order"]):
+            legacy, modern = calls[2 * index:2 * index + 2]
+            self.assertEqual(legacy["params"]["name"], name)
+            self.assertEqual(modern["params"]["name"], name)
+            legacy_reply, modern_reply = results[legacy["id"]], results[modern["id"]]
+            self.assertFalse(legacy_reply["isError"])
+            self.assertEqual(modern_reply["resultType"], "complete")
+            self.assertEqual(
+                {k: v for k, v in modern_reply.items() if k not in ("_meta", "resultType")},
+                legacy_reply,
+            )
 
     def test_published_binary_proofs_are_release_assets(self) -> None:
         manifest = json.loads(
