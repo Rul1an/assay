@@ -28,7 +28,14 @@ pub(in crate::auth) fn from_github_actions() -> RegistryResult<OidcProvider> {
         })?;
 
     let registry_base = std::env::var("ASSAY_REGISTRY_URL")
-        .unwrap_or_else(|_| "https://registry.getassay.dev/v1".to_string());
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+        .ok_or_else(|| RegistryError::Config {
+            message:
+                "ASSAY_REGISTRY_URL is not set; OIDC exchange needs the registry to exchange with"
+                    .into(),
+        })?;
+    let audience = registry_audience(&registry_base)?;
     let registry_exchange_url =
         format!("{}/auth/oidc/exchange", registry_base.trim_end_matches('/'));
 
@@ -36,9 +43,25 @@ pub(in crate::auth) fn from_github_actions() -> RegistryResult<OidcProvider> {
         token_request_url,
         request_token,
         registry_exchange_url,
-        audience: "https://registry.getassay.dev".to_string(),
+        audience,
         cached_token: std::sync::Arc::new(tokio::sync::RwLock::new(None)),
     })
+}
+
+/// The audience a token for this registry is requested with: the origin of its base URL
+/// (scheme, host and any non-default port), so a token minted for one registry does not name
+/// another.
+fn registry_audience(registry_base: &str) -> RegistryResult<String> {
+    let parsed = url::Url::parse(registry_base).map_err(|error| RegistryError::Config {
+        message: format!("ASSAY_REGISTRY_URL is not a valid URL: {error}"),
+    })?;
+    let origin = parsed.origin();
+    if !origin.is_tuple() {
+        return Err(RegistryError::Config {
+            message: "ASSAY_REGISTRY_URL must be an http(s) URL with a host".into(),
+        });
+    }
+    Ok(origin.ascii_serialization())
 }
 
 pub(in crate::auth) fn new(

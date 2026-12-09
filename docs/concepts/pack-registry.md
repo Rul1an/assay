@@ -7,7 +7,8 @@ Assay loads compliance packs from local files, built-in packs and a local pack d
 > loader reserves those steps, and `assay evidence lint --pack name@1.2.0` reports the pack as not
 > found. The registry client, trust model, cache, lockfile and authentication described on this
 > page are implemented by the `assay-registry` library, and no `assay` command uses them to fetch
-> or verify packs. The client's default URL (`https://registry.getassay.dev/v1`) does not resolve.
+> or verify packs. From 9.0 the client has no default registry URL and requires `ASSAY_REGISTRY_URL`;
+> earlier releases fell back to `https://registry.getassay.dev/v1`, which does not resolve.
 
 ## Resolution Order
 

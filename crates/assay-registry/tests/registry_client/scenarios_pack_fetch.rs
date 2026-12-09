@@ -158,10 +158,8 @@ async fn test_rate_limiting_with_retry_after() {
         .await;
 
     let config = RegistryConfig {
-        url: mock_server.uri(),
-        token: Some("test-token".to_string()),
         max_retries: 0,
-        ..Default::default()
+        ..RegistryConfig::new(mock_server.uri()).with_token("test-token")
     };
     let client = RegistryClient::new(config).expect("failed to create client");
     let result = client.fetch_pack("rate-limited", "1.0.0", None).await;

@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- **Breaking (`assay-registry`):** the registry client no longer falls back to
+  `https://registry.getassay.dev/v1`, a host that does not resolve. `RegistryConfig::url` is
+  required when deserializing, `RegistryConfig::from_env`, `ResolverConfig::from_env` and the
+  OIDC provider return a configuration error when `ASSAY_REGISTRY_URL` is unset, and
+  `RegistryConfig` and `ResolverConfig` no longer implement `Default`; use `RegistryConfig::new(url)`
+  and `ResolverConfig::new(registry)`. The OIDC audience is now the origin of the configured
+  registry URL instead of a fixed host. The `assay` CLI does not use the registry client and is
+  unaffected (#3767).
+
 ### Changed
 - `assay mcp wrap` relays its existing tool identity under `_meta["dev.assay/tool_identity"]`
   and retains an identical top-level `tool_identity` for compatibility. The identity and pin

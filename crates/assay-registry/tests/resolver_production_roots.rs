@@ -13,9 +13,7 @@ const ROOTED_TRUST_SIGNATURE_B64: &str = "eyJwYXlsb2FkVHlwZSI6ImFwcGxpY2F0aW9uL3
 
 fn test_resolver_config(mock_server: &MockServer) -> ResolverConfig {
     ResolverConfig {
-        registry: RegistryConfig::default()
-            .with_url(mock_server.uri())
-            .with_token("test-token"),
+        registry: RegistryConfig::new(mock_server.uri()).with_token("test-token"),
         no_cache: true,
         allow_unsigned: false,
         bundled_packs_dir: None,

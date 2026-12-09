@@ -9,10 +9,18 @@
 #[test]
 fn the_unsigned_packs_variable_is_not_read_and_not_documented() {
     std::env::set_var("ASSAY_ALLOW_UNSIGNED_PACKS", "1");
-    let config = serde_json::to_value(assay_registry::RegistryConfig::from_env()).unwrap();
-    assert!(!assay_registry::ResolverConfig::default().allow_unsigned);
+    std::env::set_var("ASSAY_REGISTRY_URL", "https://registry.example.test/v1");
+    let registry = assay_registry::RegistryConfig::from_env().expect("configured registry");
+    let config = serde_json::to_value(&registry).unwrap();
+    assert!(
+        !assay_registry::ResolverConfig::from_env()
+            .unwrap()
+            .allow_unsigned
+    );
+    assert!(!assay_registry::ResolverConfig::new(registry).allow_unsigned);
     assert!(!assay_registry::VerifyOptions::default().allow_unsigned);
     std::env::remove_var("ASSAY_ALLOW_UNSIGNED_PACKS");
+    std::env::remove_var("ASSAY_REGISTRY_URL");
     assert!(
         config.get("allow_unsigned").is_none(),
         "the registry client must not advertise an unsigned-pack setting"

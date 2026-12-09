@@ -38,9 +38,7 @@ fn resolver(
     no_cache: bool,
 ) -> Result<PackResolver> {
     let config = ResolverConfig {
-        registry: RegistryConfig::default()
-            .with_url(server.uri())
-            .with_token("test"),
+        registry: RegistryConfig::new(server.uri()).with_token("test"),
         no_cache,
         allow_unsigned: unsigned,
         bundled_packs_dir: None,

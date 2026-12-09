@@ -3,6 +3,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::error::{RegistryError, RegistryResult};
+
 /// Pack metadata returned by the registry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackMeta {
@@ -211,8 +213,7 @@ pub struct DsseSignature {
 /// Registry configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegistryConfig {
-    /// Base URL for the registry.
-    #[serde(default = "default_registry_url")]
+    /// Base URL for the registry. Required: the client has no default host.
     pub url: String,
 
     /// Authentication token.
@@ -228,10 +229,6 @@ pub struct RegistryConfig {
     pub max_retries: u32,
 }
 
-fn default_registry_url() -> String {
-    "https://registry.getassay.dev/v1".to_string()
-}
-
 fn default_timeout() -> u64 {
     30
 }
@@ -240,31 +237,41 @@ fn default_max_retries() -> u32 {
     3
 }
 
-impl Default for RegistryConfig {
-    fn default() -> Self {
+impl RegistryConfig {
+    /// Configuration for the registry at `url`, with no token and the default timeout and
+    /// retry count.
+    pub fn new(url: impl Into<String>) -> Self {
         Self {
-            url: default_registry_url(),
+            url: url.into(),
             token: None,
             timeout_secs: default_timeout(),
             max_retries: default_max_retries(),
         }
     }
-}
 
-impl RegistryConfig {
     /// Create config from environment variables.
     ///
     /// | Variable | Description |
     /// |----------|-------------|
-    /// | `ASSAY_REGISTRY_URL` | Registry base URL |
+    /// | `ASSAY_REGISTRY_URL` | Registry base URL (required) |
     /// | `ASSAY_REGISTRY_TOKEN` | Authentication token |
     /// | `ASSAY_REGISTRY_TIMEOUT` | Request timeout in seconds |
     /// | `ASSAY_REGISTRY_MAX_RETRIES` | Max retries for transient failures |
     ///
     /// No environment variable allows unsigned packs.
-    pub fn from_env() -> Self {
-        Self {
-            url: std::env::var("ASSAY_REGISTRY_URL").unwrap_or_else(|_| default_registry_url()),
+    ///
+    /// Returns [`RegistryError::Config`] when `ASSAY_REGISTRY_URL` is unset or empty: there is
+    /// no default registry host.
+    pub fn from_env() -> RegistryResult<Self> {
+        let url = std::env::var("ASSAY_REGISTRY_URL")
+            .ok()
+            .filter(|url| !url.trim().is_empty())
+            .ok_or_else(|| RegistryError::Config {
+                message: "ASSAY_REGISTRY_URL is not set; the registry client has no default host"
+                    .into(),
+            })?;
+        Ok(Self {
+            url,
             token: std::env::var("ASSAY_REGISTRY_TOKEN").ok(),
             timeout_secs: std::env::var("ASSAY_REGISTRY_TIMEOUT")
                 .ok()
@@ -274,7 +281,7 @@ impl RegistryConfig {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or_else(default_max_retries),
-        }
+        })
     }
 
     /// Set the token.

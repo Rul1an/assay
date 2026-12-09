@@ -14,7 +14,7 @@
 //!     version: "1.2.0"
 //!     digest: sha256:abc123...
 //!     source: registry
-//!     registry_url: "https://registry.getassay.dev/v1"
+//!     registry_url: "https://registry.example.com/v1"
 //!     signature:
 //!       algorithm: Ed25519
 //!       key_id: sha256:def456...
