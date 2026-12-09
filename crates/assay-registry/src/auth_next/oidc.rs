@@ -29,7 +29,8 @@ pub(in crate::auth) fn from_github_actions() -> RegistryResult<OidcProvider> {
 
     let registry_base = std::env::var("ASSAY_REGISTRY_URL")
         .ok()
-        .filter(|url| !url.trim().is_empty())
+        .map(|url| url.trim().to_string())
+        .filter(|url| !url.is_empty())
         .ok_or_else(|| RegistryError::Config {
             message:
                 "ASSAY_REGISTRY_URL is not set; OIDC exchange needs the registry to exchange with"
@@ -55,13 +56,13 @@ fn registry_audience(registry_base: &str) -> RegistryResult<String> {
     let parsed = url::Url::parse(registry_base).map_err(|error| RegistryError::Config {
         message: format!("ASSAY_REGISTRY_URL is not a valid URL: {error}"),
     })?;
-    let origin = parsed.origin();
-    if !origin.is_tuple() {
+    // Check the scheme itself: ws, wss, ftp and blob URLs have tuple origins too.
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
         return Err(RegistryError::Config {
             message: "ASSAY_REGISTRY_URL must be an http(s) URL with a host".into(),
         });
     }
-    Ok(origin.ascii_serialization())
+    Ok(parsed.origin().ascii_serialization())
 }
 
 pub(in crate::auth) fn new(

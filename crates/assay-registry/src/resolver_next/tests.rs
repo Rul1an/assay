@@ -3,6 +3,7 @@ use tempfile::TempDir;
 use tokio::fs;
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_local_file() {
     let temp_dir = TempDir::new().unwrap();
     let pack_path = temp_dir.path().join("test.yaml");
@@ -21,6 +22,7 @@ async fn test_resolve_local_file() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_local_file_not_found() {
     let config = ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))
         .allow_unsigned();
@@ -34,6 +36,7 @@ async fn test_resolve_local_file_not_found() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_bundled_not_found() {
     let config = ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))
         .allow_unsigned();
@@ -47,6 +50,7 @@ async fn test_resolve_bundled_not_found() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_resolve_bundled_from_config_dir() {
     let temp_dir = TempDir::new().unwrap();
     let pack_path = temp_dir.path().join("my-pack.yaml");
@@ -66,6 +70,7 @@ async fn test_resolve_bundled_from_config_dir() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn test_with_config_bootstraps_embedded_production_roots() -> crate::RegistryResult<()> {
     let resolver = PackResolver::with_config(
         ResolverConfig::new(RegistryConfig::new("https://registry.example.test/v1"))

@@ -265,7 +265,8 @@ impl RegistryConfig {
     pub fn from_env() -> RegistryResult<Self> {
         let url = std::env::var("ASSAY_REGISTRY_URL")
             .ok()
-            .filter(|url| !url.trim().is_empty())
+            .map(|url| url.trim().to_string())
+            .filter(|url| !url.is_empty())
             .ok_or_else(|| RegistryError::Config {
                 message: "ASSAY_REGISTRY_URL is not set; the registry client has no default host"
                     .into(),

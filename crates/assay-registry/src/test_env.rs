@@ -31,3 +31,25 @@ impl Drop for EnvGuard {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::EnvGuard;
+
+    #[test]
+    #[serial_test::serial]
+    fn guard_restores_a_set_value_and_an_absent_one() {
+        let key_set = "ASSAY_REGISTRY_TEST_ENV_GUARD_SET";
+        let key_absent = "ASSAY_REGISTRY_TEST_ENV_GUARD_ABSENT";
+        std::env::set_var(key_set, "before");
+        std::env::remove_var(key_absent);
+        {
+            let _guard = EnvGuard::new(&[key_set, key_absent]);
+            std::env::remove_var(key_set);
+            std::env::set_var(key_absent, "during");
+        }
+        assert_eq!(std::env::var(key_set).as_deref(), Ok("before"));
+        assert!(std::env::var_os(key_absent).is_none());
+        std::env::remove_var(key_set);
+    }
+}
