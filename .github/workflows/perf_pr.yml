@@ -197,7 +197,7 @@ jobs:
         with:
           name: perf-pr-bench-output-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/bench-output
-      - uses: bencherdev/bencher@b2484bc6734c8e6da4fad141bd13527a11da3988 # v0.6.17
+      - uses: bencherdev/bencher@c1af422ce465c0caec8070ec00e1966ba24c0ef1 # v0.6.19
       - name: Record Bencher CLI version
         shell: bash
         run: bencher --version
@@ -264,7 +264,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: bencherdev/bencher@b2484bc6734c8e6da4fad141bd13527a11da3988 # v0.6.17
+      - uses: bencherdev/bencher@c1af422ce465c0caec8070ec00e1966ba24c0ef1 # v0.6.19
       - name: Archive closed PR branch with Bencher
         env:
           BENCHER_PROJECT: ${{ secrets.BENCHER_PROJECT }}
