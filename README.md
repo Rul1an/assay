@@ -21,15 +21,14 @@
 
 ---
 
-Try the [MCP quickstart](examples/mcp-quickstart/) to see the decision for a read request sent to a local mock. The decision records permission to forward the call. A real file read would require separate evidence from the server or operating system.
+For developers whose agent (Claude Code, Cursor, Codex or their own) calls tools on a local stdio MCP server, and who want each call checked against a policy before it is forwarded.
 
-**One golden path:** the [release-pinned agent journey](docs/guides/agent-golden-path.md) records the nine driven CLI/MCP steps and their exit/stdout contracts. Its protected-action fixture lives in [examples/privileged-action-gate/](examples/privileged-action-gate/).
+```text
+[assay] ALLOW get_time
+[assay] DENY write_file (reason: Tool is not in the allowlist)
+```
 
-### Enforcement and evidence
-
-- **Enforce.** In enforcement mode, the gate decides `tools/call` requests routed through it before forwarding, with the precise reason for each allow or deny. Separate controls on supported Linux hosts include cgroup eBPF IPv4/TCP connect filtering (whose hook error path allows connections) and Landlock TCP-connect port allowlisting. `assay sandbox --enforce` refuses an unavailable backend or conflicting filesystem policy unless `--allow-audit-fallback` is explicit. `--enforce-net` requires `--enforce`; active Landlock network enforcement rejects policies it cannot express as TCP-port allowlists, even with audit fallback enabled.
-- **Inspect.** Configured producers can export recorded decisions and observations in a bundle. Run `assay evidence verify` on a saved bundle to review the result. The privileged-action flow carries the verdict, pre-call establish journey, and declared-vs-observed conformance for CI review without a hosted backend. `assay mcp wrap --decision-log` records tool-call decisions; `assay evidence prepare-incident-package` turns that log into an incident package `verify-incident-package` accepts, with the surface grades the verifier derives. The package is not a count of all calls, not completeness of capture, not proof of what the server did, and an allow is not proof a human accepted.
-- **Stay honest.** Trust Basis classifies supported claims as `verified`, `self_reported`, `inferred`, or `absent`; its gates check the declared claim boundaries. A tool returning "success" is the provider's assertion, never proof. Assay ships no single safety score; read each artifact’s source, coverage and non-claims before relying on it.
+An allow is the decision to forward a call, never proof that the action happened. [Enforcement and evidence](#enforcement-and-evidence) lists what Assay enforces, what it records and what it leaves unproven.
 
 ### Quickstart
 
@@ -43,7 +42,33 @@ assay --version
 If you prefer to build from source, run `cargo install assay-cli --version 9.0.0 --locked`.
 For installation diagnostics, run `assay doctor`.
 
-From an empty directory, run a local demo:
+Write a policy. This one allows one tool and constrains its arguments; other tool names are denied:
+
+```yaml
+# policy.yaml
+version: "2.0"
+name: "my-policy"
+tools:
+  allow: ["get_time"]
+schemas:
+  get_time:
+    type: object
+    additionalProperties: false
+```
+
+Start your MCP server through Assay. In your MCP client's configuration, this command takes the place of the server's own command:
+
+```bash
+assay mcp wrap --policy policy.yaml --verbose -- <your-mcp-server-command>
+```
+
+Assay decides each routed `tools/call` before forwarding it. In this default enforcement mode a denied call is not forwarded. `--verbose` prints each decision to stderr; the two lines at the top of this page are that output for a server that offers `get_time` and `write_file`. To keep the decisions, add `--decision-log decisions.ndjson --event-source assay://<org>/<app>`; the log needs both flags.
+
+To try this on a real server from an empty directory, follow the [Filesystem trial](docs/guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code). It runs the published Filesystem server behind Assay, driven by Claude Code or by a model-free replay, and needs Node.js 24 (plus Python 3 for the replay) but no repository checkout. Client configuration is in the [MCP Quick Start](docs/mcp/quickstart.md) for Cursor, Claude Desktop, Windsurf and Zed, and in the [editor MCP recipe](docs/guides/editor-mcp-recipe.md) for Claude Code, Cursor and Codex.
+
+`assay mcp wrap` gates by tool name, argument schema and tool pin. For privileged actions that must match a declared allowance and an approved manifest, use `assay-mcp-server proxy-enforce`: its decisions feed SARIF and an evidence bundle, and [See it work](#see-it-work) runs that path.
+
+Assay also validates recorded traces, with no MCP server involved. From an empty directory, run the trace demo:
 
 ```bash
 assay demo
@@ -62,7 +87,9 @@ assay validate --config assay-demo/assay.yaml --trace-file assay-demo/traces.jso
 The original trace passes. After the edit, validation exits with code 1 because
 the rule allows only `add` and `subtract`.
 
-To see a tool call go through the MCP gate, open a source checkout or an
+Keep `--policy` explicit when you wrap a server. Without it the wrapper loads `assay.yaml` from the current directory, and the demo's `assay-demo/assay.yaml` is a trace-validation config that the wrapper refuses.
+
+To run one call through the gate against the bundled mock, open a source checkout or an
 extracted CLI archive and run:
 
 ```bash
@@ -95,6 +122,14 @@ Released surfaces:
 - Published v9.0.0 CLI archives cover Linux x86_64/arm64, macOS x86_64/arm64, and Windows x86_64. The Python wheels cover CPython 3.12, 3.13, and 3.14 on macOS x86_64/arm64 and Linux x86_64; other interpreters and platforms are not claimed.
 - Published `assay-mcp-server` archives cover Linux x86_64/arm64. MCPB and `server.json` package descriptors are also published; their presence is not host-discovery proof.
 - CI: [GitHub Action](https://github.com/marketplace/actions/assay-ai-agent-security). Core flows need no hosted backend or API key. New to the threat model? The [OWASP MCP Top 10 mapping](docs/security/OWASP-MCP-TOP10-MAPPING.md) states, per risk, what Assay covers and deliberately does not.
+
+**For coding agents, one golden path:** the [release-pinned agent journey](docs/guides/agent-golden-path.md) records the nine driven CLI/MCP steps and their exit/stdout contracts. Its protected-action fixture lives in [examples/privileged-action-gate/](examples/privileged-action-gate/).
+
+### Enforcement and evidence
+
+- **Enforce.** In enforcement mode, the gate decides `tools/call` requests routed through it before forwarding, with the precise reason for each allow or deny. Separate controls on supported Linux hosts include cgroup eBPF IPv4/TCP connect filtering (whose hook error path allows connections) and Landlock TCP-connect port allowlisting. `assay sandbox --enforce` refuses an unavailable backend or conflicting filesystem policy unless `--allow-audit-fallback` is explicit. `--enforce-net` requires `--enforce`; active Landlock network enforcement rejects policies it cannot express as TCP-port allowlists, even with audit fallback enabled.
+- **Inspect.** Configured producers can export recorded decisions and observations in a bundle. Run `assay evidence verify` on a saved bundle to review the result. The privileged-action flow carries the verdict, pre-call establish journey, and declared-vs-observed conformance for CI review without a hosted backend. `assay mcp wrap --decision-log <file> --event-source <uri>` records tool-call decisions; `assay evidence prepare-incident-package` turns that log into an incident package `verify-incident-package` accepts, with the surface grades the verifier derives. The package is not a count of all calls, not completeness of capture, not proof of what the server did, and an allow is not proof a human accepted.
+- **Stay honest.** Trust Basis classifies supported claims as `verified`, `self_reported`, `inferred`, or `absent`; its gates check the declared claim boundaries. A tool returning "success" is the provider's assertion, never proof. Assay ships no single safety score; read each artifact’s source, coverage and non-claims before relying on it.
 
 ## What ships
 
@@ -151,7 +186,7 @@ The workflow stays small: import or record a bounded outcome, bundle and verify 
 
 ## Policy is simple
 
-This policy allows the time tool. Other tool names are denied.
+An allowlist is enough to start. This policy allows the time tool. Other tool names are denied.
 
 ```yaml
 version: "2.0"
@@ -159,6 +194,8 @@ name: "my-policy"
 tools:
   allow: ["get_time"]
 ```
+
+A tool allowed by name only is forwarded with warning `E_TOOL_UNCONSTRAINED`, because nothing constrains its arguments. The [Quickstart](#quickstart) policy adds a schema for the tool, which clears the warning and denies a call whose arguments do not match.
 
 Try the [Filesystem walkthrough with Claude Code or a model-free replay](docs/guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code). List a disposable directory, try writing a file, then inspect both policy decisions. The Filesystem server enforces its permitted directories. The hardened preset assumes different paths and tool names.
 
