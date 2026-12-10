@@ -8,6 +8,19 @@ All notable changes to this project will be documented in this file.
 
 - `assay --help` and the `assay-cli` crate description now carry the README headline, "Check MCP tool calls against a policy and review the decisions offline". A test keeps the three equal. The docs site subtitle and description carry the same sentence.
 
+### Fixed
+
+- The `assay-cli` crate no longer ships four integration tests that cannot compile outside this
+  repository. Each reads a file outside the package with `include_str!`, a document under `docs/`
+  or a sibling crate's source, and `cargo package` copies only the package's own files, so
+  `cargo test` on the crates.io source stopped at "couldn't read". They are now in `exclude` and
+  still run in the workspace. The CI check that guards this looked at `#[path]` only. It now
+  holds `include!`, `include_str!` and `include_bytes!` to the same rule, judges a path step by
+  step rather than by where it ends, refuses a path it cannot place, and has a self-test. Five
+  unit tests under `src/` read outside the package in the same way and cannot be excluded, so
+  the unit-test target of the published crate still does not compile. The check records those
+  five and refuses a sixth.
+
 ## [9.0.0] - 2026-12-09
 
 ### Removed

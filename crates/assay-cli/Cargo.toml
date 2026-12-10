@@ -17,6 +17,10 @@ categories = ["command-line-utilities", "development-tools::testing"]
 # could never run from a tarball anyway: it shells out to `cargo build -p assay-mcp-server`, which
 # needs the workspace. `cargo publish`'s own verification builds lib and bins only, so this was not
 # a release blocker either way — it is the downstream `cargo test` that this protects.
+#
+# The same holds for a test that reads a file outside this package with `include_str!`,
+# `include_bytes!` or `include!`. `scripts/ci/check_assay_cli_publish_shape.sh` fails when a
+# packaged source does either, and reads each entry below as the exact path of one file.
 exclude = [
     # Reads Rust document projections in sibling workspace crates.
     "tests/document_consumption.rs",
@@ -50,6 +54,14 @@ exclude = [
     "tests/recovery_argv_publisher_parity.rs",
     # Workspace-only: runs the installed-release guide's driver against a cargo-built server.
     "tests/installed_journey_deny_rerun.rs",
+    # Reads assay-evidence's `writer_next` sources (`errors.rs`, `verify.rs`) by `include_str!`.
+    "tests/conformance_privileged_mcp_action.rs",
+    # Reads ADR-028, the policy reference and the coverage runbook under docs/ by `include_str!`.
+    "tests/coverage_declared_basis_docs.rs",
+    # Reads docs/reference/config/eval-yaml.md by `include_str!`.
+    "tests/eval_keys_with_no_effect.rs",
+    # Reads docs/mcp/quickstart.md by `include_str!`.
+    "tests/starter_policy_paths.rs",
 ]
 
 [lints]
