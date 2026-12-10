@@ -480,7 +480,7 @@ repos:
         language: system
         pass_filenames: false
         stages: [pre-push]
-        files: ^scripts/ci/(lib/clear-git-repository-env|test-(check-release-surface|check-python-artifact-truth|check-python-wheel-smoke-contract|git-fixture-env-isolation|perf-pr-event-provenance-contract))\.sh$
+        files: ^scripts/ci/(lib/clear-git-repository-env|test_assay_cli_publish_shape|test-(check-release-surface|check-python-artifact-truth|check-python-wheel-smoke-contract|git-fixture-env-isolation|perf-pr-event-provenance-contract))\.sh$
 
       - id: release-surface
         name: Release surface matches source and published versions

@@ -50,7 +50,7 @@ trap 'abort_is_failure "$?"' ERR
 [[ -f "${CI_YML}" ]] || fail "missing .github/workflows/ci.yml"
 [[ -f "${KERNEL_MATRIX}" ]] || fail "missing .github/workflows/kernel-matrix.yml"
 
-python3 - "${CI_YML}" <<'PY' || fail "assay-cli README mutation wiring contract failed"
+python3 - "${CI_YML}" <<'PY' || fail "assay-cli self-test wiring contract failed"
 import re
 import sys
 from pathlib import Path
@@ -62,8 +62,20 @@ job = re.search(
 if not job:
     raise SystemExit("ci.yml missing publish-shape-cli job")
 block = job.group(1)
-mutation = "./scripts/ci/test_assay_cli_crate_readme.sh"
-checker = "./scripts/ci/check_assay_cli_crate_readme.sh"
+# Each check in this job is preceded by the suite that proves it can fail. A green checker
+# whose suite did not run, or ran after it, says nothing about whether the checker bites.
+PAIRS = [
+    (
+        "README mutation suite",
+        "./scripts/ci/test_assay_cli_crate_readme.sh",
+        "./scripts/ci/check_assay_cli_crate_readme.sh",
+    ),
+    (
+        "publish-shape self-test",
+        "./scripts/ci/test_assay_cli_publish_shape.sh",
+        "./scripts/ci/check_assay_cli_publish_shape.sh",
+    ),
+]
 
 
 def active_run(candidate: str, command: str) -> list[re.Match[str]]:
@@ -72,18 +84,33 @@ def active_run(candidate: str, command: str) -> list[re.Match[str]]:
     )
 
 
-mutation_runs = active_run(block, mutation)
-checker_runs = active_run(block, checker)
-if len(mutation_runs) != 1 or len(checker_runs) != 1:
-    raise SystemExit("publish-shape-cli must actively call mutation suite and checker exactly once")
-if mutation_runs[0].start() > checker_runs[0].start():
-    raise SystemExit("README mutation suite must run before the green checker")
-commented = block.replace(
-    f"        run: {mutation}", f"        # run: {mutation}", 1
-)
-if active_run(commented, mutation):
-    raise SystemExit("commented mutation-suite invocation counted as active")
-print("ok   assay-cli README mutation suite runs before checker")
+def wiring_problem(candidate: str, label: str, suite: str, checker: str):
+    suite_runs = active_run(candidate, suite)
+    checker_runs = active_run(candidate, checker)
+    if len(suite_runs) != 1 or len(checker_runs) != 1:
+        return f"publish-shape-cli must actively call the {label} and its checker exactly once"
+    if suite_runs[0].start() > checker_runs[0].start():
+        return f"{label} must run before the green checker"
+    return None
+
+
+for label, suite, checker in PAIRS:
+    problem = wiring_problem(block, label, suite, checker)
+    if problem:
+        raise SystemExit(problem)
+    # The contract must itself bite: a commented-out suite, and a suite moved after its
+    # checker, each have to be refused.
+    commented = block.replace(f"        run: {suite}", f"        # run: {suite}", 1)
+    if commented == block or not wiring_problem(commented, label, suite, checker):
+        raise SystemExit(f"commented {label} invocation counted as active")
+    swapped = (
+        block.replace(f"run: {suite}", "run: @suite@", 1)
+        .replace(f"run: {checker}", f"run: {suite}", 1)
+        .replace("run: @suite@", f"run: {checker}", 1)
+    )
+    if swapped == block or not wiring_problem(swapped, label, suite, checker):
+        raise SystemExit(f"{label} placed after its checker was accepted")
+    print(f"ok   assay-cli {label} runs before checker")
 PY
 
 grep -qE '^[[:space:]]*using:[[:space:]]*composite[[:space:]]*$' "${ACTION}" \

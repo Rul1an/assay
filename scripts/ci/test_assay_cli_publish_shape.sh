@@ -14,10 +14,15 @@
 # the way it does in CI, from `git rev-parse --show-toplevel`.
 set -euo pipefail
 
+# Each case runs `git init`, and the check asks git where its tree is. Under a git hook both
+# would act on the repository the hook runs in, so its state is dropped first.
+# shellcheck source=scripts/ci/lib/clear-git-repository-env.sh
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/clear-git-repository-env.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 python3 - "$ROOT/scripts/ci/check_assay_cli_publish_shape.sh" <<'PY'
-import os
 import shutil
 import subprocess
 import sys
@@ -449,11 +454,6 @@ CASES = [
     },
 ]
 
-# The check must judge the scratch tree. A git hook exports GIT_DIR and friends, which would send
-# `git rev-parse --show-toplevel` back to the repository the hook runs in.
-ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-
-
 def run_case(case, scratch):
     tree = scratch / case["name"]
     files = dict(BASE)
@@ -468,7 +468,6 @@ def run_case(case, scratch):
     subprocess.run(
         ["git", "-c", "init.defaultBranch=main", "init", "--quiet", str(tree)],
         check=True,
-        env=ENV,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -476,7 +475,6 @@ def run_case(case, scratch):
     proc = subprocess.run(
         ["bash", str(check)],
         cwd=tree,
-        env=ENV,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
