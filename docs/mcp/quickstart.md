@@ -191,6 +191,11 @@ assay init --from-trace trace.jsonl
 
 ## Step 3: Add to CI
 
+The GitHub Action reviews Assay evidence bundles it finds in the workspace: it verifies and lints
+them and uploads SARIF. It does not read a wrap decision log, and with no bundle present the job
+passes with a summary hint. To fail a pull request on a denied privileged action, use the
+[privileged-action PR gate](../../examples/privileged-action-gate/pr-gate.example.yml).
+
 ```yaml
 # .github/workflows/assay.yml
 name: Assay Gate
