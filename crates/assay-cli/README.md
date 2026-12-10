@@ -1,7 +1,8 @@
 # assay-cli
 
-The `assay` CLI: a policy-as-code gate for MCP agent tool calls, with
-verifiable evidence and optional Linux kernel enforcement.
+The `assay` CLI: check MCP tool calls against a policy and review the
+decisions offline. Evidence bundles verify offline, and Linux kernel
+enforcement is optional.
 
 This page is the crate README selected by the `assay-cli` package
 manifest. It is not a rendering of the workspace README. crates.io

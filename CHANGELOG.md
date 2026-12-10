@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `assay --help` and the `assay-cli` crate description now carry the README headline, "Check MCP tool calls against a policy and review the decisions offline". A test keeps the three equal. The docs site subtitle and description carry the same sentence.
+
 ## [9.0.0] - 2026-12-09
 
 ### Removed

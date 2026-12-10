@@ -6,7 +6,7 @@
   <br>
 </h1>
 
-<p class="subtitle">CI-native evidence compiler for agent governance</p>
+<p class="subtitle">Check MCP tool calls against a policy and review the decisions offline.</p>
 
 Assay compiles **agent runtime signals** and selected external outcomes into
 **verifiable evidence** and bounded **Trust Basis claims**. MCP policy

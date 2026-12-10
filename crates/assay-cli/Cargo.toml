@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
-description = "Policy-as-code gate for MCP agent tool calls, with verifiable evidence and Linux kernel enforcement."
+description = "Check MCP tool calls against a policy and review the decisions offline."
 keywords = ["mcp", "ai-agents", "agent-security", "policy-as-code", "evidence"]
 categories = ["command-line-utilities", "development-tools::testing"]
 # Kept out of the published tarball because it reaches outside this package: it includes
