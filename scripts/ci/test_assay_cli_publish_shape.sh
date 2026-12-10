@@ -34,6 +34,12 @@ PKG = "crates/assay-cli/"
 KNOWN = "scripts/ci/assay_cli_publish_shape_known_escapes.txt"
 LEAVES = "which leaves the package"
 REFUSED = "path cannot be placed"
+NOT_RUST = "which compiles as Rust but is not a .rs file this check reads"
+CLIMBS_BACK = "and cargo packages files, not directories"
+NOT_FILE_LEVEL = (
+    "it is not at file level; inside a block rustc resolves it from the enclosing modules, "
+    "which this check does not model"
+)
 
 
 def manifest(exclude):
@@ -159,6 +165,27 @@ PRODUCTION_FINDING = (
     f"src/embedded.rs:{line_of(PRODUCTION_TEXT, 'pub const GUIDE')}: "
     f'include_str! reads "../../../docs/guide.md", {LEAVES}'
 )
+INNER_CFG_TEXT = EMBEDDED + "mod inner {\n    #![cfg(test)]\n}\n" + PRODUCTION_READ
+INNER_CFG_FINDING = (
+    f"src/embedded.rs:{line_of(INNER_CFG_TEXT, 'pub const GUIDE')}: "
+    f'include_str! reads "../../../docs/guide.md", {LEAVES}'
+)
+MACRO_TEST_PATH = "<CARGO_MANIFEST_DIR>/../../docs/guide.md"
+MACRO_TEST_TEXT = EMBEDDED + (
+    "#[cfg(test)]\n"
+    "mod tests {\n"
+    "    macro_rules! guide {\n"
+    "        ($name:literal) => {\n"
+    '            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/", $name))\n'
+    "        };\n"
+    "    }\n"
+    '    const GUIDE: &str = guide!("guide.md");\n'
+    "}\n"
+)
+MACRO_TEST_FINDING = (
+    f"src/embedded.rs:{line_of(MACRO_TEST_TEXT, 'const GUIDE')}: "
+    f'include_str! reads "{MACRO_TEST_PATH}", {LEAVES}'
+)
 
 CASES = [
     {"name": "clean", "prints": ["Publish-shape guardrail OK: every file", CLEAN_SUMMARY]},
@@ -234,6 +261,34 @@ CASES = [
             f'include_str! reads "<CARGO_MANIFEST_DIR>-data/x.txt", {LEAVES}',
         ),
     },
+    # --- cargo ships files, not directories: `temporary/..` needs tests/temporary in the tarball,
+    #     and here its only file is excluded. A `..` after a directory name is refused whether or
+    #     not that directory survives, so the check never has to decide which ones do.
+    {
+        "name": "dot-dot-after-directory-refused",
+        "tree": {
+            PKG + "Cargo.toml": manifest(
+                ["tests/workspace_only.rs", "tests/temporary/not_shipped.txt"]
+            ),
+            PKG + "tests/temporary/not_shipped.txt": "the only file under tests/temporary\n",
+            PKG + "tests/notes.md": "notes\n",
+            PKG + "tests/escape.rs": 'const N: &str = include_str!("temporary/../notes.md");\n',
+        },
+        "findings": [
+            f'tests/escape.rs:1: include_str! {REFUSED}: ".." follows the directory name '
+            f'"temporary", {CLIMBS_BACK}'
+        ],
+    },
+    {
+        "name": "manifest-dir-dot-dot-after-directory-refused",
+        **one_file(
+            "const N: &str = include_str!(concat!(\n"
+            '    env!("CARGO_MANIFEST_DIR"),\n'
+            '    "/schemas/../src/notes.md"\n'
+            "));\n",
+            f'include_str! {REFUSED}: ".." follows the directory name "schemas", {CLIMBS_BACK}',
+        ),
+    },
     # --- what the check cannot place is refused, never passed.
     {
         "name": "other-env-refused",
@@ -288,6 +343,40 @@ CASES = [
             "(tests/fixtures/absent.txt)",
         ),
     },
+    # --- what rustc compiles as Rust must be a file this check reads for its own reads. It lexes
+    #     packaged .rs files, so include! and #[path] may name only those: body.inc would hide a
+    #     read that leaves the package.
+    {
+        "name": "include-non-rust-target-refused",
+        "tree": {
+            PKG + "tests/escape.rs": 'include!("sub/body.inc");\n',
+            PKG + "tests/sub/body.inc": 'const R: &str = include_str!("../../../../README.md");\n',
+        },
+        "findings": [
+            f'tests/escape.rs:1: include! reads "sub/body.inc", {NOT_RUST} (tests/sub/body.inc)'
+        ],
+    },
+    {
+        "name": "path-attr-non-rust-target-refused",
+        "tree": {
+            PKG + "tests/escape.rs": '#[path = "support/helper.inc"]\nmod helper;\n',
+            PKG + "tests/support/helper.inc": "pub fn help() {}\n",
+        },
+        "findings": [
+            f'tests/escape.rs:1: #[path] reads "support/helper.inc", {NOT_RUST} '
+            "(tests/support/helper.inc)"
+        ],
+    },
+    # --- the control: an included .rs file is read in turn, from its own directory, as rustc
+    #     reads it. "../../src/notes.md" is inside from tests/sub and would leave from tests/.
+    {
+        "name": "included-rust-file-read-from-its-own-directory",
+        "tree": {
+            PKG + "tests/escape.rs": 'include!("sub/body.rs");\n',
+            PKG + "tests/sub/body.rs": 'const N: &str = include_str!("../../src/notes.md");\n',
+        },
+        "prints": ["Publish-shape guardrail OK: every file"],
+    },
     # --- #[path] is held to the same rule by the same function.
     {
         "name": "path-attr-leaves",
@@ -309,6 +398,16 @@ CASES = [
             '#[cfg_attr(unix, path = "../../../tests/support/shared.rs")]\nmod shared;\n',
             f'#[path] reads "../../../tests/support/shared.rs", {LEAVES}',
         ),
+    },
+    # --- inside `mod nested { }` rustc reads tests/nested/helper.rs, which does not exist here,
+    #     while tests/helper.rs does. A #[path] that is not at file level is refused, not modelled.
+    {
+        "name": "path-attr-in-block-refused",
+        "tree": {
+            PKG + "tests/helper.rs": "pub fn help() {}\n",
+            PKG + "tests/escape.rs": 'mod nested {\n    #[path = "helper.rs"]\n    mod helper;\n}\n',
+        },
+        "findings": [f"tests/escape.rs:2: #[path] {REFUSED}: {NOT_FILE_LEVEL}"],
     },
     # --- a macro's path takes its value from each call; the base tree holds the inside twin.
     {
@@ -394,6 +493,29 @@ CASES = [
             'Cargo.toml: exclude entry "tests/renamed.rs" is not the path of one file in the package'
         ],
     },
+    # --- a plain `mod x;` also reads a file at compile time. The check does not resolve module
+    #     paths; it holds `exclude` to the one shape a module cannot reach from elsewhere in the
+    #     crate, a test target directly under tests/, and refuses a module named like one.
+    {
+        "name": "exclude-entry-is-a-module-file",
+        "tree": {
+            PKG + "Cargo.toml": manifest(["tests/workspace_only.rs", "tests/common/mod.rs"]),
+            PKG + "tests/common/mod.rs": "pub fn common() {}\n",
+            PKG + "tests/uses_common.rs": "mod common;\n",
+        },
+        "findings": [
+            'Cargo.toml: exclude entry "tests/common/mod.rs" is a .rs file other than a test '
+            "target directly under tests/, so a module may still name it"
+        ],
+    },
+    {
+        "name": "mod-names-excluded-test-target",
+        "tree": {PKG + "tests/escape.rs": "mod workspace_only;\n"},
+        "findings": [
+            "tests/escape.rs:1: mod workspace_only; may name tests/workspace_only.rs, which "
+            "`exclude` keeps out of the package"
+        ],
+    },
     # --- a unit test under src/ cannot be excluded. It is refused unless recorded, and the
     #     record is held to what it says.
     {
@@ -432,6 +554,34 @@ CASES = [
         "findings": [
             PRODUCTION_FINDING,
             'known escapes line 1: src/embedded.rs "../../../docs/guide.md" is not inside '
+            "#[cfg(test)], so it cannot be recorded",
+        ],
+    },
+    # --- `#![cfg(test)]` inside an inline module gates that module, not the file: the production
+    #     read beside it stays a production read.
+    {
+        "name": "known-entry-inner-cfg-in-module",
+        "tree": {
+            PKG + "src/embedded.rs": INNER_CFG_TEXT,
+            KNOWN: "src/embedded.rs ../../../docs/guide.md\n",
+        },
+        "findings": [
+            INNER_CFG_FINDING,
+            'known escapes line 1: src/embedded.rs "../../../docs/guide.md" is not inside '
+            "#[cfg(test)], so it cannot be recorded",
+        ],
+    },
+    # --- a read a macro expands is never test-only, even when macro and call both sit in a test
+    #     module: the definition site does not say where every call is.
+    {
+        "name": "known-entry-macro-expanded-read",
+        "tree": {
+            PKG + "src/embedded.rs": MACRO_TEST_TEXT,
+            KNOWN: f"src/embedded.rs {MACRO_TEST_PATH}\n",
+        },
+        "findings": [
+            MACRO_TEST_FINDING,
+            f'known escapes line 1: src/embedded.rs "{MACRO_TEST_PATH}" is not inside '
             "#[cfg(test)], so it cannot be recorded",
         ],
     },
