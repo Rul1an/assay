@@ -77,7 +77,7 @@ const MAIN: &str = include_str!("../src/main.rs");
 const DATA: &[u8] = include_bytes!("fixtures/data.bin");
 const SELF: &str = include_str!("./inside.rs");
 const QUOTED: &str = "include_str!(\\"../../../README.md\\")";
-const RAW: &str = r#"include_str!("../../../README.md")"#;
+const RAW: &str = r#"" include_str!("../../../README.md") ""#;
 const TICK: char = '"';
 const AFTER_TICK: &str = include_str!("../src/notes.md");
 """
@@ -238,6 +238,13 @@ CASES = [
         ),
     },
     {
+        "name": "manifest-dir-not-first-refused",
+        **one_file(
+            'const X: &str = include_str!(concat!("../", env!("CARGO_MANIFEST_DIR")));\n',
+            f'include_str! {REFUSED}: env!("CARGO_MANIFEST_DIR") is not at the start of the path',
+        ),
+    },
+    {
         "name": "computed-path-refused",
         **one_file(
             "const X: &str = include_str!(fixture_path!());\n",
@@ -361,6 +368,18 @@ CASES = [
         "tree": {PKG + "Cargo.toml": manifest(["tests/workspace_only.rs", "tests/*.tmp"])},
         "findings": [
             'Cargo.toml: exclude entry "tests/*.tmp" is not the path of one file in the package'
+        ],
+    },
+    # --- a file can carry this literal name, and cargo would still read the entry as a character
+    #     class that matches tests/odd1.rs instead. Existing is not enough to make it a path.
+    {
+        "name": "exclude-entry-is-a-character-class",
+        "tree": {
+            PKG + "Cargo.toml": manifest(["tests/workspace_only.rs", "tests/odd[1].rs"]),
+            PKG + "tests/odd[1].rs": "// a file whose name reads as a pattern\n",
+        },
+        "findings": [
+            'Cargo.toml: exclude entry "tests/odd[1].rs" is not the path of one file in the package'
         ],
     },
     {
