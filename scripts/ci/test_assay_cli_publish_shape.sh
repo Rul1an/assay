@@ -82,6 +82,7 @@ INSIDE = """\
 // A `../` that stays inside the package, a path attribute, and prose about reads that would
 // leave it: include_str!("../../../README.md") in a comment is not a read.
 /* Nor is include_bytes!("../../../README.md") in a block comment /* even a nested one */ . */
+fn before_the_attribute() {}
 #[path = "support/helper.rs"]
 mod helper;
 const MAIN: &str = include_str!("../src/main.rs");
@@ -515,6 +516,28 @@ CASES = [
             "tests/escape.rs:1: mod workspace_only; may name tests/workspace_only.rs, which "
             "`exclude` keeps out of the package"
         ],
+    },
+    {
+        "name": "mod-raw-identifier-names-excluded-test-target",
+        "tree": {PKG + "tests/escape.rs": "pub(crate) mod r#workspace_only;\n"},
+        "findings": [
+            "tests/escape.rs:1: mod workspace_only; may name tests/workspace_only.rs, which "
+            "`exclude` keeps out of the package"
+        ],
+    },
+    {
+        "name": "mod-from-macro-refused",
+        **one_file(
+            "macro_rules! module {\n"
+            "    ($name:ident) => {\n"
+            "        mod $name;\n"
+            "    };\n"
+            "}\n"
+            "module!(workspace_only);\n",
+            "a macro declares a module by metavariable, so this check cannot tell which file it "
+            "reads",
+            line=3,
+        ),
     },
     # --- a unit test under src/ cannot be excluded. It is refused unless recorded, and the
     #     record is held to what it says.
