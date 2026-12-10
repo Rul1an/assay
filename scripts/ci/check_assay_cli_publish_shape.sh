@@ -133,30 +133,41 @@ print(f"publish = false crates ({len(publish_false)} workspace crates checked)."
 # bins only, never test targets, so an unbuildable test target does not fail the release.
 # Downstream `cargo test` is what breaks: distro packagers, vendoring audits, cargo vendor.
 #
-# The rule covers the two ways a source names another file at compile time: a `#[path]`
-# attribute, and the `include!`, `include_str!` and `include_bytes!` macros. It first looked at
-# `#[path]` alone, and tests that read a document or a sibling crate's source with
+# A source names another file at compile time in three ways: a `#[path]` attribute, the
+# `include!`, `include_str!` and `include_bytes!` macros, and a plain `mod x;`. The check first
+# looked at `#[path]` alone, and tests that read a document or a sibling crate's source with
 # `include_str!` shipped in the published crate for as long as nothing looked.
 #
-# How a path is judged:
+# Each shape this check does not model is refused rather than modelled, so that what it
+# accepts stays a short list:
 #
-# - Step by step from the file that names it, never by where it ends up. A path that climbs
-#   out of the package and names `assay-cli` on the way back in resolves inside the workspace
-#   and nowhere in a tarball, which unpacks as `assay-cli-<version>`.
+# - A path is followed step by step from the file that names it, never judged by where it ends
+#   up. A path that climbs out of the package and names `assay-cli` on the way back in resolves
+#   inside the workspace and nowhere in a tarball, which unpacks as `assay-cli-<version>`.
+# - `..` may only lead a path. After a directory name it is refused: `temporary/..` needs
+#   `temporary` in the tarball, and cargo packages files, not directories.
 # - `concat!` and `env!("CARGO_MANIFEST_DIR")` are resolved; the latter is the package root.
 # - A macro's path takes its value from each call, for the one shape modelled: a single rule
 #   taking one literal, with the path rooted at the package root. A relative path inside
 #   `macro_rules!` is refused, because rustc reads it from whichever file invokes the macro.
+# - A `#[path]` that is not at file level is refused. Inside a block rustc resolves it from the
+#   enclosing modules.
 # - Anything else -- another `env!`, a computed path -- is refused. A path this check cannot
 #   place is a finding, never a pass.
-# - Landing inside the package is necessary, not sufficient: the file read must exist and
-#   must not itself be excluded.
+# - Landing inside the package is necessary, not sufficient: the file read must exist and must
+#   not itself be excluded. What `include!` and `#[path]` name must be a `.rs` file, because
+#   rustc compiles it and this check reads only `.rs` files for what they read in turn.
+# - Plain modules are not resolved. `exclude` may leave out a `.rs` file only when it is a test
+#   target directly under tests/, and a `mod x;` anywhere is refused when tests/x.rs is
+#   excluded. That over-approximates: it can refuse a module that would resolve elsewhere.
 #
 # Not covered: a file opened at run time. That compiles from a tarball and fails when the
 # test runs, which is a different defect from a target that cannot compile.
 CLI_DIR = ROOT / "crates" / "assay-cli"
 KNOWN_ESCAPES = "scripts/ci/assay_cli_publish_shape_known_escapes.txt"
 INCLUDE_MACROS = ("include", "include_str", "include_bytes")
+COMPILED = ("include!", "#[path]")  # reads rustc compiles as Rust, not as data
+TEST_TARGET = re.compile(r"tests/[^/]+\.rs")
 CLOSERS = {"(": ")", "[": "]", "{": "}"}
 ROOTED = object()  # env!("CARGO_MANIFEST_DIR") in a path
 ROOTED_AS_WRITTEN = "<CARGO_MANIFEST_DIR>"
@@ -331,7 +342,11 @@ def split_commas(tokens):
 
 
 def read_sites(tokens):
-    """(label, line, token index, argument tokens) for each include macro and each #[path]."""
+    """(label, line, token index, argument tokens) for each include macro and each #[path].
+
+    The index is the macro's name or the attribute's `#`, so it sits where the read does in the
+    file: inside the same macro bodies, test modules and blocks.
+    """
     for i, (kind, value, line) in enumerate(tokens):
         if kind == "id" and value in INCLUDE_MACROS and is_tok(tokens, i + 1, "p", "!"):
             if opens(tokens, i + 2):
@@ -346,7 +361,34 @@ def read_sites(tokens):
                         and is_tok(tokens, k + 1, "p", "=")
                         and is_tok(tokens, k + 2, "str")
                     ):
-                        yield "#[path]", tokens[k][2], k, [tokens[k + 2]]
+                        yield "#[path]", tokens[k][2], i, [tokens[k + 2]]
+
+
+def delimiter_depths(tokens):
+    """For each token, how many delimiters are open around it. File level is 0."""
+    depths, depth = [], 0
+    for kind, value, _ in tokens:
+        if kind == "p" and value in CLOSERS.values():
+            depth -= 1
+        depths.append(depth)
+        if kind == "p" and value in CLOSERS:
+            depth += 1
+    return depths
+
+
+def module_declarations(tokens):
+    """(line, name) for each `mod name;`, a module read from a file; name None when a macro
+    metavariable supplies it."""
+    for i in range(len(tokens)):
+        if not is_tok(tokens, i, "id", "mod"):
+            continue
+        j = i + 1
+        if is_tok(tokens, j, "id", "r") and is_tok(tokens, j + 1, "p", "#"):
+            j += 2  # a raw identifier, r#name
+        if is_tok(tokens, j, "p", "$"):
+            yield tokens[i][2], None
+        elif is_tok(tokens, j, "id") and is_tok(tokens, j + 1, "p", ";"):
+            yield tokens[i][2], tokens[j][1]
 
 
 def path_pieces(args, in_macro):
@@ -380,6 +422,10 @@ def place(includer, pieces):
     None means the path leaves the package at some step, wherever it ends up. `#[path]` and the
     include macros share this one function, so the two cannot come to disagree about what
     "inside the package" means.
+
+    A `..` after a directory the path names is refused unless the path leaves anyway: it holds
+    only if that directory is in the tarball, and cargo packages files, not directories. A
+    leading `..` climbs out of the includer's own directory, which holds the includer.
     """
     rooted = bool(pieces) and pieces[0] is ROOTED
     if any(piece is ROOTED for piece in pieces[1:]):
@@ -396,15 +442,24 @@ def place(includer, pieces):
         if text.startswith("/"):
             return written, None
         steps = includer.split("/")[:-1]
+    named = climbed_from = None
     for step in text.split("/"):
         if step in ("", "."):
             continue
         if step != "..":
             steps.append(step)
-        elif steps:
-            steps.pop()
-        else:
+            named = step
+            continue
+        if named is not None and climbed_from is None:
+            climbed_from = named
+        if not steps:
             return written, None
+        steps.pop()
+    if climbed_from is not None:
+        raise Refused(
+            f'".." follows the directory name "{climbed_from}", and cargo packages files, '
+            "not directories"
+        )
     return written, "/".join(steps)
 
 
@@ -491,6 +546,13 @@ for entry in exclude_entries:
         findings.append(
             f'Cargo.toml: exclude entry "{entry}" is not the path of one file in the package'
         )
+    elif entry.endswith(".rs") and not TEST_TARGET.fullmatch(entry):
+        # The one .rs file no module of this crate can name without a `mod x;` the loop below
+        # sees: a test target directly under tests/. Anything else might be a module's file.
+        findings.append(
+            f'Cargo.toml: exclude entry "{entry}" is a .rs file other than a test target '
+            "directly under tests/, so a module may still name it"
+        )
 
 sources = {}
 for src in sorted(CLI_DIR.rglob("*.rs")):
@@ -555,8 +617,25 @@ for rel, tokens in sources.items():
     try:
         macros = list(macro_bodies(tokens))
         test_only = test_only_ranges(tokens)
+        depths = delimiter_depths(tokens)
+        for line, name in module_declarations(tokens):
+            if name is None:
+                findings.append(
+                    f"{rel}:{line}: a macro declares a module by metavariable, so this check "
+                    "cannot tell which file it reads"
+                )
+            elif f"tests/{name}.rs" in excluded:
+                findings.append(
+                    f"{rel}:{line}: mod {name}; may name tests/{name}.rs, which `exclude` keeps "
+                    "out of the package"
+                )
         for label, line, index, args in read_sites(tokens):
             try:
+                if label == "#[path]" and depths[index]:
+                    raise Refused(
+                        "it is not at file level; inside a block rustc resolves it from the "
+                        "enclosing modules, which this check does not model"
+                    )
                 expanded = expansions(rel, tokens, line, index, args, macros)
             except Refused as why:
                 expanded = [(rel, line, why)]
@@ -629,6 +708,11 @@ for i, (rel, line, label, written, target, _) in enumerate(reads):
         findings.append(
             f'{rel}:{line}: {label} reads "{written}", which is not a file in the package '
             f"({target})"
+        )
+    elif label in COMPILED and not target.endswith(".rs"):
+        findings.append(
+            f'{rel}:{line}: {label} reads "{written}", which compiles as Rust but is not a .rs '
+            f"file this check reads ({target})"
         )
 
 if findings:

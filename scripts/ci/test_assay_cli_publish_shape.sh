@@ -517,6 +517,12 @@ CASES = [
             "`exclude` keeps out of the package"
         ],
     },
+    # --- the control: an inline module reads no file, whatever its name.
+    {
+        "name": "inline-mod-named-like-excluded-test-target",
+        "tree": {PKG + "tests/escape.rs": "mod workspace_only {\n    pub fn inline() {}\n}\n"},
+        "prints": ["Publish-shape guardrail OK: every file"],
+    },
     {
         "name": "mod-raw-identifier-names-excluded-test-target",
         "tree": {PKG + "tests/escape.rs": "pub(crate) mod r#workspace_only;\n"},

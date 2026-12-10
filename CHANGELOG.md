@@ -15,8 +15,10 @@ All notable changes to this project will be documented in this file.
   or a sibling crate's source, and `cargo package` copies only the package's own files, so
   `cargo test` on the crates.io source stopped at "couldn't read". They are now in `exclude` and
   still run in the workspace. The CI check that guards this looked at `#[path]` only. It now
-  holds `include!`, `include_str!` and `include_bytes!` to the same rule, judges a path step by
-  step rather than by where it ends, refuses a path it cannot place, and has a self-test. Five
+  holds `include!`, `include_str!`, `include_bytes!` and plain `mod` declarations to the same
+  rule, judges a path step by step rather than by where it ends, and has a self-test. What it
+  does not model it refuses: a path it cannot place, a `..` after a directory name, a `#[path]`
+  inside a block, and Rust compiled from a file that is not `.rs`. Five
   unit tests under `src/` read outside the package in the same way and cannot be excluded, so
   the unit-test target of the published crate still does not compile. The check records those
   five and refuses a sixth.
