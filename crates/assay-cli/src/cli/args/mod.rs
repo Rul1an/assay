@@ -44,7 +44,7 @@ pub use trust_card::*;
 #[command(
     name = "assay",
     version,
-    about = "CI-native evidence and trust compiler for agent runtime governance"
+    about = "Check MCP tool calls against a policy and review the decisions offline"
 )]
 pub struct Cli {
     /// Suppress the `Running N tests...` banner and progress-sink lines of

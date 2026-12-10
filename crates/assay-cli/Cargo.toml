@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
-description = "Policy-as-code gate for MCP agent tool calls, with verifiable evidence and Linux kernel enforcement."
+description = "Check MCP tool calls against a policy and review the decisions offline."
 keywords = ["mcp", "ai-agents", "agent-security", "policy-as-code", "evidence"]
 categories = ["command-line-utilities", "development-tools::testing"]
 # Kept out of the published tarball because it reaches outside this package: it includes
@@ -20,6 +20,8 @@ categories = ["command-line-utilities", "development-tools::testing"]
 exclude = [
     # Reads Rust document projections in sibling workspace crates.
     "tests/document_consumption.rs",
+    # Workspace-only parity check: reads the workspace README by `include_str!`.
+    "tests/product_line_parity.rs",
     # Workspace-only capture/receiver helper lives under examples/.
     "tests/mcp_session_stop_capture.rs",
     "tests/e2e_mcp_wrap_assert_cmd.rs",
