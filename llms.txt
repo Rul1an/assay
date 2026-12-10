@@ -15,7 +15,7 @@ With an explicit tool allowlist, the enforcing wrapper rejects unlisted tools. O
 
 ## Install
 
-- CLI binary (Linux, macOS): `curl -fsSL https://getassay.dev/install.sh | sh`, then `assay --version`
+- CLI binary (Linux or macOS, x86_64 or arm64): `curl -fsSL https://getassay.dev/install.sh | sh`, then `assay --version`
 - Rust CLI from source: `cargo install assay-cli` (the crate is assay-cli; the unrelated crate named assay is a test macro by another author)
 - Python SDK: `pip install assay-it`. CPython 3.12, 3.13, and 3.14 on macOS x86_64/arm64 and Linux x86_64; other interpreters and platforms are not claimed.
 - GitHub Action: https://github.com/marketplace/actions/assay-ai-agent-security
