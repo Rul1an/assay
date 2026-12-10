@@ -1,0 +1,510 @@
+#!/usr/bin/env bash
+# Self-test for the compile-time-read rule in scripts/ci/check_assay_cli_publish_shape.sh.
+#
+# The check is static, so it is tested the way it runs: unmodified, against a tree. Each case
+# builds a small workspace in a scratch git repository, copies the check into it, runs it there,
+# and compares the exit status and the exact set of findings with what the case declares.
+#
+# A failing case is the passing base tree plus one change. The finding it expects is then the
+# only thing that can have produced the failure, and a finding some other guard raised shows up
+# as a line the case did not declare. The base tree carries the negative controls: reads that
+# stay inside, prose that only mentions a read, and an excluded file that leaves the package.
+#
+# The check gets no test seam. No flag or variable points it at another tree; it finds its root
+# the way it does in CI, from `git rev-parse --show-toplevel`.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+python3 - "$ROOT/scripts/ci/check_assay_cli_publish_shape.sh" <<'PY'
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+CHECK = Path(sys.argv[1])
+PKG = "crates/assay-cli/"
+KNOWN = "scripts/ci/assay_cli_publish_shape_known_escapes.txt"
+LEAVES = "which leaves the package"
+REFUSED = "path cannot be placed"
+
+
+def manifest(exclude):
+    entries = "".join(f'    "{entry}",\n' for entry in exclude)
+    return (
+        "[package]\n"
+        'name = "assay-cli"\n'
+        'version = "0.0.0"\n'
+        "exclude = [\n"
+        '    # A comment may quote "tests/not_an_entry.rs" without excluding it.\n'
+        f"{entries}"
+        "]\n"
+        "\n"
+        "[dependencies]\n"
+        "internal = { workspace = true, optional = true }\n"
+    )
+
+
+def line_of(text, needle):
+    """1-based line of the first occurrence of `needle` in `text`."""
+    return text.count("\n", 0, text.index(needle)) + 1
+
+
+EMBEDDED = """\
+//! Every read here stays inside the package.
+macro_rules! packaged_schema {
+    ($name:literal) => {
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/schemas/", $name))
+    };
+}
+pub const REPORT: &str = packaged_schema!("report.json");
+pub const NOTES: &str = include_str!("notes.md");
+pub const ROOTED: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/schemas/report.json"
+));
+"""
+
+INSIDE = """\
+// A `../` that stays inside the package, a path attribute, and prose about reads that would
+// leave it: include_str!("../../../README.md") in a comment is not a read.
+/* Nor is include_bytes!("../../../README.md") in a block comment /* even a nested one */ . */
+#[path = "support/helper.rs"]
+mod helper;
+const MAIN: &str = include_str!("../src/main.rs");
+const DATA: &[u8] = include_bytes!("fixtures/data.bin");
+const SELF: &str = include_str!("./inside.rs");
+const QUOTED: &str = "include_str!(\\"../../../README.md\\")";
+const RAW: &str = r#"include_str!("../../../README.md")"#;
+const TICK: char = '"';
+const AFTER_TICK: &str = include_str!("../src/notes.md");
+"""
+
+WORKSPACE_ONLY = """\
+#[path = "../../../tests/support/shared.rs"]
+mod shared;
+const README: &str = include_str!("../../../README.md");
+"""
+
+UNIT_TEST_MODULE = """\
+#[cfg(test)]
+mod tests {
+    const GUIDE: &str = include_str!("../../../docs/guide.md");
+}
+"""
+
+TEST_ONLY_FILE = """\
+//! A whole file that exists only under test.
+#![cfg(test)]
+const GUIDE: &str = include_str!("../../../docs/guide.md");
+"""
+
+PRODUCTION_READ = 'pub const GUIDE: &str = include_str!("../../../docs/guide.md");\n'
+
+BASE = {
+    "Cargo.toml": '[workspace]\nmembers = [\n    "crates/assay-cli",\n    "crates/internal",\n]\n',
+    "crates/internal/Cargo.toml": '[package]\nname = "internal"\npublish = false\n',
+    PKG + "Cargo.toml": manifest(["tests/workspace_only.rs"]),
+    PKG + "schemas/report.json": "{}\n",
+    PKG + "src/main.rs": "mod embedded;\nfn main() {}\n",
+    PKG + "src/embedded.rs": EMBEDDED,
+    PKG + "src/notes.md": "notes\n",
+    PKG + "tests/inside.rs": INSIDE,
+    PKG + "tests/fixtures/data.bin": "data\n",
+    PKG + "tests/support/helper.rs": "pub fn help() {}\n",
+    PKG + "tests/workspace_only.rs": WORKSPACE_ONLY,
+    "README.md": "readme\n",
+    "docs/guide.md": "guide\n",
+    "tests/support/shared.rs": "pub fn shared() {}\n",
+}
+
+# The base tree holds four packaged sources and eight reads: one #[path] and four includes in
+# tests/inside.rs, three in src/embedded.rs (one of them through the macro). The four mentions
+# in comments and string literals are not reads, and tests/workspace_only.rs is excluded. An
+# exact count is what shows the scanner neither went blind nor read prose as code.
+CLEAN_SUMMARY = "(4 source file(s), 8 read(s) placed, 1 excluded path(s) honoured)."
+
+
+def one_file(body, finding, line=1):
+    """A case that adds tests/escape.rs and expects one finding, on `line`."""
+    return {
+        "tree": {PKG + "tests/escape.rs": body},
+        "findings": [f"tests/escape.rs:{line}: {finding}"],
+    }
+
+
+def embedded_plus(extra, needle, finding):
+    """A case that appends to src/embedded.rs and expects one finding on the line of `needle`."""
+    text = EMBEDDED + extra
+    return {
+        "tree": {PKG + "src/embedded.rs": text},
+        "findings": [f"src/embedded.rs:{line_of(text, needle)}: {finding}"],
+    }
+
+
+UNIT_TEST_TEXT = EMBEDDED + UNIT_TEST_MODULE
+UNIT_TEST_FINDING = (
+    f"src/embedded.rs:{line_of(UNIT_TEST_TEXT, 'const GUIDE')}: "
+    f'include_str! reads "../../../docs/guide.md", {LEAVES}'
+)
+PRODUCTION_TEXT = EMBEDDED + PRODUCTION_READ
+PRODUCTION_FINDING = (
+    f"src/embedded.rs:{line_of(PRODUCTION_TEXT, 'pub const GUIDE')}: "
+    f'include_str! reads "../../../docs/guide.md", {LEAVES}'
+)
+
+CASES = [
+    {"name": "clean", "prints": ["Publish-shape guardrail OK: every file", CLEAN_SUMMARY]},
+    # --- an excluded file may leave the package; the same file, no longer excluded, may not.
+    {
+        "name": "exclude-entry-removed",
+        "tree": {PKG + "Cargo.toml": manifest([])},
+        "findings": [
+            f'tests/workspace_only.rs:1: #[path] reads "../../../tests/support/shared.rs", {LEAVES}',
+            f'tests/workspace_only.rs:3: include_str! reads "../../../README.md", {LEAVES}',
+        ],
+    },
+    # --- a read that leaves, in each macro and each spelling.
+    {
+        "name": "include-str-leaves",
+        **one_file(
+            'const README: &str = include_str!("../../../README.md");\n',
+            f'include_str! reads "../../../README.md", {LEAVES}',
+        ),
+    },
+    {
+        "name": "include-bytes-leaves",
+        **one_file(
+            'const README: &[u8] = include_bytes!("../../../README.md");\n',
+            f'include_bytes! reads "../../../README.md", {LEAVES}',
+        ),
+    },
+    {
+        "name": "include-leaves",
+        **one_file(
+            'include!("../../../tests/support/shared.rs");\n',
+            f'include! reads "../../../tests/support/shared.rs", {LEAVES}',
+        ),
+    },
+    {
+        "name": "multi-line-call-leaves",
+        **one_file(
+            'const README: &str = include_str!(\n    "../../../README.md"\n);\n',
+            f'include_str! reads "../../../README.md", {LEAVES}',
+        ),
+    },
+    # --- the path is resolved, not pattern-matched: no `../` here, and it still leaves.
+    {
+        "name": "absolute-path-leaves",
+        **one_file(
+            'const HOSTS: &str = include_str!("/etc/hosts");\n',
+            f'include_str! reads "/etc/hosts", {LEAVES}',
+        ),
+    },
+    # --- this one ends inside crates/assay-cli, by naming the directory on the way back in. It
+    #     compiles in the workspace and not from a tarball, which unpacks as assay-cli-<version>.
+    {
+        "name": "leaves-and-re-enters",
+        **one_file(
+            'const MAIN: &str = include_str!("../../assay-cli/src/main.rs");\n',
+            f'include_str! reads "../../assay-cli/src/main.rs", {LEAVES}',
+        ),
+    },
+    # --- concat! and env!("CARGO_MANIFEST_DIR") are resolved; the base tree holds the inside twin.
+    {
+        "name": "manifest-dir-leaves",
+        **one_file(
+            "const README: &str =\n"
+            '    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"));\n',
+            f'include_str! reads "<CARGO_MANIFEST_DIR>/../../README.md", {LEAVES}',
+            line=2,
+        ),
+    },
+    {
+        "name": "manifest-dir-sibling-leaves",
+        **one_file(
+            'const X: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "-data/x.txt"));\n',
+            f'include_str! reads "<CARGO_MANIFEST_DIR>-data/x.txt", {LEAVES}',
+        ),
+    },
+    # --- what the check cannot place is refused, never passed.
+    {
+        "name": "other-env-refused",
+        **one_file(
+            'include!(concat!(env!("OUT_DIR"), "/generated.rs"));\n',
+            f'include! {REFUSED}: env!("OUT_DIR") is not a location this check knows',
+        ),
+    },
+    {
+        "name": "computed-path-refused",
+        **one_file(
+            "const X: &str = include_str!(fixture_path!());\n",
+            f"include_str! {REFUSED}: it is not a string literal, concat! or "
+            'env!("CARGO_MANIFEST_DIR")',
+        ),
+    },
+    {
+        "name": "backslash-refused",
+        **one_file(
+            'const X: &str = include_str!("fixtures\\\\data.bin");\n',
+            f"include_str! {REFUSED}: it contains a backslash",
+        ),
+    },
+    {
+        "name": "unreadable-source-refused",
+        **one_file(
+            "/* this comment never closes\nconst X: u8 = 0;\n",
+            "cannot be read as Rust: unterminated block comment",
+        ),
+    },
+    # --- inside the package is necessary, not sufficient: the file read must itself be packaged.
+    {
+        "name": "reads-excluded-file",
+        **one_file(
+            'const OTHER: &str = include_str!("workspace_only.rs");\n',
+            'include_str! reads "workspace_only.rs", which `exclude` keeps out of the package '
+            "(tests/workspace_only.rs)",
+        ),
+    },
+    {
+        "name": "reads-missing-file",
+        **one_file(
+            'const ABSENT: &str = include_str!("fixtures/absent.txt");\n',
+            'include_str! reads "fixtures/absent.txt", which is not a file in the package '
+            "(tests/fixtures/absent.txt)",
+        ),
+    },
+    # --- #[path] is held to the same rule by the same function.
+    {
+        "name": "path-attr-leaves",
+        **one_file(
+            '#[path = "../../../tests/support/shared.rs"]\nmod shared;\n',
+            f'#[path] reads "../../../tests/support/shared.rs", {LEAVES}',
+        ),
+    },
+    {
+        "name": "path-attr-leaves-and-re-enters",
+        **one_file(
+            '#[path = "../../assay-cli/tests/support/helper.rs"]\nmod helper;\n',
+            f'#[path] reads "../../assay-cli/tests/support/helper.rs", {LEAVES}',
+        ),
+    },
+    {
+        "name": "cfg-attr-path-leaves",
+        **one_file(
+            '#[cfg_attr(unix, path = "../../../tests/support/shared.rs")]\nmod shared;\n',
+            f'#[path] reads "../../../tests/support/shared.rs", {LEAVES}',
+        ),
+    },
+    # --- a macro's path takes its value from each call; the base tree holds the inside twin.
+    {
+        "name": "macro-argument-leaves",
+        **embedded_plus(
+            'pub const OUT: &str = packaged_schema!("../../../README.md");\n',
+            "pub const OUT",
+            f'include_str! reads "<CARGO_MANIFEST_DIR>/schemas/../../../README.md", {LEAVES}',
+        ),
+    },
+    {
+        "name": "macro-relative-path-refused",
+        **embedded_plus(
+            "macro_rules! relative {\n"
+            "    () => {\n"
+            '        include_str!("notes.md")\n'
+            "    };\n"
+            "}\n"
+            "pub const REL: &str = relative!();\n",
+            'include_str!("notes.md")\n    };',
+            f"include_str! {REFUSED}: inside macro_rules! a relative path is read from the "
+            'file that invokes the macro; root it at env!("CARGO_MANIFEST_DIR")',
+        ),
+    },
+    {
+        "name": "macro-shape-refused",
+        **embedded_plus(
+            "macro_rules! by_expr {\n"
+            "    ($name:expr) => {\n"
+            '        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/by-expr/", $name))\n'
+            "    };\n"
+            "}\n"
+            'pub const BY_EXPR: &str = by_expr!("report.json");\n',
+            '"/by-expr/"',
+            f"include_str! {REFUSED}: macro by_expr is not a single rule taking one literal",
+        ),
+    },
+    {
+        "name": "macro-non-string-argument-refused",
+        **embedded_plus(
+            "pub const SEVEN: &str = packaged_schema!(7);\n",
+            "pub const SEVEN",
+            f"include_str! {REFUSED}: macro packaged_schema is invoked with something other "
+            "than one string literal",
+        ),
+    },
+    {
+        "name": "macro-never-invoked-refused",
+        "tree": {
+            PKG + "src/embedded.rs": EMBEDDED.replace(
+                'pub const REPORT: &str = packaged_schema!("report.json");\n', ""
+            )
+        },
+        "findings": [
+            f"src/embedded.rs:{line_of(EMBEDDED, 'include_str!(concat!')}: include_str! {REFUSED}: "
+            "macro packaged_schema is never invoked, so its path has no value to check"
+        ],
+    },
+    # --- `exclude` is read as a list of exact file paths, and an entry it cannot read is refused.
+    {
+        "name": "exclude-entry-is-a-pattern",
+        "tree": {PKG + "Cargo.toml": manifest(["tests/workspace_only.rs", "tests/*.tmp"])},
+        "findings": [
+            'Cargo.toml: exclude entry "tests/*.tmp" is not the path of one file in the package'
+        ],
+    },
+    {
+        "name": "exclude-entry-names-no-file",
+        "tree": {PKG + "Cargo.toml": manifest(["tests/workspace_only.rs", "tests/renamed.rs"])},
+        "findings": [
+            'Cargo.toml: exclude entry "tests/renamed.rs" is not the path of one file in the package'
+        ],
+    },
+    # --- a unit test under src/ cannot be excluded. It is refused unless recorded, and the
+    #     record is held to what it says.
+    {
+        "name": "unit-test-read-unlisted",
+        "tree": {PKG + "src/embedded.rs": UNIT_TEST_TEXT},
+        "findings": [UNIT_TEST_FINDING],
+    },
+    {
+        "name": "unit-test-reads-listed",
+        "tree": {
+            PKG + "src/embedded.rs": UNIT_TEST_TEXT,
+            PKG + "src/round_trip.rs": TEST_ONLY_FILE,
+            KNOWN: "# two shapes of test-only code\n"
+            "src/embedded.rs ../../../docs/guide.md\n"
+            "src/round_trip.rs ../../../docs/guide.md\n",
+        },
+        "prints": [
+            "Publish-shape guardrail OK: every file",
+            "KNOWN, NOT FIXED: 2 unit-test read(s) under src/ leave the package",
+        ],
+    },
+    {
+        "name": "known-entry-stale",
+        "tree": {KNOWN: "src/embedded.rs ../../../docs/guide.md\n"},
+        "findings": [
+            'known escapes line 1: src/embedded.rs "../../../docs/guide.md" matches no read that '
+            "leaves the package"
+        ],
+    },
+    {
+        "name": "known-entry-production-read",
+        "tree": {
+            PKG + "src/embedded.rs": PRODUCTION_TEXT,
+            KNOWN: "src/embedded.rs ../../../docs/guide.md\n",
+        },
+        "findings": [
+            PRODUCTION_FINDING,
+            'known escapes line 1: src/embedded.rs "../../../docs/guide.md" is not inside '
+            "#[cfg(test)], so it cannot be recorded",
+        ],
+    },
+    {
+        "name": "known-entry-test-target",
+        "tree": {
+            PKG + "tests/escape.rs": 'const README: &str = include_str!("../../../README.md");\n',
+            KNOWN: "tests/escape.rs ../../../README.md\n",
+        },
+        "findings": [
+            f'tests/escape.rs:1: include_str! reads "../../../README.md", {LEAVES}',
+            "known escapes line 1: tests/escape.rs is not under src/; a test target is kept out "
+            "with exclude",
+        ],
+    },
+    {
+        "name": "known-entry-malformed",
+        "tree": {KNOWN: "# a comment is fine\nsrc/embedded.rs\n"},
+        "findings": ['known escapes line 2: expected "<file> <path>"'],
+    },
+]
+
+# The check must judge the scratch tree. A git hook exports GIT_DIR and friends, which would send
+# `git rev-parse --show-toplevel` back to the repository the hook runs in.
+ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
+def run_case(case, scratch):
+    tree = scratch / case["name"]
+    files = dict(BASE)
+    files.update(case.get("tree", {}))
+    for rel, content in files.items():
+        target = tree / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    check = tree / "scripts" / "ci" / CHECK.name
+    check.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(CHECK, check)
+    subprocess.run(
+        ["git", "-c", "init.defaultBranch=main", "init", "--quiet", str(tree)],
+        check=True,
+        env=ENV,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    proc = subprocess.run(
+        ["bash", str(check)],
+        cwd=tree,
+        env=ENV,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    got = sorted(line[4:] for line in proc.stdout.splitlines() if line.startswith("  - "))
+    want = sorted(case.get("findings", []))
+    problems = []
+    if "Traceback" in proc.stderr:
+        problems.append("the check crashed instead of answering")
+    if want:
+        if proc.returncode != 1:
+            problems.append(f"exit status {proc.returncode}, expected 1")
+        if "Publish-shape guardrail FAILED." not in proc.stdout:
+            problems.append("no FAILED banner")
+    elif proc.returncode != 0:
+        problems.append(f"exit status {proc.returncode}, expected 0")
+    if got != want:
+        problems.append("findings differ")
+        problems.extend(f"  missing:    {line}" for line in want if line not in got)
+        problems.extend(f"  undeclared: {line}" for line in got if line not in want)
+    for text in case.get("prints", []):
+        if text not in proc.stdout:
+            problems.append(f"output lacks: {text}")
+    return problems, proc
+
+
+failed = []
+executed = 0
+with tempfile.TemporaryDirectory(prefix="assay-cli-publish-shape.") as scratch:
+    for case in CASES:
+        problems, proc = run_case(case, Path(scratch))
+        executed += 1
+        if problems:
+            failed.append(case["name"])
+            print(f"FAIL {case['name']}")
+            for problem in problems:
+                print(f"       {problem}")
+            for stream in (proc.stdout, proc.stderr):
+                for line in stream.splitlines()[-12:]:
+                    print(f"       | {line}")
+        else:
+            print(f"ok   {case['name']}")
+
+print()
+print(f"executed {executed} of {len(CASES)} case(s), {len(failed)} failed")
+if failed or executed != len(CASES):
+    print("Publish-shape self-test FAILED: " + ", ".join(failed))
+    sys.exit(1)
+print("Publish-shape self-test OK.")
+PY
