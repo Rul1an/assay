@@ -659,8 +659,9 @@ for rel, tokens in sources.items():
 # binary is built from that file. Such a read is a defect in the published crate either way, so
 # it is refused unless it is recorded, by file and by path, in KNOWN_ESCAPES -- and the record is
 # held to what it says. It may name only src/, only test-only code, and only a read that exists,
-# so it cannot grow quietly, cannot cover a read that would break `cargo publish`, and cannot
-# outlive the read it names.
+# so a new file and path pair cannot join quietly, a line cannot cover a read that would break
+# `cargo publish`, and a line cannot outlive the read it names. A line covers every test-only
+# read of its pair; repeated reads within a recorded pair are not counted.
 recorded = set()
 known_path = ROOT / KNOWN_ESCAPES
 for number, raw in enumerate(

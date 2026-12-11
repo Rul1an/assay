@@ -21,7 +21,8 @@ All notable changes to this project will be documented in this file.
   inside a block, and Rust compiled from a file that is not `.rs`. Five
   unit tests under `src/` read outside the package in the same way and cannot be excluded, so
   the unit-test target of the published crate still does not compile. The check records those
-  five and refuses a sixth.
+  five by source file and target path and rejects any pair it has no record of. It does not cap
+  repeated test-only reads within a recorded pair.
 
 ## [9.0.0] - 2026-12-09
 
