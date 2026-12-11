@@ -17,12 +17,15 @@ All notable changes to this project will be documented in this file.
   still run in the workspace. The CI check that guards this looked at `#[path]` only. It now
   holds `include!`, `include_str!`, `include_bytes!` and plain `mod` declarations to the same
   rule, judges a path step by step rather than by where it ends, and has a self-test. What it
-  does not model it refuses: a path it cannot place, a `..` after a directory name, a `#[path]`
-  inside a block, Rust compiled from a file that is not `.rs`, and a `use` that imports an
-  include macro under another name. Five unit tests under `src/` read outside the package in
-  the same way and cannot be excluded, so the unit-test target of the published crate still
-  does not compile. The check records those five by source file and target path and rejects
-  any pair it has no record of. It does not cap repeated test-only reads within a recorded pair.
+  does not model in a read as written, or in how the manifest picks files, it refuses: a path
+  it cannot place, a `..` after a directory name, a `#[path]` inside a block, Rust compiled from
+  a file that is not `.rs`, a `use` that renames a macro it finds by name, a nested
+  `Cargo.toml`, and any `include` or `exclude` other than a list of double-quoted strings. It
+  does not expand macros, so a read that a macro assembles from its arguments is out of its
+  reach. Five unit tests under `src/` read outside the package in the same way and cannot be
+  excluded, so the unit-test target of the published crate still does not compile. The check
+  records those five by source file and target path and rejects any pair it has no record of.
+  It does not cap repeated test-only reads within a recorded pair.
 
 ## [9.0.0] - 2026-12-09
 

@@ -138,8 +138,9 @@ print(f"publish = false crates ({len(publish_false)} workspace crates checked)."
 # looked at `#[path]` alone, and tests that read a document or a sibling crate's source with
 # `include_str!` shipped in the published crate for as long as nothing looked.
 #
-# Each shape this check does not model is refused rather than modelled, so that what it
-# accepts stays a short list:
+# Each shape of a read as written, or of how the manifest picks the package's files, that this
+# check does not model is refused rather than modelled, so that what it accepts stays a short
+# list. One class is out of its reach: see "Not covered" below.
 #
 # - A path is followed step by step from the file that names it, never judged by where it ends
 #   up. A path that climbs out of the package and names `assay-cli` on the way back in resolves
@@ -154,8 +155,13 @@ print(f"publish = false crates ({len(publish_false)} workspace crates checked)."
 #   enclosing modules.
 # - Anything else -- another `env!`, a computed path -- is refused. A path this check cannot
 #   place is a finding, never a pass.
-# - The include macros are found by their own names, so a `use` that imports one under another
-#   name (`use std::include_str as inc;`) is refused: it would be invoked as `inc!`.
+# - The include macros, and each macro of this crate that reads a file, are found by their own
+#   names, so a `use` that imports one under another name (`use std::include_str as inc;`) is
+#   refused: it would be invoked as `inc!`. A raw identifier (`r#path`, `macro_rules! r#name`)
+#   is read as the name it spells.
+# - The manifest is read in one form: `exclude = [ ... ]` holding double-quoted strings. An
+#   `include` key, an inherited `exclude.workspace`, and a single-quoted entry are refused. A
+#   directory holding its own Cargo.toml is refused too: cargo leaves it out of the package.
 # - Landing inside the package is necessary, not sufficient: the file read must exist and must
 #   not itself be excluded. What `include!` and `#[path]` name must be a `.rs` file, because
 #   rustc compiles it and this check reads only `.rs` files for what they read in turn.
@@ -163,8 +169,14 @@ print(f"publish = false crates ({len(publish_false)} workspace crates checked)."
 #   target directly under tests/, and a `mod x;` anywhere is refused when tests/x.rs is
 #   excluded. That over-approximates: it can refuse a module that would resolve elsewhere.
 #
-# Not covered: a file opened at run time. That compiles from a tarball and fails when the
-# test runs, which is a different defect from a target that cannot compile.
+# Not covered:
+# - A read that a macro assembles from its arguments: a macro invoked through a metavariable
+#   (`$m!($p)`), a `#[path]` or a `use` holding one (`#[path = $p]`, `use std::$m as $a;`), or
+#   a `mod` built from separate tokens. This check reads tokens as they are written and does not
+#   expand macros; the files rustc records in a target's dep-info would be the complete answer.
+# - A file git ignores, which cargo leaves out too. This check does not ask git.
+# - A file opened at run time. That compiles from a tarball and fails when the test runs, which
+#   is a different defect from a target that cannot compile.
 CLI_DIR = ROOT / "crates" / "assay-cli"
 KNOWN_ESCAPES = "scripts/ci/assay_cli_publish_shape_known_escapes.txt"
 INCLUDE_MACROS = ("include", "include_str", "include_bytes")
@@ -355,7 +367,10 @@ def read_sites(tokens):
                 yield value + "!", line, i, tokens[i + 3 : close_of(tokens, i + 2)]
         elif kind == "p" and value == "#":
             bracket = i + 2 if is_tok(tokens, i + 1, "p", "!") else i + 1
-            named = is_tok(tokens, bracket + 1, "id") and tokens[bracket + 1][1]
+            name_at = bracket + 1
+            if is_tok(tokens, name_at, "id", "r") and is_tok(tokens, name_at + 1, "p", "#"):
+                name_at += 2  # a raw identifier, #[r#path]
+            named = is_tok(tokens, name_at, "id") and tokens[name_at][1]
             if is_tok(tokens, bracket, "p", "[") and named in ("path", "cfg_attr"):
                 for k in range(bracket + 1, close_of(tokens, bracket) - 2):
                     if (
@@ -393,8 +408,8 @@ def module_declarations(tokens):
             yield tokens[i][2], tokens[j][1]
 
 
-def renamed_include_macros(tokens):
-    """(line, name) for each include macro a `use` declaration imports under another name.
+def renamed_macros(tokens, names):
+    """(line, name) for each macro in `names` that a `use` declaration imports under another name.
 
     Only the tokens of a `use` up to its `;` are searched, so a variable named `include` followed
     by an `as` cast elsewhere is not taken for an import.
@@ -404,11 +419,7 @@ def renamed_include_macros(tokens):
             continue
         j = i + 1
         while j < len(tokens) and not is_tok(tokens, j, "p", ";"):
-            if (
-                tokens[j][0] == "id"
-                and tokens[j][1] in INCLUDE_MACROS
-                and is_tok(tokens, j + 1, "id", "as")
-            ):
+            if tokens[j][0] == "id" and tokens[j][1] in names and is_tok(tokens, j + 1, "id", "as"):
                 yield tokens[j][2], tokens[j][1]
             j += 1
 
@@ -488,13 +499,13 @@ def place(includer, pieces):
 def macro_bodies(tokens):
     """(name, index of the opening delimiter, index of its close) for each macro_rules! here."""
     for i in range(len(tokens)):
-        if (
-            is_tok(tokens, i, "id", "macro_rules")
-            and is_tok(tokens, i + 1, "p", "!")
-            and is_tok(tokens, i + 2, "id")
-            and opens(tokens, i + 3)
-        ):
-            yield tokens[i + 2][1], i + 3, close_of(tokens, i + 3)
+        if not (is_tok(tokens, i, "id", "macro_rules") and is_tok(tokens, i + 1, "p", "!")):
+            continue
+        j = i + 2
+        if is_tok(tokens, j, "id", "r") and is_tok(tokens, j + 1, "p", "#"):
+            j += 2  # a raw identifier, macro_rules! r#name
+        if is_tok(tokens, j, "id") and opens(tokens, j + 1):
+            yield tokens[j][1], j + 1, close_of(tokens, j + 1)
 
 
 def single_literal_parameter(tokens, opening, closing):
@@ -544,6 +555,35 @@ def manifest_exclude(text):
     return entries
 
 
+def packaging_key_problems(text):
+    """What this check cannot read in how the manifest picks the package's files.
+
+    It reads one form: `exclude = [ ... ]` holding double-quoted strings. cargo also takes
+    `include`, an inherited `exclude.workspace`, and single-quoted TOML strings; each is refused
+    rather than modelled.
+    """
+    problems = []
+    if re.search(r"(?m)^\s*include\s*[.=]", text):
+        problems.append("`include` is set, and this check reads only `exclude`")
+    if re.search(r"(?m)^\s*exclude\s*(\.|=\s*[^\[\s])", text):
+        problems.append(
+            "`exclude` is not written as a list of strings, which is the only form this check reads"
+        )
+    opening = re.search(r"(?m)^exclude\s*=\s*\[", text)
+    for line in text[opening.end() :].splitlines() if opening else []:
+        code = re.sub(r'("[^"]*")|#.*', lambda found: found.group(1) or "", line)
+        rest = re.sub(r'"[^"]*"', "", code)
+        if rest.split("]", 1)[0].strip(" \t,"):
+            problems.append(
+                "an `exclude` entry is not a double-quoted string, which is the only form this "
+                "check reads"
+            )
+            break
+        if "]" in rest:
+            break
+    return problems
+
+
 def names_one_packaged_file(entry):
     """True for the plain path of a file here, which is the only `exclude` entry this check reads.
 
@@ -560,6 +600,15 @@ def names_one_packaged_file(entry):
 
 
 findings = []
+
+findings.extend(f"Cargo.toml: {problem}" for problem in packaging_key_problems(cli_text))
+for nested in sorted(CLI_DIR.rglob("Cargo.toml")):
+    nested_rel = nested.relative_to(CLI_DIR).as_posix()
+    if nested_rel != "Cargo.toml":
+        findings.append(
+            f"{nested_rel}: a nested Cargo.toml makes cargo leave its directory out of the "
+            "package, which this check does not model"
+        )
 
 exclude_entries = manifest_exclude(cli_text)
 excluded = set(exclude_entries)
@@ -633,6 +682,18 @@ def expansions(rel, tokens, line, index, args, macros):
     return out
 
 
+# The macros whose calls this check finds by name: the include macros, and each macro_rules! of
+# this crate whose body reads a file. A `use` that renames one hides its calls, so it is refused.
+READ_BY_NAME = set(INCLUDE_MACROS)
+for tokens in sources.values():
+    try:
+        sites = [index for _, _, index, _ in read_sites(tokens)]
+        for name, opening, closing in macro_bodies(tokens):
+            if any(opening < index < closing for index in sites):
+                READ_BY_NAME.add(name)
+    except Unreadable:
+        pass  # reported, with its line, by the loop below
+
 # Each read as (file, line, label, path as written, package-relative target or None, test-only).
 reads = []
 for rel, tokens in sources.items():
@@ -651,7 +712,7 @@ for rel, tokens in sources.items():
                     f"{rel}:{line}: mod {name}; may name tests/{name}.rs, which `exclude` keeps "
                     "out of the package"
                 )
-        for line, name in renamed_include_macros(tokens):
+        for line, name in renamed_macros(tokens, READ_BY_NAME):
             findings.append(
                 f"{rel}:{line}: a use imports {name} under another name, so this check cannot "
                 "tell where it is invoked"
