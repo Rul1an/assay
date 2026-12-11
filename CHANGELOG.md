@@ -18,11 +18,11 @@ All notable changes to this project will be documented in this file.
   holds `include!`, `include_str!`, `include_bytes!` and plain `mod` declarations to the same
   rule, judges a path step by step rather than by where it ends, and has a self-test. What it
   does not model it refuses: a path it cannot place, a `..` after a directory name, a `#[path]`
-  inside a block, and Rust compiled from a file that is not `.rs`. Five
-  unit tests under `src/` read outside the package in the same way and cannot be excluded, so
-  the unit-test target of the published crate still does not compile. The check records those
-  five by source file and target path and rejects any pair it has no record of. It does not cap
-  repeated test-only reads within a recorded pair.
+  inside a block, Rust compiled from a file that is not `.rs`, and a `use` that imports an
+  include macro under another name. Five unit tests under `src/` read outside the package in
+  the same way and cannot be excluded, so the unit-test target of the published crate still
+  does not compile. The check records those five by source file and target path and rejects
+  any pair it has no record of. It does not cap repeated test-only reads within a recorded pair.
 
 ## [9.0.0] - 2026-12-09
 

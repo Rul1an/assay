@@ -154,6 +154,8 @@ print(f"publish = false crates ({len(publish_false)} workspace crates checked)."
 #   enclosing modules.
 # - Anything else -- another `env!`, a computed path -- is refused. A path this check cannot
 #   place is a finding, never a pass.
+# - The include macros are found by their own names, so a `use` that imports one under another
+#   name (`use std::include_str as inc;`) is refused: it would be invoked as `inc!`.
 # - Landing inside the package is necessary, not sufficient: the file read must exist and must
 #   not itself be excluded. What `include!` and `#[path]` name must be a `.rs` file, because
 #   rustc compiles it and this check reads only `.rs` files for what they read in turn.
@@ -389,6 +391,26 @@ def module_declarations(tokens):
             yield tokens[i][2], None
         elif is_tok(tokens, j, "id") and is_tok(tokens, j + 1, "p", ";"):
             yield tokens[i][2], tokens[j][1]
+
+
+def renamed_include_macros(tokens):
+    """(line, name) for each include macro a `use` declaration imports under another name.
+
+    Only the tokens of a `use` up to its `;` are searched, so a variable named `include` followed
+    by an `as` cast elsewhere is not taken for an import.
+    """
+    for i in range(len(tokens)):
+        if not is_tok(tokens, i, "id", "use"):
+            continue
+        j = i + 1
+        while j < len(tokens) and not is_tok(tokens, j, "p", ";"):
+            if (
+                tokens[j][0] == "id"
+                and tokens[j][1] in INCLUDE_MACROS
+                and is_tok(tokens, j + 1, "id", "as")
+            ):
+                yield tokens[j][2], tokens[j][1]
+            j += 1
 
 
 def path_pieces(args, in_macro):
@@ -629,6 +651,11 @@ for rel, tokens in sources.items():
                     f"{rel}:{line}: mod {name}; may name tests/{name}.rs, which `exclude` keeps "
                     "out of the package"
                 )
+        for line, name in renamed_include_macros(tokens):
+            findings.append(
+                f"{rel}:{line}: a use imports {name} under another name, so this check cannot "
+                "tell where it is invoked"
+            )
         for label, line, index, args in read_sites(tokens):
             try:
                 if label == "#[path]" and depths[index]:
