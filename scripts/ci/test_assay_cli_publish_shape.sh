@@ -545,6 +545,49 @@ CASES = [
             line=3,
         ),
     },
+    # --- an include macro imported under another name is invoked by a name this check does not
+    #     look for, so the import is refused rather than followed.
+    {
+        "name": "include-macro-renamed-by-use-refused",
+        **one_file(
+            "use std::include_str as inc;\n"
+            'pub const A: &str = inc!("../../../README.md");\n',
+            "a use imports include_str under another name, so this check cannot tell where it "
+            "is invoked",
+        ),
+    },
+    {
+        "name": "include-macro-renamed-in-use-group-refused",
+        **one_file(
+            "pub(crate) use ::core::{\n"
+            "    include_bytes as raw,\n"
+            "};\n"
+            'pub const A: &[u8] = raw!("../../../README.md");\n',
+            "a use imports include_bytes under another name, so this check cannot tell where it "
+            "is invoked",
+            line=2,
+        ),
+    },
+    # --- the controls: an import that keeps the name is read where the macro is invoked, and a
+    #     name followed by `as` outside a `use` is a cast, not an import.
+    {
+        "name": "include-macro-imported-unrenamed",
+        "tree": {
+            PKG + "tests/escape.rs": "use std::include_str;\n"
+            'pub const A: &str = include_str!("../schemas/report.json");\n'
+        },
+        "prints": ["Publish-shape guardrail OK: every file"],
+    },
+    {
+        "name": "variable-named-like-include-macro-cast",
+        "tree": {
+            PKG + "tests/escape.rs": "pub fn widen() -> u32 {\n"
+            "    let include = 1u8;\n"
+            "    include as u32\n"
+            "}\n"
+        },
+        "prints": ["Publish-shape guardrail OK: every file"],
+    },
     # --- a unit test under src/ cannot be excluded. It is refused unless recorded, and the
     #     record is held to what it says.
     {
