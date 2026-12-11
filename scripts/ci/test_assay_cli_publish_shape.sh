@@ -581,12 +581,127 @@ CASES = [
     {
         "name": "variable-named-like-include-macro-cast",
         "tree": {
-            PKG + "tests/escape.rs": "pub fn widen() -> u32 {\n"
+            PKG + "tests/escape.rs": "use std::fmt;\n"
+            "pub fn widen() -> u32 {\n"
             "    let include = 1u8;\n"
             "    include as u32\n"
             "}\n"
         },
         "prints": ["Publish-shape guardrail OK: every file"],
+    },
+    # --- the same refusal for a macro of this crate that reads a file: its calls are found by
+    #     its own name. Renaming a macro that reads nothing is not refused.
+    {
+        "name": "reading-macro-renamed-by-use-refused",
+        **embedded_plus(
+            "pub(crate) use packaged_schema as schema;\n"
+            'pub const AGAIN: &str = schema!("../../../README.md");\n',
+            "packaged_schema as schema",
+            "a use imports packaged_schema under another name, so this check cannot tell where "
+            "it is invoked",
+        ),
+    },
+    {
+        "name": "non-reading-macro-renamed-by-use",
+        "tree": {
+            PKG + "tests/escape.rs": "macro_rules! twice {\n"
+            "    ($e:expr) => {\n"
+            "        $e + $e\n"
+            "    };\n"
+            "}\n"
+            "pub(crate) use twice as double;\n"
+            "pub const FOUR: u32 = double!(2);\n"
+        },
+        "prints": ["Publish-shape guardrail OK: every file"],
+    },
+    # --- a raw identifier names the same attribute or macro as the plain one.
+    {
+        "name": "raw-identifier-path-attribute-read",
+        **one_file(
+            '#[r#path = "../../../outside.rs"]\nmod outside;\n',
+            f'#[path] reads "../../../outside.rs", {LEAVES}',
+        ),
+    },
+    {
+        "name": "raw-identifier-cfg-attr-path-read",
+        **one_file(
+            '#[r#cfg_attr(all(), path = "../../../outside.rs")]\nmod outside;\n',
+            f'#[path] reads "../../../outside.rs", {LEAVES}',
+        ),
+    },
+    {
+        "name": "raw-identifier-macro-name-read-as-macro",
+        **one_file(
+            "macro_rules! r#relative {\n"
+            "    () => {\n"
+            '        include_str!("notes.md")\n'
+            "    };\n"
+            "}\n"
+            "pub const REL: &str = relative!();\n",
+            f"include_str! {REFUSED}: inside macro_rules! a relative path is read from the "
+            'file that invokes the macro; root it at env!("CARGO_MANIFEST_DIR")',
+            line=3,
+        ),
+    },
+    # --- cargo picks the package's files by more than `exclude`. What this check does not
+    #     read in the manifest, and a directory cargo leaves out on its own, is refused.
+    {
+        "name": "nested-manifest-refused",
+        "tree": {
+            PKG + "tests/fixtures/subpkg/Cargo.toml": (
+                '[package]\nname = "subpkg"\nversion = "0.0.0"\n'
+            ),
+            PKG + "tests/fixtures/subpkg/data.txt": "data\n",
+            PKG + "tests/escape.rs": (
+                'pub const D: &str = include_str!("fixtures/subpkg/data.txt");\n'
+            ),
+        },
+        "findings": [
+            "tests/fixtures/subpkg/Cargo.toml: a nested Cargo.toml makes cargo leave its "
+            "directory out of the package, which this check does not model"
+        ],
+    },
+    {
+        "name": "exclude-entry-single-quoted-refused",
+        "tree": {
+            PKG + "Cargo.toml": manifest(["tests/workspace_only.rs"]).replace(
+                '    "tests/workspace_only.rs",\n',
+                "    \"tests/workspace_only.rs\",\n    'tests/fixtures/data.bin',\n",
+            )
+        },
+        "findings": [
+            "Cargo.toml: an `exclude` entry is not a double-quoted string, which is the only "
+            "form this check reads"
+        ],
+    },
+    {
+        "name": "manifest-include-key-refused",
+        "tree": {
+            PKG + "Cargo.toml": manifest(["tests/workspace_only.rs"]).replace(
+                'version = "0.0.0"\n', 'version = "0.0.0"\ninclude = ["src/**", "Cargo.toml"]\n'
+            )
+        },
+        "findings": ["Cargo.toml: `include` is set, and this check reads only `exclude`"],
+    },
+    {
+        "name": "exclude-not-a-list-refused",
+        "tree": {
+            PKG + "Cargo.toml": (
+                "[package]\n"
+                'name = "assay-cli"\n'
+                'version = "0.0.0"\n'
+                "exclude.workspace = true\n"
+                "\n"
+                "[dependencies]\n"
+                "internal = { workspace = true, optional = true }\n"
+            )
+        },
+        "findings": [
+            "Cargo.toml: `exclude` is not written as a list of strings, which is the only form "
+            "this check reads",
+            f'tests/workspace_only.rs:1: #[path] reads "../../../tests/support/shared.rs", {LEAVES}',
+            f'tests/workspace_only.rs:3: include_str! reads "../../../README.md", {LEAVES}',
+        ],
     },
     # --- a unit test under src/ cannot be excluded. It is refused unless recorded, and the
     #     record is held to what it says.
