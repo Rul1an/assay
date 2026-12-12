@@ -3,7 +3,7 @@
   "score": 0.95,
   "inputs": {
     "readiness": {
-      "classifier_version": "1"
+      "classifier_version": "2"
     }
   },
   "violations": null
