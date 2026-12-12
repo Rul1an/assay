@@ -1,0 +1,25 @@
+# Unit tests under crates/assay-cli/src that read a file outside the package at compile time.
+#
+# `cargo package` copies only the package's own files, so each line below is a read the
+# published crate cannot satisfy: `cargo test` on the crates.io source cannot compile the
+# `assay` binary's unit-test target. A test under tests/ is kept out of the tarball with
+# `exclude`. A module under src/ cannot be, because the binary is built from it, so these are
+# recorded here rather than excluded. They are open defects, not exemptions.
+#
+# scripts/ci/check_assay_cli_publish_shape.sh fails on a read of this kind whose file and path
+# are not listed together, and on a line that no longer matches one. A new pair therefore needs
+# a new line here, in the same change. A line covers every test-only read of its path from its
+# file: the check does not count them. It accepts a line only for code under src/ that is inside
+# `#[cfg(test)]`: outside it, the same read would break `cargo publish` itself. To remove a
+# line, move what the test reads inside the package.
+#
+# One pair per line: <file, relative to crates/assay-cli> <path as written in the source>
+
+# The AEE seal derivation vectors, shared with scripts/experiments.
+src/aee_seal.rs ../../../scripts/experiments/fixtures/aee-landlock-seal/derivation-parity.json
+src/aee_seal_envelope.rs ../../../scripts/experiments/fixtures/aee-landlock-seal/derivation-parity.json
+src/aee_seal_round_trip.rs ../../../scripts/experiments/fixtures/aee-landlock-seal/derivation-parity.json
+
+# Parity between a table in the code and the document that publishes it.
+src/cli/commands/monitor_next/rules.rs ../../../../../../docs/guides/runtime-monitor.md
+src/cli_failure.rs ../../../docs/architecture/SPEC-PR-Gate-Outputs-v1.md
