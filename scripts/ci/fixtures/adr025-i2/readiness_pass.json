@@ -1,6 +1,6 @@
 {
   "schema_version": "adr025-nightly-readiness-v1",
-  "classifier_version": "1",
+  "classifier_version": "2",
   "window": { "runs_observed": 20, "reports_ingested": 20, "trial_samples": 1000 },
   "rates": {
     "success_rate": 0.95,

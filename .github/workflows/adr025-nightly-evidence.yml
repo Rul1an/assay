@@ -5,11 +5,6 @@ on:
     # Nightly at 02:17 UTC. The old split lanes ran at 02:17/02:29/02:41/02:53.
     - cron: "17 2 * * *"
   workflow_dispatch:
-    inputs:
-      runs:
-        description: "Number of recent soak runs to summarize"
-        required: false
-        default: "20"
 
 concurrency:
   group: adr025-nightly-evidence
@@ -20,7 +15,7 @@ permissions:
 
 jobs:
   soak:
-    name: sim soak (informational)
+    name: bundle verification soak (informational)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     continue-on-error: true
@@ -35,21 +30,29 @@ jobs:
         uses: ./.github/actions/setup-rust
 
       - name: Build (assay-cli)
-        run: cargo build -p assay-cli
+        run: cargo build --locked -p assay-cli
 
-      - name: Run soak (informational)
-        env:
-          # Gate mode placeholder (kept off for ADR-025 informational soak).
-          ASSAY_SOAK_GATE: "off"
+      - name: Check synthetic negative control for the closure fixture
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          cargo run -p assay-cli -- sim soak \
-            --target nightly \
-            --report artifacts/soak_report.json \
-            --seed 1 \
-            --iterations 50 \
-            --time-budget 60
+          rc=0
+          target/debug/assay sim soak --target nightly --report artifacts/soak_report.json \
+            --seed 1 --iterations 50 --time-budget 60 || rc=$?
+          test "$rc" = 1
+          jq -e '.summary.pass_all == false and .summary.dimensions.correctness.fail_count == 5' artifacts/soak_report.json
+
+      - name: Measure verification of valid and corrupted bundles
+        run: python3 scripts/ci/adr025_readiness.py measure target/debug/assay artifacts/measurement.json
+
+      - name: Retain attempt-specific measurement for the full window
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: adr025-measurement-${{ github.run_attempt }}
+          path: artifacts/measurement.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload soak report artifact
         if: always()
@@ -77,105 +80,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare dirs
-        run: |
-          set -euo pipefail
-          mkdir -p input/reports/current input/meta artifacts
-
-      - name: Download current soak artifact
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: adr025-soak-report
-          path: input/reports/current
-
-      - name: Download recent soak history
+      - name: Collect the latest main jobs and their measurements
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNS: ${{ inputs.runs || '20' }}
-          SOAK_RESULT: ${{ needs.soak.result }}
-        run: |
-          set -euo pipefail
-          gh run list \
-            --workflow "adr025-nightly-evidence.yml" \
-            --branch main \
-            --status success \
-            --limit "${RUNS}" \
-            --json databaseId,conclusion,createdAt \
-            > input/meta/evidence_runs.json
-
-          # Transitional backfill: the consolidated workflow replaces the old
-          # soak lane, but release readiness still expects a multi-run window.
-          # Pull old soak artifacts until enough consolidated runs exist.
-          gh run list \
-            --workflow "adr025-nightly-soak.yml" \
-            --branch main \
-            --status success \
-            --limit "${RUNS}" \
-            --json databaseId,conclusion,createdAt \
-            > input/meta/legacy_soak_runs.json || echo "[]" > input/meta/legacy_soak_runs.json
-
-          python3 - "$RUNS" "$SOAK_RESULT" > input/meta/runs.json <<'PY'
-          import json
-          import sys
-
-          runs_limit = int(sys.argv[1])
-          current_result = sys.argv[2] or "unknown"
-
-
-          def load(path):
-              try:
-                  with open(path, "r", encoding="utf-8") as f:
-                      data = json.load(f)
-              except Exception:
-                  return []
-              return data if isinstance(data, list) else []
-
-
-          seen = set()
-          combined = [
-              {
-                  "databaseId": None,
-                  "conclusion": "success" if current_result == "success" else current_result,
-                  "createdAt": None,
-              }
-          ]
-
-          for source in ("input/meta/evidence_runs.json", "input/meta/legacy_soak_runs.json"):
-              for run in load(source):
-                  rid = run.get("databaseId")
-                  if rid is None or rid in seen:
-                      continue
-                  seen.add(rid)
-                  combined.append(run)
-                  if len(combined) >= runs_limit:
-                      break
-              if len(combined) >= runs_limit:
-                  break
-
-          print(json.dumps(combined, sort_keys=True))
-          PY
-
-          python3 - input/meta/runs.json <<'PY' | while read -r rid; do
-          import json
-          import sys
-
-          with open(sys.argv[1], "r", encoding="utf-8") as f:
-              runs = json.load(f)
-
-          for run in runs:
-              rid = run.get("databaseId")
-              if rid is not None:
-                  print(rid)
-          PY
-            mkdir -p "input/reports/${rid}"
-            gh run download "$rid" -n "adr025-soak-report" -D "input/reports/${rid}" || true
-          done
+        run: python3 scripts/ci/adr025_readiness.py history input
 
       - name: Build readiness report
         run: |
-          set -euo pipefail
           bash scripts/ci/adr025-soak-readiness-report.sh input artifacts
+          cat artifacts/nightly_readiness.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload readiness artifacts
         if: always()

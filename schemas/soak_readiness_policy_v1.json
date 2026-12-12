@@ -1,6 +1,6 @@
 {
   "policy_version": "soak_readiness_policy_v1",
-  "classifier_version": "1",
+  "classifier_version": "2",
   "window": {
     "runs_observed_target": 20,
     "runs_observed_minimum": 14

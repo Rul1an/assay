@@ -1821,6 +1821,10 @@ jobs:
           set -euo pipefail
           python3 scripts/ci/check-review-record-workflow.py
 
+      - name: Verify ADR-025 measurement and release contract
+        shell: bash
+        run: bash scripts/ci/test-adr025-soak-enforce.sh
+
       - name: Verify SARIF report contract
         shell: bash
         run: bash scripts/ci/test-sarif-report-contract.sh

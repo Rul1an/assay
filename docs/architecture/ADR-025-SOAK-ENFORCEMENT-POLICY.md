@@ -20,7 +20,11 @@ Readiness artifact (from Step3 C2):
 ### Window
 - Default: last 20 runs observed.
 - Minimum required runs: 14
-- If runs_observed < minimum: treat as **measurement/contract failure**.
+- Classifier 2 requires at least 14 distinct validated reports including the latest.
+  Count unknowns against the full observed window. Use the actual bundle verification
+  job and measured verification pairs, never workflow success or synthetic trials.
+  Recompute from the embedded measurements and check the selected GitHub history.
+  See the [runbook](../ops/ADR-025-SOAK-ENFORCEMENT-RUNBOOK.md) for the transition.
 
 ### Thresholds
 - success_rate >= 0.90
