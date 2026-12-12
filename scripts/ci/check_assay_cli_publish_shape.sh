@@ -522,7 +522,7 @@ def single_literal_parameter(tokens, opening, closing):
     return head[2][1] if after == closing else None
 
 
-def test_only_ranges(tokens):
+def test_only_ranges(tokens, depths):
     """Token ranges compiled only under test: a `#![cfg(test)]` file, a `#[cfg(test)] mod x { }`."""
     shapes = [token[:2] for token in tokens]
     ranges = []
@@ -530,7 +530,7 @@ def test_only_ranges(tokens):
         if shape != ("p", "#"):
             continue
         if shapes[i + 1 : i + 8] == [("p", "!")] + CFG_TEST:
-            if ("p", "{") not in shapes[:i]:  # a file-level attribute, not an inline module's
+            if depths[i] == 0:  # Only an attribute at file level gates the whole file.
                 ranges.append((0, len(tokens)))
         elif shapes[i + 1 : i + 7] == CFG_TEST:
             j = i + 7
@@ -699,8 +699,8 @@ reads = []
 for rel, tokens in sources.items():
     try:
         macros = list(macro_bodies(tokens))
-        test_only = test_only_ranges(tokens)
         depths = delimiter_depths(tokens)
+        test_only = test_only_ranges(tokens, depths)
         for line, name in module_declarations(tokens):
             if name is None:
                 findings.append(

@@ -758,6 +758,21 @@ CASES = [
             "#[cfg(test)], so it cannot be recorded",
         ],
     },
+    *[
+        {
+            "name": f"known-entry-inner-cfg-in-{name}",
+            "tree": {
+                PKG + "src/embedded.rs": f"const _: &str = stringify!{argument};\n" + PRODUCTION_READ,
+                KNOWN: "src/embedded.rs ../../../docs/guide.md\n",
+            },
+            "findings": [
+                f'src/embedded.rs:2: include_str! reads "../../../docs/guide.md", {LEAVES}',
+                'known escapes line 1: src/embedded.rs "../../../docs/guide.md" is not inside '
+                "#[cfg(test)], so it cannot be recorded",
+            ],
+        }
+        for name, argument in [("parens", "(#![cfg(test)])"), ("brackets", "[#![cfg(test)]]")]
+    ],
     # --- a read a macro expands is never test-only, even when macro and call both sit in a test
     #     module: the definition site does not say where every call is.
     {
