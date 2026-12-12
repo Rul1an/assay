@@ -23,7 +23,7 @@
     },
     {
       "path": ".github/workflows/release.yml",
-      "sha256": "01d151696495b29153909cbd0149bc212e3a1df8d594346cdfa98229aa7e2737"
+      "sha256": "b3c8e8386f9a5453e519f2b258475c1bbf2c36e23043d24be4c27112324ab817"
     },
     {
       "path": "scripts/ci/published-release-golden-path.sh",
