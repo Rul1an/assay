@@ -587,6 +587,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
         with:
           toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - name: Self-test the assay-cli publish-shape check
+        shell: bash
+        run: ./scripts/ci/test_assay_cli_publish_shape.sh
       - name: Verify no non-optional publish=false deps in assay-cli
         shell: bash
         run: ./scripts/ci/check_assay_cli_publish_shape.sh
