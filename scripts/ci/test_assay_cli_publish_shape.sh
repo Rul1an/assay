@@ -799,7 +799,20 @@ CASES = [
         for name, prefix in [
             ("parens", "const _: &str = stringify!(#![cfg(test)]);"),
             ("brackets", "const _: &str = stringify![#![cfg(test)]];"),
-            ("shebang", "#!/usr/bin/env rust-script #![cfg(test)]"),
+        ]
+    ],
+    *[
+        {
+            "name": f"shebang-{name}",
+            **one_file(
+                prefix + "\n" + PRODUCTION_READ + "// */\n",
+                "cannot be read as Rust: unsupported shebang or inner attribute prefix",
+            ),
+        }
+        for name, prefix in [
+            ("attribute", "#!/usr/bin/env rust-script #![cfg(test)]"),
+            ("comment", "#!/usr/bin/env rust-script /*"),
+            ("bom-comment", "\ufeff#!/usr/bin/env rust-script /*"),
         ]
     ],
     # --- a read a macro expands is never test-only, even when macro and call both sit in a test

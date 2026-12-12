@@ -214,6 +214,11 @@ def lex(text):
     so text that only mentions a read -- in a comment, or quoted by a test -- is never taken
     for one.
     """
+    # A shebang is not Rust. Tokenising it can turn its text into a comment
+    # that hides a real read. Only accept an unambiguous inner attribute here.
+    text = text.removeprefix("\ufeff")
+    if text.startswith("#!") and not text.startswith("#!["):
+        raise Unreadable(1, "unsupported shebang or inner attribute prefix")
     tokens = []
     i, line, end = 0, 1, len(text)
     while i < end:
@@ -526,8 +531,7 @@ def test_only_ranges(tokens):
     """Token ranges compiled only under test: a `#![cfg(test)]` file, a `#[cfg(test)] mod x { }`."""
     shapes = [token[:2] for token in tokens]
     ranges = []
-    # Only leading inner attributes can gate the file. A shebang can itself contain
-    # the spelling of an attribute at depth zero.
+    # Only leading inner attributes can gate the file.
     next_inner = 0
     for i, shape in enumerate(shapes):
         if shape != ("p", "#"):
