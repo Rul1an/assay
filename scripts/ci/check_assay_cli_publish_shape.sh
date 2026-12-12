@@ -522,15 +522,19 @@ def single_literal_parameter(tokens, opening, closing):
     return head[2][1] if after == closing else None
 
 
-def test_only_ranges(tokens, depths):
+def test_only_ranges(tokens):
     """Token ranges compiled only under test: a `#![cfg(test)]` file, a `#[cfg(test)] mod x { }`."""
     shapes = [token[:2] for token in tokens]
     ranges = []
+    # Only leading inner attributes can gate the file. A shebang can itself contain
+    # the spelling of an attribute at depth zero.
+    next_inner = 0
     for i, shape in enumerate(shapes):
         if shape != ("p", "#"):
             continue
-        if shapes[i + 1 : i + 8] == [("p", "!")] + CFG_TEST:
-            if depths[i] == 0:  # Only an attribute at file level gates the whole file.
+        if i == next_inner and shapes[i + 1 : i + 3] == [("p", "!"), ("p", "[")]:
+            next_inner = close_of(tokens, i + 2) + 1
+            if shapes[i + 2 : next_inner] == CFG_TEST:
                 ranges.append((0, len(tokens)))
         elif shapes[i + 1 : i + 7] == CFG_TEST:
             j = i + 7
@@ -543,9 +547,15 @@ def test_only_ranges(tokens, depths):
     return ranges
 
 
+# Cargo accepts indentation and both TOML quoting styles for package keys.
+INCLUDE_KEY = r"""(?m)^[ \t]*(?:include|"include"|'include')\s*"""
+EXCLUDE_KEY = r"""(?m)^[ \t]*(?:exclude|"exclude"|'exclude')\s*"""
+EXCLUDE_LIST = re.compile(EXCLUDE_KEY + r"=\s*\[")
+
+
 def manifest_exclude(text):
     """The entries of `exclude`, with what its comments say left out."""
-    opening = re.search(r"(?m)^exclude\s*=\s*\[", text)
+    opening = EXCLUDE_LIST.search(text)
     entries = []
     for line in text[opening.end() :].splitlines() if opening else []:
         code = re.sub(r'("[^"]*")|#.*', lambda found: found.group(1) or "", line)
@@ -563,13 +573,13 @@ def packaging_key_problems(text):
     rather than modelled.
     """
     problems = []
-    if re.search(r"(?m)^\s*include\s*[.=]", text):
+    if re.search(INCLUDE_KEY + r"[.=]", text):
         problems.append("`include` is set, and this check reads only `exclude`")
-    if re.search(r"(?m)^\s*exclude\s*(\.|=\s*[^\[\s])", text):
+    if re.search(EXCLUDE_KEY + r"(\.|=\s*[^\[\s])", text):
         problems.append(
             "`exclude` is not written as a list of strings, which is the only form this check reads"
         )
-    opening = re.search(r"(?m)^exclude\s*=\s*\[", text)
+    opening = EXCLUDE_LIST.search(text)
     for line in text[opening.end() :].splitlines() if opening else []:
         code = re.sub(r'("[^"]*")|#.*', lambda found: found.group(1) or "", line)
         rest = re.sub(r'"[^"]*"', "", code)
@@ -700,7 +710,7 @@ for rel, tokens in sources.items():
     try:
         macros = list(macro_bodies(tokens))
         depths = delimiter_depths(tokens)
-        test_only = test_only_ranges(tokens, depths)
+        test_only = test_only_ranges(tokens)
         for line, name in module_declarations(tokens):
             if name is None:
                 findings.append(
