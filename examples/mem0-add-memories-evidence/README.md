@@ -1,65 +1,78 @@
-# Mem0 Add Memories Evidence Sample
+# Mem0 Add Memories evidence
 
-This example turns one tiny frozen artifact derived from Mem0's documented
-`Add Memories` result path into bounded, reviewable external evidence for
-Assay.
+This offline example maps a synthetic mutation result to one Assay-shaped
+placeholder event. It accepts a frozen sample wrapper or, with explicit
+conversion, a synchronous Mem0 OSS Python result. It never connects to Mem0.
 
-It is intentionally small:
+**Use synthetic inputs only.** Both modes require `--confirm-synthetic`.
+By passing it you declare that the input, filenames and identifiers contain
+no personal data or secrets. The mapper copies memory text into the output.
+The two false privacy flags reflect your declaration. There is no scanner or
+redaction step. Use a disposable output path and keep real memory records out
+of this example.
 
-- start with one frozen mutation-result artifact shape
-- keep the sample to one valid artifact, one failure artifact, and one
-  malformed case
-- map the good artifacts into Assay-shaped placeholder envelopes
-- keep event labels and bounded memory text as observed upstream data only
-- keep search, retrieval, graph, and profile truth out of Assay truth
+## Try the OSS projection
 
-## What is in here
+From the repository root, run
 
-- `map_to_assay.py`: turns one tiny Mem0 `Add Memories` result artifact into
-  an Assay-shaped placeholder envelope
-- `fixtures/valid.mem0.json`: one bounded `ADD` result artifact
-- `fixtures/failure.mem0.json`: one bounded non-`ADD` result artifact
-- `fixtures/malformed.mem0.json`: one malformed import case
-- `fixtures/valid.assay.ndjson`: mapped placeholder output with a fixed import
-  time
-- `fixtures/failure.assay.ndjson`: mapped placeholder output with a fixed
-  import time
+```bash
+python3 examples/mem0-add-memories-evidence/map_to_assay.py \
+  examples/mem0-add-memories-evidence/fixtures/oss-add.json \
+  --confirm-synthetic --from-oss --observed-at 2026-04-13T12:00:00Z \
+  --import-time 2026-04-13T12:10:00Z --output /tmp/assay-mem0-oss.ndjson
+```
 
-## Why this seam
+The [synchronous Python source](https://github.com/mem0ai/mem0/blob/50d6f4435b39a94fcc410fc25b45e237849d3bc5/mem0/memory/main.py#L855-L916)
+at this revision returns a flat `id`, `event` and `memory` per ADD. See also
+[extracted records](https://github.com/mem0ai/mem0/blob/50d6f4435b39a94fcc410fc25b45e237849d3bc5/mem0/memory/main.py#L1209-L1212)
+and [procedural memory](https://github.com/mem0ai/mem0/blob/50d6f4435b39a94fcc410fc25b45e237849d3bc5/mem0/memory/main.py#L2048).
+This is a shape reference for a synthetic example. Compatibility with other
+versions, the hosted API and asynchronous calls is untested.
 
-This sample treats a frozen serialized artifact derived from Mem0's current
-`Add Memories` result path as the best first seam hypothesis for Mem0.
+- Supply only `results` at the top level. Each row needs a string ID, the
+  literal `ADD` and a string memory. Optional `role` (string) and `actor_id`
+  (string or null) are discarded. Unknown fields cause rejection.
+- The projection preserves order, trims ID and memory, and moves `memory`
+  to `data.observed.results[i].data.memory`. The wrapper schema,
+  `output_format: v1.1` and operation are sample conventions.
+- `--observed-at` supplies the caller's observation time with a timezone.
+  It becomes `data.observed.timestamp` in UTC. The event time is the
+  separate import time. No server timestamp is inferred.
+- `data.oss_source.sha256` hashes every original byte, including whitespace
+  and dropped fields. `shape_reference` identifies the source inspected,
+  without attesting which code produced the input. `assaycontenthash`
+  covers the normalized event data (including that digest) and fixed
+  specversion, type and content type. Neither hash authenticates the source.
+  Keep the original file if you need to verify the projection.
 
-That keeps the first slice on mutation-result artifacts only. It does not turn
-the sample into:
+## What one result can establish
 
-- a search export lane
-- a retrieval-truth lane
-- a graph export lane
-- a profile truth lane
-- a prompt or transcript capture lane
+The caller received a reported ADD. [Partial storage success](https://github.com/mem0ai/mem0/blob/50d6f4435b39a94fcc410fc25b45e237849d3bc5/mem0/memory/main.py#L1046-L1076)
+can yield a subset. The list alone cannot establish the expected count,
+complete execution, durable storage, subsequent retrieval or semantic
+correctness. [No extracted memories](https://github.com/mem0ai/mem0/blob/50d6f4435b39a94fcc410fc25b45e237849d3bc5/mem0/memory/main.py#L984-L991)
+can produce an empty list. This sample declines to map it. An empty list
+alone gives no reason for the absence.
 
-The checked-in fixtures are deliberately docs-backed and frozen. Mem0 has
-richer memory, search, and graph surfaces, but v1 keeps the evidence boundary
-honest without pretending that a live store-backed memory harness is already
-the smallest stable path.
+Both modes limit UTF-8 input to 262144 bytes, four container levels and
+1–100 results. IDs are unique after trimming and limited to 80 characters.
+Memory is limited to 280 characters after trimming. Both must be nonempty.
+The mapper rejects duplicate JSON keys. These are sample bounds.
 
-The checked-in fixtures do not rely on optional top-level references to define
-the seam. Fields such as `user_ref` and `agent_ref` are omitted in this sample
-corpus, and `run_ref` may appear in a bounded artifact without changing the
-import shape. V1 still keeps the seam on one operation label, one bounded
-`results` list, one event label per result, and one short memory string.
+## Frozen wrapper
 
-The repo corpus uses `failure` naming to match the established examples
-convention. In this lane, that file still represents a valid bounded
-mutation-result artifact, not an infrastructure failure.
+The original wrapper requires `data.memory` inside each result. It accepts
+`ADD`, `UPDATE` and `DELETE`. The fixture named `failure` is a valid
+synthetic UPDATE, not a failed import or evidence of an OSS ADD path
+returning UPDATE. Existing commands need the new confirmation flag.
+Fixed import times below preserve the original fixture bytes.
 
 ## Map the checked-in valid artifact
 
 ```bash
 python3 examples/mem0-add-memories-evidence/map_to_assay.py \
   examples/mem0-add-memories-evidence/fixtures/valid.mem0.json \
-  --output examples/mem0-add-memories-evidence/fixtures/valid.assay.ndjson \
+  --confirm-synthetic --output examples/mem0-add-memories-evidence/fixtures/valid.assay.ndjson \
   --import-time 2026-04-13T12:10:00Z \
   --overwrite
 ```
@@ -69,7 +82,7 @@ python3 examples/mem0-add-memories-evidence/map_to_assay.py \
 ```bash
 python3 examples/mem0-add-memories-evidence/map_to_assay.py \
   examples/mem0-add-memories-evidence/fixtures/failure.mem0.json \
-  --output examples/mem0-add-memories-evidence/fixtures/failure.assay.ndjson \
+  --confirm-synthetic --output examples/mem0-add-memories-evidence/fixtures/failure.assay.ndjson \
   --import-time 2026-04-13T12:15:00Z \
   --overwrite
 ```
@@ -79,7 +92,7 @@ python3 examples/mem0-add-memories-evidence/map_to_assay.py \
 ```bash
 python3 examples/mem0-add-memories-evidence/map_to_assay.py \
   examples/mem0-add-memories-evidence/fixtures/malformed.mem0.json \
-  --output /tmp/mem0-malformed.assay.ndjson \
+  --confirm-synthetic --output /tmp/mem0-malformed.assay.ndjson \
   --import-time 2026-04-13T12:20:00Z \
   --overwrite
 ```
@@ -118,3 +131,10 @@ be a full RFC 8785 canonicalizer for arbitrary JSON input.
 - `fixtures/malformed.mem0.json`: malformed import case
 - `fixtures/valid.assay.ndjson`: mapped placeholder output with fixed import time
 - `fixtures/failure.assay.ndjson`: mapped placeholder output with fixed import time
+
+
+## Offline tests
+
+```bash
+python3 -B -m unittest discover -s examples/mem0-add-memories-evidence
+```
