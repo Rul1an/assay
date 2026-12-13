@@ -214,6 +214,11 @@ def _validate_result(value: Any, line_label: str) -> dict[str, Any]:
     }
 
 
+def _check_result_count(count: int) -> None:
+    if count > MAX_RESULTS:
+        raise ValueError(f"artifact: at most {MAX_RESULTS} results")
+
+
 def _check_input(text: str) -> None:
     # Bound containers before json.loads builds the tree. Neither format
     # permits an array other than results. Leave JSON syntax to the decoder.
@@ -243,8 +248,7 @@ def _check_input(text: str) -> None:
             depth -= 1
         elif char == "," and depth == array_depth:
             count += 1
-            if count > MAX_RESULTS:
-                raise ValueError(f"artifact: at most {MAX_RESULTS} results")
+            _check_result_count(count)
 
 
 def _oss_wrapper(record: dict[str, Any], observed_at: str) -> dict[str, Any]:
@@ -285,6 +289,7 @@ def _oss_wrapper(record: dict[str, Any], observed_at: str) -> dict[str, Any]:
 def _validate_results(value: Any, line_label: str) -> list[dict[str, Any]]:
     if not isinstance(value, list) or not value:
         raise ValueError(f"{line_label}: results must be a non-empty list")
+    _check_result_count(len(value))
     rows = []
     seen = set()
     for index, item in enumerate(value):
@@ -401,10 +406,13 @@ def main() -> int:
     event = _build_event(normalized, assay_run_id, import_time, oss_digest)
 
     try:
+        # Encode before opening an existing destination for replacement.
+        payload = (_canonical_json(event) + "\n").encode("utf-8")
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        with args.output.open("w" if args.overwrite else "x", encoding="utf-8") as handle:
-            handle.write(_canonical_json(event))
-            handle.write("\n")
+        with args.output.open("wb" if args.overwrite else "xb") as handle:
+            handle.write(payload)
+    except UnicodeEncodeError as exc:
+        raise SystemExit("invalid Unicode in output identifiers") from exc
     except OSError as exc:
         raise SystemExit(str(exc)) from exc
 

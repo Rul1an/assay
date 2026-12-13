@@ -124,6 +124,7 @@ be a full RFC 8785 canonicalizer for arbitrary JSON input.
 
 ## Checked-in fixtures
 
+- `fixtures/oss-add.json`: synthetic synchronous OSS ADD with role and null actor ID
 - `fixtures/valid.mem0.json`: bounded mutation-result artifact with one `ADD`
   event
 - `fixtures/failure.mem0.json`: bounded mutation-result artifact with one

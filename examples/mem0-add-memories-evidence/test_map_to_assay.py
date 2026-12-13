@@ -150,3 +150,19 @@ class MappingTests(unittest.TestCase):
             proc = self.invoke(source, *args)
             self.assertNotEqual(proc.returncode, 0)
             self.assertEqual(self.out.read_bytes(), original)
+
+    def test_documented_oss_fixture(self):
+        fixture = FIXTURES / "oss-add.json"
+        data = self.mapped(fixture, *OSS)["data"]
+        self.assertEqual(data["oss_source"]["sha256"], hashlib.sha256(fixture.read_bytes()).hexdigest())
+        self.assertEqual(
+            data["observed"]["results"], [{"id": "m1", "event": "ADD", "data": {"memory": "Blue"}}]
+        )
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX surrogate escape")
+    def test_invalid_run_id_preserves_existing_output(self):
+        self.out.write_bytes(b"keep")
+        proc = self.invoke(self.wrapper, "--assay-run-id", "bad\udcff", "--overwrite")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(self.out.read_bytes(), b"keep")
+        self.assertNotIn("Traceback", proc.stderr)
