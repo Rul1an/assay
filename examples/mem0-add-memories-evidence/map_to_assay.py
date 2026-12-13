@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import hashlib
 import json
 import math
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
-
+from typing import Any
 
 PLACEHOLDER_EVENT_TYPE = "example.placeholder.mem0-add-memories-result"
 PLACEHOLDER_SOURCE = "urn:example:assay:external:mem0:add-memories-result"
@@ -36,11 +35,16 @@ TOP_LEVEL_KEYS = set(REQUIRED_KEYS) | OPTIONAL_KEYS
 ALLOWED_EVENTS = {"ADD", "UPDATE", "DELETE"}
 MAX_REF_LENGTH = 80
 MAX_MEMORY_LENGTH = 280
+MAX_RESULTS = 100
+MAX_BYTES = 256 * 1024
+MAX_DEPTH = 4
+OSS_REFERENCE = "50d6f4435b39a94fcc410fc25b45e237849d3bc5"
 
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Map one Mem0 Add Memories result artifact into an Assay-shaped placeholder envelope."
+        allow_abbrev=False,
+        description="Map one Mem0 Add Memories result artifact into an Assay-shaped placeholder envelope.",
     )
     parser.add_argument("input", type=Path, help="Mem0 artifact to read.")
     parser.add_argument(
@@ -64,7 +68,20 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Allow overwriting the output file if it already exists.",
     )
-    return parser.parse_args()
+    parser.add_argument("--from-oss", action="store_true", help="Project a synchronous Memory.add() result.")
+    parser.add_argument(
+        "--observed-at", help="Caller observation time with timezone, required for --from-oss."
+    )
+    parser.add_argument(
+        "--confirm-synthetic",
+        action="store_true",
+        required=True,
+        help="Confirm synthetic input and identifiers without PII or secrets.",
+    )
+    args = parser.parse_args()
+    if args.from_oss != (args.observed_at is not None):
+        parser.error("--from-oss and --observed-at must be supplied together")
+    return args
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -122,7 +139,7 @@ def _compute_assay_content_hash(data: dict[str, Any]) -> str:
     return _sha256(content_hash_input)
 
 
-def _parse_rfc3339_utc(value: Optional[str]) -> str:
+def _parse_rfc3339_utc(value: str | None, *, require_zone: bool = False) -> str:
     if value is None:
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -132,6 +149,8 @@ def _parse_rfc3339_utc(value: Optional[str]) -> str:
     except ValueError as exc:
         raise ValueError(f"invalid RFC3339 timestamp: {value}") from exc
     if parsed.tzinfo is None:
+        if require_zone:
+            raise ValueError("--observed-at requires a timezone")
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -139,6 +158,10 @@ def _parse_rfc3339_utc(value: Optional[str]) -> str:
 def _validate_non_empty_string(value: Any, line_label: str, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{line_label}: {field_name} must be a non-empty string")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"{line_label}: invalid Unicode in {field_name}") from exc
     return value.strip()
 
 
@@ -160,7 +183,7 @@ def _validate_memory(value: Any, line_label: str) -> str:
 
 def _validate_result(value: Any, line_label: str) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise ValueError(f"{line_label}: result must be an object")
+        raise TypeError(f"{line_label}: result must be an object")
 
     missing = [key for key in ("id", "event", "data") if key not in value]
     if missing:
@@ -177,7 +200,7 @@ def _validate_result(value: Any, line_label: str) -> dict[str, Any]:
 
     data = value["data"]
     if not isinstance(data, dict):
-        raise ValueError(f"{line_label}: data must be an object")
+        raise TypeError(f"{line_label}: data must be an object")
     data_unknown = set(data) - {"memory"}
     if data_unknown:
         raise ValueError(f"{line_label}: unsupported data keys: {', '.join(sorted(data_unknown))}")
@@ -191,12 +214,92 @@ def _validate_result(value: Any, line_label: str) -> dict[str, Any]:
     }
 
 
+def _check_result_count(count: int) -> None:
+    if count > MAX_RESULTS:
+        raise ValueError(f"artifact: at most {MAX_RESULTS} results")
+
+
+def _check_input(text: str) -> None:
+    # Bound containers before json.loads builds the tree. Neither format
+    # permits an array other than results. Leave JSON syntax to the decoder.
+    depth = 0
+    in_string = escaped = False
+    array_depth = None
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_DEPTH:
+                raise ValueError("artifact: excessive JSON nesting")
+            if char == "[" and array_depth is None:
+                array_depth = depth
+                count = 1
+        elif char in "]}":
+            if depth == array_depth:
+                array_depth = None
+            depth -= 1
+        elif char == "," and depth == array_depth:
+            count += 1
+            _check_result_count(count)
+
+
+def _oss_wrapper(record: dict[str, Any], observed_at: str) -> dict[str, Any]:
+    if set(record) != {"results"}:
+        raise ValueError("OSS input must contain only results")
+    observed_at = _parse_rfc3339_utc(observed_at, require_zone=True)
+    rows = record["results"]
+    if not isinstance(rows, list):
+        raise TypeError("OSS results must be a list")
+    projected = []
+    for index, row in enumerate(rows):
+        label = f"OSS results[{index}]"
+        required = {"id", "event", "memory"}
+        if (
+            not isinstance(row, dict)
+            or not required <= row.keys()
+            or row.keys() - required - {"actor_id", "role"}
+        ):
+            raise ValueError(f"{label}: unsupported result shape")
+        if row["event"] != "ADD":
+            raise ValueError(f"{label}: expected ADD")
+        if "role" in row and not isinstance(row["role"], str):
+            raise ValueError(f"{label}: invalid role")
+        if row.get("actor_id") is not None and not isinstance(row["actor_id"], str):
+            raise ValueError(f"{label}: invalid actor_id")
+        projected.append({"id": row["id"], "event": "ADD", "data": {"memory": row["memory"]}})
+    return {
+        "schema": EXTERNAL_SCHEMA,
+        "framework": "mem0",
+        "surface": "add_memories_results",
+        "timestamp": observed_at,
+        "operation": "add_memories",
+        "output_format": "v1.1",
+        "results": projected,
+    }
+
+
 def _validate_results(value: Any, line_label: str) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        raise ValueError(f"{line_label}: results must be a list")
-    if not value:
+    if not isinstance(value, list) or not value:
         raise ValueError(f"{line_label}: results must be a non-empty list")
-    return [_validate_result(item, f"{line_label}: results[{index}]") for index, item in enumerate(value)]
+    _check_result_count(len(value))
+    rows = []
+    seen = set()
+    for index, item in enumerate(value):
+        label = f"{line_label}: results[{index}]"
+        row = _validate_result(item, label)
+        if row["id"] in seen:
+            raise ValueError(f"{label}: duplicate result ID")
+        seen.add(row["id"])
+        rows.append(row)
+    return rows
 
 
 def _normalized_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -236,14 +339,23 @@ def _normalized_record(record: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def _build_event(normalized: dict[str, Any], assay_run_id: str, import_time: str) -> dict[str, Any]:
+def _build_event(
+    normalized: dict[str, Any], assay_run_id: str, import_time: str, oss_digest: str | None
+) -> dict[str, Any]:
     data = {
         "external_system": "mem0",
         "external_surface": "add-memories-results",
         "external_schema": EXTERNAL_SCHEMA,
-        "observed_upstream_time": normalized["timestamp"],
         "observed": normalized,
     }
+    if oss_digest is None:
+        data["observed_upstream_time"] = normalized["timestamp"]
+    else:
+        data["oss_source"] = {
+            "sha256": oss_digest,
+            "shape_reference": OSS_REFERENCE,
+            "timestamp_basis": "caller_observation",
+        }
     event = {
         "specversion": "1.0",
         "type": PLACEHOLDER_EVENT_TYPE,
@@ -270,28 +382,37 @@ def main() -> int:
         raise SystemExit(f"{args.output} already exists; pass --overwrite to replace it")
 
     try:
-        with args.input.open("r", encoding="utf-8") as handle:
-            record = json.load(handle, object_pairs_hook=_reject_duplicate_keys)
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        raise SystemExit(str(exc)) from exc
-
-    if not isinstance(record, dict):
-        raise SystemExit("artifact: top-level JSON value must be an object")
-
-    try:
+        if args.output.exists() and args.input.samefile(args.output):
+            raise ValueError("refusing to overwrite the input")
+        with args.input.open("rb") as handle:
+            raw = handle.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise ValueError(f"artifact: at most {MAX_BYTES} bytes")
+        text = raw.decode("utf-8")
+        _check_input(text)
+        record = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+        if not isinstance(record, dict):
+            raise TypeError("artifact: top-level JSON value must be an object")
+        oss_digest = None
+        if args.from_oss:
+            record = _oss_wrapper(record, args.observed_at)
+            oss_digest = hashlib.sha256(raw).hexdigest()
         normalized = _normalized_record(record)
         import_time = _parse_rfc3339_utc(args.import_time)
-    except ValueError as exc:
+    except (OSError, ValueError, TypeError, OverflowError) as exc:
         raise SystemExit(str(exc)) from exc
 
     assay_run_id = args.assay_run_id or f"import-mem0-{args.input.stem}"
-    event = _build_event(normalized, assay_run_id, import_time)
+    event = _build_event(normalized, assay_run_id, import_time, oss_digest)
 
     try:
+        # Encode before opening an existing destination for replacement.
+        payload = (_canonical_json(event) + "\n").encode("utf-8")
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        with args.output.open("w", encoding="utf-8") as handle:
-            handle.write(_canonical_json(event))
-            handle.write("\n")
+        with args.output.open("wb" if args.overwrite else "xb") as handle:
+            handle.write(payload)
+    except UnicodeEncodeError as exc:
+        raise SystemExit("invalid Unicode in output identifiers") from exc
     except OSError as exc:
         raise SystemExit(str(exc)) from exc
 
