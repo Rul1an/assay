@@ -4,12 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [9.1.0] - 2026-12-15
+
+### Added
+
+- The experimental `assay evidence correlate-scripts` command matches request receipts and
+  decision logs offline for one isolated script turn (#3791). It keeps the original identifiers
+  and reports `caller_asserted`, `ambiguous` or `unlinked`. Only a unique matching string
+  reference in the supplied session and scope yields a link. The caller supplies the turn.
+  A match does not authenticate the caller or prove execution or effects.
+  See [request and decision receipts](docs/guides/request-decision-receipts.md).
+- Rust callers can pair receipt and decision bytes with
+  `assay_evidence::incident_package::verify::request_pairs::paired_requests` and read the
+  receipt metadata fields through `assay_core::mcp::RequestMetadata::receipt_fields` (#3791).
+- The offline Mem0 example accepts synthetic OSS ADD results with `--from-oss`.
+  Both input modes now require `--confirm-synthetic` (#3778).
+
 ### Changed
 
 - `assay --help` and the `assay-cli` crate description now carry the README headline, "Check MCP tool calls against a policy and review the decisions offline". A test keeps the three equal. The docs site subtitle and description carry the same sentence.
+- The Quick Start begins in an empty directory and reuses the Filesystem replay (#3789).
 
 ### Fixed
 
+- The runner flags repeated SDK start events with the same tool call ID in a capture.
+  The number of executions remains unknown (#3788).
+- The workspace lockfile moves off the yanked `ecdsa` 0.17.0 release to 0.17.1 (#3771).
 - The `assay-cli` crate no longer ships four integration tests that cannot compile outside this
   repository. Each reads a file outside the package with `include_str!`, a document under `docs/`
   or a sibling crate's source, and `cargo package` copies only the package's own files, so
