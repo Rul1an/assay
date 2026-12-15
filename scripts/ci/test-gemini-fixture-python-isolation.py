@@ -27,8 +27,11 @@ class PythonIsolation(unittest.TestCase):
             deps = root / "deps"
             deps.mkdir()
             (deps / "fixture_dependency.py").write_text("VALUE = 'local'\n")
+            (root / "fixture_helper.py").write_text("VALUE = 'helper'\n")
             probe = root / "probe.py"
             probe.write_text(
+                "from fixture_helper import VALUE\n"
+                "assert VALUE == 'helper'\n"
                 "import importlib.util, os\n"
                 "isolated = os.environ['EXPECT_ISOLATED'] == '1'\n"
                 "present = importlib.util.find_spec('unrelated_host_package') is not None\n"
@@ -42,7 +45,7 @@ class PythonIsolation(unittest.TestCase):
             policy = root / "policy.sh"
             policy.write_text('#!/bin/sh\ntest "$ASSAY_RUNNER_SDK_TOOL_CALL_ID" = recorded-id\n')
             policy.chmod(0o755)
-            env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
+            env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"}}
             env.update(ASSAY_RUNNER_GEMINI_FIXTURE_PYTHON=str(python),
                        ASSAY_RUNNER_GEMINI_FIXTURE_SCRIPT=str(probe),
                        ASSAY_RUNNER_GEMINI_EXTRACT_SCRIPT=str(extract),
@@ -55,6 +58,7 @@ class PythonIsolation(unittest.TestCase):
                     result = subprocess.run(["bash", str(WRAPPER), str(root)], env=env,
                                             capture_output=True, text=True, timeout=20)
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertFalse((root / "__pycache__").exists(), "cold import wrote bytecode")
 
 
 if __name__ == "__main__":
