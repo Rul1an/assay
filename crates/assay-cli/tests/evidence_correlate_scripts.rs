@@ -110,6 +110,7 @@ fn never_guess_a_parent() {
         ("script_ids", json!(["A"]), None, "unlinked"),
         ("script_ids", json!(["B", "C"]), Some("A"), "unlinked"),
         ("session", json!("other"), Some("A"), "unlinked"),
+        ("session", json!("other"), None, "unlinked"),
         ("session", Value::Null, Some("A"), "unlinked"),
         ("scope", json!("other"), Some("A"), "unlinked"),
     ] {

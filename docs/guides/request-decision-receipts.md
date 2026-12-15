@@ -134,7 +134,8 @@ Read `script_correlation` separately from the policy decision.
 - `ambiguous` means a repeated matching ID or several candidates without a parent
   reference. Timing, RPC IDs and log order never choose a script.
 - `unlinked` covers insufficient or conflicting context. A single candidate
-  without an explicit reference stays unlinked. Omit `session` if unknown.
+  without an explicit reference stays unlinked. An explicit session conflict
+  takes priority over ambiguity. Omit `session` if unknown.
   Keep integer IDs as integers. A string reference never matches an integer.
 
 The turn is your declaration. A scope can span multiple turns and a session name

@@ -36,6 +36,14 @@ impl Turn {
         if scope != &self.scope {
             return unknown;
         }
+        let session = self.session.as_deref();
+        let observed = meta.get("agent-session-id");
+        if session
+            .zip(observed)
+            .is_some_and(|(expected, actual)| actual != expected)
+        {
+            return unknown;
+        }
         let Some(reference) = meta.get("agent-tool-call-request-id") else {
             return if self.script_ids.len() > 1 {
                 ("ambiguous", None)
@@ -43,10 +51,7 @@ impl Turn {
                 unknown
             };
         };
-        let Some(session) = self.session.as_deref() else {
-            return unknown;
-        };
-        if session.is_empty() || meta["agent-session-id"] != session || !reference.is_string() {
+        if session.is_none_or(str::is_empty) || observed.is_none() || !reference.is_string() {
             return unknown;
         }
         match self.script_ids.iter().filter(|id| *id == reference).count() {
