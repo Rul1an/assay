@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// runs of the original defect. Counting allocations is exact and reproducible.
 struct Counting;
 
+static ALLOCATED: AtomicUsize = AtomicUsize::new(0);
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 
@@ -44,6 +45,7 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let p = System.alloc(layout);
         if !p.is_null() {
+            ALLOCATED.fetch_add(layout.size(), Ordering::Relaxed);
             let live = LIVE.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
             PEAK.fetch_max(live, Ordering::Relaxed);
         }
@@ -62,6 +64,7 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let p = System.realloc(ptr, layout, new_size);
         if !p.is_null() {
+            ALLOCATED.fetch_add(new_size, Ordering::Relaxed);
             if new_size >= layout.size() {
                 let live = LIVE.fetch_add(new_size - layout.size(), Ordering::Relaxed) + new_size
                     - layout.size();
@@ -113,6 +116,9 @@ fn compressible_bundle(events: u64) -> Vec<u8> {
 /// their whole body, which is one test wearing two names.
 #[test]
 fn verification_streams_where_the_reader_retains() {
+    // Use the same exclusive measurement window as the peak checks below.
+    check_json_parent_path_allocations();
+
     // 4k events x ~5 KB is about 20 MB decompressed. The assertion is a ratio, so this is exactly
     // as decisive as 20k was and costs a fifth of the wall time; the earlier size made this file
     // 95% of the crate's test duration.
@@ -215,5 +221,22 @@ fn retained_event_limits_are_tighter_than_the_default() {
     assert!(
         capped.max_events_bytes < retain.max_events_bytes,
         "a small event cap must also shrink max_events_bytes so open cannot hold the retain ceiling"
+    );
+}
+
+fn check_json_parent_path_allocations() {
+    use assay_evidence::json_strict::{validate_json_strict, StrictJsonError};
+    // Count allocation traffic, not elapsed time. Include empty objects as well as scalars.
+    let input = format!(r#"{{"{}":[{}0]}}"#, "k".repeat(8192), "0,{},".repeat(1024));
+    let before = ALLOCATED.load(Ordering::Relaxed);
+    validate_json_strict(&input).unwrap();
+    let allocated = ALLOCATED.load(Ordering::Relaxed) - before;
+    assert!(
+        allocated < 1024 * 1024,
+        "parent path allocation traffic: {allocated}"
+    );
+    let err = validate_json_strict(r#"{"a":[{"x":0},{"b":{"x":1,"x":2}}]}"#).unwrap_err();
+    assert!(
+        matches!(err, StrictJsonError::DuplicateKey { key, path } if key == "x" && path == "/a/1/b")
     );
 }

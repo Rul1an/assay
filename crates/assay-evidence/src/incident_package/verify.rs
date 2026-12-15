@@ -7,6 +7,8 @@
 mod export;
 #[path = "prepare.rs"]
 mod prepare;
+#[path = "request_pairs.rs"]
+pub mod request_pairs;
 #[path = "request_sidecar.rs"]
 mod request_sidecar;
 pub use export::{build_verified_incident_package, prepare_incident_export, IncidentExportObject};
@@ -911,6 +913,16 @@ struct EnforcementHealthV1Wire {
     landlock: LandlockBlockV1Wire,
     probe: serde_json::Value,
     non_claims: Vec<String>,
+}
+
+fn parse_decision(bytes: &[u8]) -> Result<serde_json::Value, ResolveRefError> {
+    let value = parse_strict_json(bytes)?;
+    if value["specversion"] != "1.0" || value["type"] != "assay.tool.decision" {
+        return Err(ResolveRefError::InputShape);
+    }
+    crate::incident_package::decision_wire_v1::validate(&value)
+        .map_err(|_| ResolveRefError::InputShape)?;
+    Ok(value)
 }
 
 fn parse_strict_json(bytes: &[u8]) -> Result<serde_json::Value, ResolveRefError> {
@@ -2561,16 +2573,7 @@ fn collect_action_records(
                     if line.trim().is_empty() {
                         return Err(ResolveRefError::InputShape);
                     }
-                    validate_json_strict(line).map_err(|_| ResolveRefError::InputShape)?;
-                    let value: serde_json::Value =
-                        serde_json::from_str(line).map_err(|_| ResolveRefError::InputShape)?;
-                    if value.get("specversion").and_then(|v| v.as_str()) != Some("1.0")
-                        || value.get("type").and_then(|v| v.as_str()) != Some("assay.tool.decision")
-                    {
-                        return Err(ResolveRefError::InputShape);
-                    }
-                    crate::incident_package::decision_wire_v1::validate(&value)
-                        .map_err(|_| ResolveRefError::InputShape)?;
+                    let value = parse_decision(line.as_bytes())?;
                     records.push(AdmittedActionRecord {
                         reference: PackageRef {
                             input_id: input.id.clone(),

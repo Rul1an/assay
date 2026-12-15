@@ -6,8 +6,7 @@ use super::errors::{StrictJsonError, MAX_KEYS_PER_OBJECT};
 
 /// Tracks keys per object scope for duplicate detection.
 pub(crate) struct ObjectKeyTracker {
-    /// Stack of (path, keys_at_this_level)
-    stack: Vec<(String, HashSet<String>)>,
+    stack: Vec<HashSet<String>>,
 }
 
 impl ObjectKeyTracker {
@@ -15,24 +14,24 @@ impl ObjectKeyTracker {
         Self { stack: Vec::new() }
     }
 
-    pub fn enter_object(&mut self, path: String) {
-        self.stack.push((path, HashSet::new()));
+    pub fn enter_object(&mut self) {
+        self.stack.push(HashSet::new());
     }
 
-    pub fn push_key(&mut self, key: String) -> Result<(), StrictJsonError> {
-        if let Some((path, keys)) = self.stack.last_mut() {
+    pub fn push_key(&mut self, key: &str, path: &str) -> Result<(), StrictJsonError> {
+        if let Some(keys) = self.stack.last_mut() {
             if keys.len() >= MAX_KEYS_PER_OBJECT {
                 return Err(StrictJsonError::TooManyKeys {
                     count: keys.len() + 1,
                 });
             }
-            if !keys.insert(key.clone()) {
+            if !keys.insert(key.to_owned()) {
                 return Err(StrictJsonError::DuplicateKey {
-                    key,
+                    key: key.to_owned(),
                     path: if path.is_empty() {
                         "/".to_string()
                     } else {
-                        path.clone()
+                        path.to_owned()
                     },
                 });
             }

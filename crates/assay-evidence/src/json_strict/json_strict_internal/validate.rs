@@ -3,6 +3,7 @@ use crate::json_strict::{
     check_next, BoundedJsonError, BoundedJsonHooks, BoundedJsonLimits, BudgetDimension, BudgetHit,
     BudgetLimit, PathSegment, StrictJsonError, StringClass,
 };
+use std::fmt::Write;
 use std::str::CharIndices;
 
 struct BudgetState<'h> {
@@ -126,7 +127,7 @@ impl<'a, 'h> JsonValidator<'a, 'h> {
         self.expect_char('{')?;
         self.skip_whitespace()?;
         self.enter_container()?;
-        self.key_tracker.enter_object(self.current_path.clone());
+        self.key_tracker.enter_object();
         if self.peek_char() == Some('}') {
             self.next_char()?;
             self.key_tracker.exit_object();
@@ -147,15 +148,12 @@ impl<'a, 'h> JsonValidator<'a, 'h> {
             if key == "$serde_json::private::RawValue" {
                 return Err(StrictJsonError::ReservedObjectKey.into());
             }
-            self.key_tracker.push_key(key.clone())?;
+            self.key_tracker.push_key(&key, &self.current_path)?;
             self.skip_whitespace()?;
             self.expect_char(':')?;
-            let old_path = self.current_path.clone();
-            self.current_path = if old_path.is_empty() {
-                format!("/{key}")
-            } else {
-                format!("{old_path}/{key}")
-            };
+            let parent_len = self.current_path.len();
+            self.current_path.push('/');
+            self.current_path.push_str(&key);
             if let Some(state) = &mut self.budget {
                 state.path.push(PathSegment::Key(key));
             }
@@ -163,7 +161,7 @@ impl<'a, 'h> JsonValidator<'a, 'h> {
             if let Some(state) = &mut self.budget {
                 state.path.pop();
             }
-            self.current_path = old_path;
+            self.current_path.truncate(parent_len);
             self.skip_whitespace()?;
             match self.peek_char() {
                 Some(',') => {
@@ -207,10 +205,10 @@ impl<'a, 'h> JsonValidator<'a, 'h> {
                     state.active_entries.push((start, limit));
                 }
             }
-            let old_path = self.current_path.clone();
-            self.current_path = format!("{}/{}", self.current_path, index);
+            let parent_len = self.current_path.len();
+            write!(self.current_path, "/{index}").expect("writing to a String cannot fail");
             self.validate_value()?;
-            self.current_path = old_path;
+            self.current_path.truncate(parent_len);
             if let Some(state) = &mut self.budget {
                 state.path.pop();
                 if state
