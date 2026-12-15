@@ -4,7 +4,7 @@
 # Guards only the new boundary; actionlint + diff review cover unchanged workflow structure.
 #
 # Empty optional forwarding is safe for the pinned upstream versions measured in this
-# slice: dtolnay/rust-toolchain@df2a88e9 (master, 2026-11-15) builds its rustup flags in an array
+# slice: dtolnay/rust-toolchain@d915a31d (master, 2026-12-10) builds its rustup flags in an array
 # and adds no --component flag for empty components; Swatinem/rust-cache@c193... treats empty workspaces as its "." default.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ SPLIT_WAVE0="${ROOT}/.github/workflows/split-wave0-gates.yml"
 SEMVER_PUBLIC="${ROOT}/.github/workflows/semver-public.yml"
 CI_YML="${ROOT}/.github/workflows/ci.yml"
 KERNEL_MATRIX="${ROOT}/.github/workflows/kernel-matrix.yml"
-TOOLCHAIN_REF="dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc"
+TOOLCHAIN_REF="dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31"
 CACHE_REF="Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -788,7 +788,7 @@ from collections import Counter
 from pathlib import Path
 
 root = Path(sys.argv[1])
-TC = "dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc"
+TC = "dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31"
 RC = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
 
 # CACHE_REF (composite uses:) and RC (workflow-direct uses:) are independent

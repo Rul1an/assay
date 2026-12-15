@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKFLOW="${1:-${ROOT}/.github/workflows/host-capability-proof.yml}"
 CACHE_PIN="d1527c8f67ef9af357290475d4af4b0fab8f12e0"
-TOOLCHAIN_PIN="df2a88e9fe4098bad09cb42c3dec7187f15861fc"
+TOOLCHAIN_PIN="d915a31d3cb64096b97269d1c7dd6373c82e7d31"
 
 validate() {
   ruby -ryaml - "$1" "$CACHE_PIN" "$TOOLCHAIN_PIN" <<'RUBY'
