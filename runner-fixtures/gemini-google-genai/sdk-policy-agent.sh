@@ -37,10 +37,11 @@ if ! command -v "$FIXTURE_PYTHON" >/dev/null 2>&1; then
   exit 69
 fi
 
-PYTHON_FLAGS=()
+# Avoid a first-run bytecode write in the measured kernel events.
+PYTHON_FLAGS=(-B)
 if [ -d "$PYTHON_DEPS" ]; then
   # The pinned local packages must not mix with optional system packages.
-  PYTHON_FLAGS=(-S)
+  PYTHON_FLAGS+=(-S)
   export PYTHONPATH="$PYTHON_DEPS${PYTHONPATH:+:$PYTHONPATH}"
 fi
 

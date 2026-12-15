@@ -139,7 +139,11 @@ def build_client(api_key: str | None) -> Any:
     response is replayed by VCR.py without any real network call. In record
     mode the live key is required.
     """
-    return genai.Client(api_key=api_key or "replay-no-key")
+    # Both cassettes record v1beta. Keep path matching strict across SDK defaults.
+    return genai.Client(
+        api_key=api_key or "replay-no-key",
+        http_options=genai_types.HttpOptions(api_version="v1beta"),
+    )
 
 
 def build_function_tool() -> Any:
