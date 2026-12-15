@@ -829,6 +829,18 @@ class OfflineVerifyFindableContract(unittest.TestCase):
 
 
 class McpQuickstartDocContract(unittest.TestCase):
+    def test_first_post_install_block_uses_hello_trace_and_links_filesystem_replay(self):
+        doc = (ROOT / "docs/getting-started/quickstart.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"^```(?:bash|sh)\n(.*?)^```", doc, re.M | re.S)
+        self.assertGreaterEqual(len(blocks), 2)
+        self.assertIn("cargo install assay-cli", blocks[0])
+        self.assertEqual(blocks[1].splitlines(), [
+            "assay init --hello-trace",
+            "assay validate --config eval.yaml --trace-file traces/hello.jsonl",
+        ])
+        self.assertNotIn("examples/mcp-quickstart/policy.yaml", doc)
+        self.assertIn("(../guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)", doc)
+
     def _assert_cli_archive_routes(self, doc):
         prerequisites = doc.split("## Prerequisites\n", 1)[1].split("\n## ", 1)[0]
         working = next(line for line in prerequisites.splitlines()
