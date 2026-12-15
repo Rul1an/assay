@@ -129,14 +129,16 @@ Ask and answer observations occupy sequence numbers but produce no rows.
 Read `script_correlation` separately from the policy decision.
 
 - `caller_asserted` includes the original `agent-tool-call-request-id` only when
-  the request names exactly one candidate and its `_meta.agent-session-id` and
+  a string reference names exactly one candidate and its `_meta.agent-session-id` and
   the capture scope match the supplied context.
-- `ambiguous` means a repeated matching ID or several candidates without a parent
-  reference. Timing, RPC IDs and log order never choose a script.
+- `ambiguous` means several candidates without a parent reference, or a repeated
+  matching string ID when the turn and request sessions match. Timing, RPC IDs
+  and log order never choose a script.
 - `unlinked` covers insufficient or conflicting context. A single candidate
   without an explicit reference stays unlinked. An explicit session conflict
   takes priority over ambiguity. Omit `session` if unknown.
-  Keep integer IDs as integers. A string reference never matches an integer.
+  Keep integer IDs as integers. A numeric parent reference stays unlinked,
+  even with duplicate candidates. A string reference never matches an integer.
 
 The turn is your declaration. A scope can span multiple turns and a session name
 can recur. The command cannot detect a wrongly selected turn or a false caller
