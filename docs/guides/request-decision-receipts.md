@@ -106,3 +106,43 @@ cargo test --locked -p assay-cli --test mcp_wrap_request_receipts --no-default-f
 It needs Python 3 but no credentials, model invocation or external service. Its
 consumer assertions are test controls, not a new production verifier. Ask/answer
 retention is covered by `cargo test --locked -p assay-cli --test mcp_wrap_server_asks --no-default-features`.
+
+## Which parallel script did the caller name?
+
+Use the experimental offline command for **one isolated script turn per capture**.
+Keep the original files private and check the capture diagnostics and lifecycle first.
+From the matching host turn, copy the session and all candidate script IDs, including
+duplicates. Supply the expected receipt scope from that capture. For example, replace
+the illustrative values in `turn.json` with your own.
+
+```json
+{"scope":"capture","session":"s","script_ids":["A","B"]}
+```
+
+```sh
+assay evidence correlate-scripts --turn turn.json \
+  --receipts requests.jsonl --decisions decisions.jsonl
+```
+
+The JSON array preserves each receipt's `scope`, `sequence` and `decision_event_id`.
+Ask and answer observations occupy sequence numbers but produce no rows.
+Read `script_correlation` separately from the policy decision.
+
+- `caller_asserted` includes the original `agent-tool-call-request-id` only when
+  the request names exactly one candidate and its `_meta.agent-session-id` and
+  the capture scope match the supplied context.
+- `ambiguous` means a repeated matching ID or several candidates without a parent
+  reference. Timing, RPC IDs and log order never choose a script.
+- `unlinked` covers insufficient or conflicting context. A single candidate
+  without an explicit reference stays unlinked. Omit `session` if unknown.
+  Keep integer IDs as integers. A string reference never matches an integer.
+
+The turn is your declaration. A scope can span multiple turns and a session name
+can recur. The command cannot detect a wrongly selected turn or a false caller
+statement. If you cannot isolate the turn, leave the decisions unattributed.
+An association proves neither script execution nor the effect of a tool call.
+
+Exit 0 means the projection completed, including ambiguous or unlinked results.
+Invalid input or unmatched decision bytes give exit 2 without a partial array.
+Use LF-terminated logs. The turn is limited to 64 KiB, receipts to 48 records
+and 4 MiB total, and decisions to 48 lines of at most 1 MiB each.
