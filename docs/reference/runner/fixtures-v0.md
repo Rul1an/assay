@@ -51,7 +51,7 @@ kernel plus policy plus SDK fixture shape deliberately:
 | SDK sequence numbers | contiguous `seq` values starting at `0` | SDK parsing fails with a sequence-mismatch error before archive acceptance |
 | SDK event order | `tool_call_started`, `tool_call_completed`, `run_finished` | delegated acceptance fails with `sdk event sequence mismatch` |
 | SDK source | `openai-agents-fixture` unless explicitly overridden for diagnosis (renamed from `openai-agents-js-fixture` in Phase 2D Slice 5B to align with the `runner-fixtures/openai-agents/` package boundary — fixture identity, not language identity) | delegated acceptance fails with `sdk event N source mismatch` |
-| SDK package | `sdk_name=@openai/agents`, `sdk_version=0.11.4` for the accepted v0 fixture | delegated acceptance fails with `sdk_name mismatch` or `sdk_version mismatch` |
+| SDK package | `sdk_name=@openai/agents`, `sdk_version` matching the exact pin in `runner-fixtures/openai-agents/package.json` for the accepted v0 fixture | delegated acceptance fails with `sdk_name mismatch` or `sdk_version mismatch` |
 | Tool | `read_file` | delegated acceptance fails with `sdk tool mismatch` or policy tool mismatch |
 | Tool-call binding | one shared id: `tc_runner_policy_001` | delegated acceptance fails with SDK, policy, or binding `tool_call_id` mismatch |
 | Correlation report | `status=clean`, `ambiguities=[]`, one binding | delegated acceptance fails with status, ambiguity, or binding-count mismatch |

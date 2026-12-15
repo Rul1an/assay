@@ -18,6 +18,7 @@ export ASSAY_RUNNER_ACCEPTANCE_RUN_ID="${ASSAY_RUNNER_ACCEPTANCE_RUN_ID:-run_ope
 # to 'openai-agents-fixture' to align with the new runner-fixtures/openai-agents/
 # package boundary (fixture identity, not language identity).
 export ASSAY_RUNNER_ACCEPTANCE_EXPECT_SDK_SOURCE="openai-agents-fixture"
-export ASSAY_RUNNER_ACCEPTANCE_EXPECT_SDK_VERSION="0.11.4"
+ASSAY_RUNNER_ACCEPTANCE_EXPECT_SDK_VERSION=$(node -p "require(process.argv[1]).dependencies['@openai/agents']" "$ROOT/runner-fixtures/openai-agents/package.json")
+export ASSAY_RUNNER_ACCEPTANCE_EXPECT_SDK_VERSION
 
 exec "$ROOT/scripts/ci/runner-spike-sdk-policy-correlation.sh"

@@ -94,7 +94,7 @@ MCP_FILE_SERVER="$CONTROL_ROOT/mcp_file_server.py"
 # fixture's stable tool_call_id. Mismatch behavior is covered by separate gates.
 SDK_TOOL_CALL_ID="tc_runner_policy_001"
 EXPECTED_SDK_SOURCE="${ASSAY_RUNNER_ACCEPTANCE_EXPECT_SDK_SOURCE:-openai-agents-fixture}"
-EXPECTED_SDK_VERSION="${ASSAY_RUNNER_ACCEPTANCE_EXPECT_SDK_VERSION:-0.11.4}"
+EXPECTED_SDK_VERSION="${ASSAY_RUNNER_ACCEPTANCE_EXPECT_SDK_VERSION:-$(node -p "require(process.argv[1]).dependencies['@openai/agents']" "$ROOT/runner-fixtures/openai-agents/package.json")}"
 OPENAI_AGENTS_SCENARIO="${ASSAY_RUNNER_OPENAI_AGENTS_SCENARIO:-matched_safe_read}"
 case "$OPENAI_AGENTS_SCENARIO" in
   matched_safe_read|hidden_write)
