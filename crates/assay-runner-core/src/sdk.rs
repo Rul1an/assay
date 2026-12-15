@@ -168,10 +168,9 @@ impl SdkLayerCapture {
 
         archive.sdk_layer_ndjson = sdk_layer_ndjson;
         archive.observation_health.sdk_layer = SdkLayerStatus::SelfReported;
-        archive
-            .observation_health
-            .notes
-            .retain(|note| !note.starts_with("s5_sdk_capture:"));
+        archive.observation_health.notes.retain(|note| {
+            !note.starts_with("s5_sdk_capture:") && !note.starts_with("s5_sdk_repeated_start:")
+        });
         let sdk_tool_call_ids = sdk_tool_call_ids(&events);
         mark_sdk_policy_mismatches(archive, &sdk_tool_call_ids);
         archive.observation_health.notes.push(format!(
@@ -179,6 +178,17 @@ impl SdkLayerCapture {
             events.len(),
             sdk_tool_call_ids.len()
         ));
+        let mut started = BTreeSet::new();
+        if events
+            .iter()
+            .filter(|event| event.event_type == "tool_call_started")
+            .filter_map(|event| event.tool_call_id.as_deref())
+            .any(|id| !started.insert(id))
+        {
+            archive.observation_health.notes.push(
+                "s5_sdk_repeated_start: multiple starts share a tool_call_id. Execution count unknown.".into(),
+            );
+        }
         Ok(())
     }
 }
@@ -333,6 +343,53 @@ mod tests {
             .notes
             .iter()
             .any(|note| note == "s5_sdk_capture: sdk_events=2 sdk_tool_calls=1"));
+    }
+
+    #[test]
+    fn repeated_start_note_tracks_current_capture_only() {
+        let mut archive = RunnerSpikeArchive::empty("run_001", "linux");
+        let id = "tc_runner_policy_001";
+        for (event_type, call_id, repeated) in [
+            ("tool_call_started", id, true),
+            ("tool_call_started", "other", false),
+            ("tool_call_completed", id, false),
+        ] {
+            let mut input = SDK_EVENTS.to_vec();
+            for (seq, kind) in [(2, event_type), (3, "tool_call_completed")] {
+                let event = serde_json::json!({
+                    "schema": SDK_EVENT_SCHEMA, "run_id": "run_001", "seq": seq,
+                    "event_type": kind, "source": "openai-agents",
+                    "tool_call_id": call_id, "tool": "read_file"
+                });
+                serde_json::to_writer(&mut input, &event).unwrap();
+                input.push(b'\n');
+            }
+            let capture = SdkLayerCapture::from_sdk_ndjson("run_001", &input).unwrap();
+            let expected = capture.sdk_layer_ndjson.clone();
+            capture.apply_to_archive(&mut archive).unwrap();
+            assert_eq!(archive.sdk_layer_ndjson, expected);
+            let notes = &archive.observation_health.notes;
+            assert_eq!(
+                notes
+                    .iter()
+                    .filter(|n| n.starts_with("s5_sdk_repeated_start:"))
+                    .count(),
+                usize::from(repeated)
+            );
+            if repeated {
+                assert!(notes
+                    .iter()
+                    .any(|n| n == "s5_sdk_capture: sdk_events=4 sdk_tool_calls=1"));
+                assert_eq!(
+                    archive.observation_health.kernel_layer,
+                    KernelLayerStatus::Absent
+                );
+                assert_eq!(
+                    archive.observation_health.policy_layer,
+                    PolicyLayerStatus::Absent
+                );
+            }
+        }
     }
 
     #[test]

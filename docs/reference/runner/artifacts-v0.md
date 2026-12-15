@@ -233,6 +233,18 @@ colon is a stable deterministic message for reviewers and diffs. A future v1
 may split these into `{code, message}` objects, but v0 consumers should parse
 the code prefix when they need machine-readable note identity.
 
+In `s5_sdk_capture`, `sdk_events` counts all SDK events and `sdk_tool_calls`
+counts distinct `tool_call_id` values across those events. Two start/completion
+pairs with the same ID yield `sdk_events=4 sdk_tool_calls=1`. When two or more
+`tool_call_started` events share an ID, Runner adds one
+`s5_sdk_repeated_start` note for the capture and keeps all events.
+
+The SDK events alone cannot distinguish a replayed notification from another
+execution. Absence of the note does not prove exactly-once execution.
+Kernel observations have their own limits. Runner can collapse repeated
+opens with the same path and flags into one observation. Opening a file
+for writing does not establish that bytes were written.
+
 Validation rules:
 
 - `run_id` must not be empty.
