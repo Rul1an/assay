@@ -109,6 +109,10 @@ retention is covered by `cargo test --locked -p assay-cli --test mcp_wrap_server
 
 ## Which parallel script did the caller name?
 
+[Replay a synthetic Code Mode handoff](https://github.com/Rul1an/assay/tree/main/examples/code-mode-replay)
+to see why one of three denied writes can be linked to a caller-declared
+script and how to spot a valid package that omits all three.
+
 Use the experimental offline command for **one isolated script turn per capture**.
 Keep the original files private and check the capture diagnostics and lifecycle first.
 From the matching host turn, copy the session and all candidate script IDs, including
