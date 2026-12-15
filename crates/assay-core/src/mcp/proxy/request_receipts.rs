@@ -178,11 +178,7 @@ impl DecisionEmitter for RequestEmitter {
             }
         };
         let (declared_protocol_version_state, declared_protocol_version) =
-            match &self.request_metadata {
-                RequestMetadata::Absent => ("absent", None),
-                RequestMetadata::Present(version) => ("present", Some(version.as_str())),
-                RequestMetadata::Malformed => ("malformed", None),
-            };
+            self.request_metadata.receipt_fields();
         let scope = sink.scope.clone();
         let sequence = sink.sequence;
         let receipt = Receipt {

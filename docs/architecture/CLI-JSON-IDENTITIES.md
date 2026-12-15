@@ -203,6 +203,7 @@ evidence_attest_dsse | crates/assay-cli/src/cli/commands/evidence/attest.rs | si
 evidence_diff | crates/assay-cli/src/cli/commands/evidence/diff.rs | DiffCliDocument
 evidence_lint | crates/assay-cli/src/cli/commands/evidence/lint.rs | LintFormat::Json
 evidence_lint_sarif | crates/assay-cli/src/cli/commands/evidence/lint.rs | LintFormat::Sarif
+evidence_correlate_scripts | crates/assay-cli/src/cli/commands/evidence/correlate_scripts.rs | "script_correlation"
 evidence_list | crates/assay-cli/src/cli/commands/evidence/list.rs | list_all
 evidence_list_for_run | crates/assay-cli/src/cli/commands/evidence/list.rs | list_for_run
 evidence_show | crates/assay-cli/src/cli/commands/evidence/mod.rs | "verify_mode"
@@ -239,6 +240,7 @@ skill_supply_chain_cdx | crates/assay-cli/src/cli/commands/evidence/project_skil
 | `evidence_diff` | none | (d) | `assay evidence diff --format json` prints `DiffCliDocument` |
 | `evidence_lint` | none | (d) | `assay evidence lint --format json`; **not** the SARIF emit |
 | `evidence_lint_sarif` | SARIF `2.1.0` | (g) | `assay evidence lint --format sarif` via `to_sarif_with_options`; **not** the `sarif` row, whose producer is `assay-core` run-report SARIF |
+| `evidence_correlate_scripts` | none | (d) | `assay evidence correlate-scripts` emits an array of per-decision script references or unresolved states for one supplied turn |
 | `evidence_list` | none | (d) | `assay evidence list --format json` without `--run-id` (`list_all`) |
 | `evidence_list_for_run` | none | (d) | `assay evidence list --run-id --format json` (`list_for_run`); different object keys than `evidence_list` |
 | `evidence_show` | none | (d) | `assay evidence show --format json` prints manifest + events + `content_hash_scope` |
@@ -258,7 +260,7 @@ missed them. That is the argument for the required-rows check stated as evidence
 principle: the documents a scan cannot see are also the ones a single careful reader does not think
 of, and there is no instrument that fixes that.
 
-Nineteen of the rows above were not on that first measured twelve. They were found by reading the
+The nineteen rows added in #2555 were found by reading the
 emit path of each unaccounted serializer on `1c560a912`, which is #2555: the file writes JSON, so
 the inventory has to say what that JSON is. No production command changed. Adding the row does not
 prove the classification; it records that a document was shipped unnamed. The converse detector is

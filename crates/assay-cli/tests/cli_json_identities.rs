@@ -645,6 +645,7 @@ fn documents_without_an_identity_are_recorded_and_still_exist() {
         "evidence_diff",
         "evidence_lint",
         "evidence_lint_sarif",
+        "evidence_correlate_scripts",
         "evidence_list",
         "evidence_list_for_run",
         "evidence_show",

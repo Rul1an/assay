@@ -1,5 +1,6 @@
 pub mod adapt_skill_scan;
 pub mod attest;
+mod correlate_scripts;
 pub mod cyclonedx_mlbom_model;
 pub mod diff;
 mod diff_render;
@@ -57,6 +58,8 @@ pub enum EvidenceCmd {
     /// Verify a local CAP-1 coverage attestation document
     #[command(name = "verify-coverage-attestation")]
     VerifyCoverageAttestation(verify_coverage_attestation::VerifyCoverageAttestationArgs),
+    /// Inspect caller-asserted script references for one isolated turn offline (experimental)
+    CorrelateScripts(correlate_scripts::Args),
     /// Verify an incident package v1 outer archive offline
     #[command(name = "verify-incident-package")]
     VerifyIncidentPackage(verify_incident_package::VerifyIncidentPackageArgs),
@@ -241,6 +244,7 @@ pub async fn run(args: crate::cli::args::EvidenceArgs) -> Result<i32> {
         EvidenceCmd::PrepareIncidentPackage(a) => {
             prepare_incident_package::cmd_prepare_incident_package(a)
         }
+        EvidenceCmd::CorrelateScripts(a) => correlate_scripts::run(a),
         EvidenceCmd::VerifyIncidentPackage(a) => {
             verify_incident_package::cmd_verify_incident_package(a)
         }

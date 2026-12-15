@@ -350,6 +350,15 @@ pub enum RequestMetadata {
 }
 
 impl RequestMetadata {
+    /// State and optional version recorded by the request receipt emitter.
+    pub fn receipt_fields(&self) -> (&'static str, Option<&str>) {
+        match self {
+            Self::Absent => ("absent", None),
+            Self::Present(version) => ("present", Some(version.as_str())),
+            Self::Malformed => ("malformed", None),
+        }
+    }
+
     /// Whether a result answering this request must carry `resultType`.
     ///
     /// `Malformed` answers no: the request stated no usable revision, so nothing moves it off the
