@@ -37,7 +37,7 @@ and the implementation line must stop.
 
 ## Prerequisites
 
-- Python 3.10 or later (any version that supports `google-genai 2.6.0`)
+- Python 3.11 or later compatible with the pinned SDK in `requirements.in`. Both saved recordings use the v1beta endpoint, including when replayed with SDK 3.x.
 - A live Gemini API key — obtained out-of-band by the maintainer
 - No requirement that the workstation be the delegated runner; the
   probe is portable.
