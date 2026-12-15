@@ -2,7 +2,7 @@
 
 Two scripts both report `finished`. Can you tell which one tried to write
 `note.txt`? The inner MCP boundary recorded three denied writes. Only one
-request names a script in the declared turn.
+write request names a script in the declared turn.
 
 ## Try it offline
 
