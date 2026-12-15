@@ -35,7 +35,7 @@ from typing import Any
 
 try:
     import vcr  # type: ignore[import-untyped]
-    from google import genai  # type: ignore[import-untyped]
+    from identity_probe import build_client
     from google.genai import types as genai_types  # type: ignore[import-untyped]
 except ImportError as exc:  # pragma: no cover - environment guard
     sys.stderr.write(
@@ -204,7 +204,7 @@ def record_fixture_cassette(work_dir: Path) -> int:
     cfg = vcr_config()
     cfg.record_mode = "all"
     with cfg.use_cassette(str(CASSETTE_PATH)):
-        client = genai.Client(api_key=read_api_key_from_env())
+        client = build_client(api_key=read_api_key_from_env())
         response = call_model(client, str(fixture_path))
 
     tool_call_id, tool_name = extract_function_call(response)
@@ -280,7 +280,7 @@ def main() -> int:
         # api_key is a non-empty placeholder because google-genai's Client
         # rejects empty strings; the live key path is never reached because
         # VCR.py intercepts the HTTPS call before any network I/O.
-        client = genai.Client(api_key="replay-no-network")
+        client = build_client(api_key="replay-no-network")
         response = call_model(client, str(fixture_path))
 
     tool_call_id, tool_name = extract_function_call(response)
