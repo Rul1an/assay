@@ -6,7 +6,7 @@ Neither exercise needs a model or API key.
 ## Install
 
 ```bash
-cargo install assay-cli --version 9.0.0 --locked
+cargo install assay-cli --version 9.1.0 --locked
 ```
 
 For exact stdout, exits, upgrade, and rollback behavior, use the [release-pinned agent golden path](../guides/agent-golden-path.md).
