@@ -1,6 +1,6 @@
 # Installation
 
-This guide pins Assay `9.0.0` (`v9.0.0`). Choose a CLI installation route below and follow the applicable prerequisites and verification instructions.
+This guide pins Assay `9.1.0` (`v9.1.0`). Choose a CLI installation route below and follow the applicable prerequisites and verification instructions.
 
 ## CLI
 
@@ -24,14 +24,14 @@ The formula in [`Rul1an/homebrew-tap`](https://github.com/Rul1an/homebrew-tap) i
 ### Cargo
 
 ```bash
-cargo install assay-cli --version 9.0.0 --locked
+cargo install assay-cli --version 9.1.0 --locked
 ```
 
 The crate is `assay-cli`; the installed binary is `assay`. Releases 3.36.0 through 7.0.1 declare Rust 1.89 as their MSRV. Building the 8.0 source requires Rust 1.98 or later.
 
 ### GitHub release assets
 
-Download the asset for [`v9.0.0`](https://github.com/Rul1an/assay/releases/tag/v9.0.0), verify its published checksum, and place the binary on `PATH`.
+Download the asset for [`v9.1.0`](https://github.com/Rul1an/assay/releases/tag/v9.1.0), verify its published checksum, and place the binary on `PATH`.
 
 CLI archives produced by this release workflow contain `assay-mcp-server` beside `assay` (`assay-mcp-server.exe` beside `assay.exe` in the Windows zip). The agent plugin's `mcp.json` uses the bare command `assay-mcp-server`. Make the extracted directory available on the agent host process's `PATH`, or configure the host with the server executable's absolute path; archive co-location alone does not configure command lookup. For older releases, inspect the selected archive for the companion executable before configuring the host.
 
@@ -69,19 +69,19 @@ See [release.md](../reference/release.md#signed-checksum-manifest) for the opera
 Windows x86-64 uses:
 
 ```text
-assay-v9.0.0-x86_64-pc-windows-msvc.zip
+assay-v9.1.0-x86_64-pc-windows-msvc.zip
 ```
 
 Assay documents the container image below as a verified release channel. Scoop remains unsupported.
 
 ## Container image (assay-mcp-server)
 
-The `v9.0.0` image index is `ghcr.io/rul1an/assay-mcp-server@sha256:1984d66e0918a59a667d559b3cd2ff8a0ba8743baac2a542f9816e8254a49fb9` (tags such as `v9.0.0`, `9.0`, and `latest` are convenience aliases; the digest is the pinned reference).
+The `v9.1.0` image index is `ghcr.io/rul1an/assay-mcp-server@sha256:1bf6c033a7ccb94f63924031b75b6d7be463a1d3f77bb427b661e0a289e3579e` (tags such as `v9.1.0`, `9.1`, and `latest` are convenience aliases; the digest is the pinned reference).
 
 Pull and run the multi-arch `assay-mcp-server` image by index digest:
 
 ```bash
-docker run --rm ghcr.io/rul1an/assay-mcp-server@sha256:1984d66e0918a59a667d559b3cd2ff8a0ba8743baac2a542f9816e8254a49fb9 --version
+docker run --rm ghcr.io/rul1an/assay-mcp-server@sha256:1bf6c033a7ccb94f63924031b75b6d7be463a1d3f77bb427b661e0a289e3579e --version
 ```
 
 The image runs as uid:gid 65532:65532 (non-root) on a minimal base, and the index contains both linux/amd64 and linux/arm64 images.
@@ -89,11 +89,11 @@ The image runs as uid:gid 65532:65532 (non-root) on a minimal base, and the inde
 Verify SLSA provenance and CycloneDX SBOM attestations:
 
 ```bash
-gh attestation verify oci://ghcr.io/rul1an/assay-mcp-server@sha256:1984d66e0918a59a667d559b3cd2ff8a0ba8743baac2a542f9816e8254a49fb9 -R Rul1an/assay --predicate-type https://slsa.dev/provenance/v1
-gh attestation verify oci://ghcr.io/rul1an/assay-mcp-server@sha256:1984d66e0918a59a667d559b3cd2ff8a0ba8743baac2a542f9816e8254a49fb9 -R Rul1an/assay --predicate-type https://cyclonedx.org/bom
+gh attestation verify oci://ghcr.io/rul1an/assay-mcp-server@sha256:1bf6c033a7ccb94f63924031b75b6d7be463a1d3f77bb427b661e0a289e3579e -R Rul1an/assay --predicate-type https://slsa.dev/provenance/v1
+gh attestation verify oci://ghcr.io/rul1an/assay-mcp-server@sha256:1bf6c033a7ccb94f63924031b75b6d7be463a1d3f77bb427b661e0a289e3579e -R Rul1an/assay --predicate-type https://cyclonedx.org/bom
 ```
 
-For producer-side image verification results, see [release run 48395584113](https://github.com/Rul1an/assay/actions/runs/48395584113). Verify the selected digest with the commands above; the link is not independent verification.
+For producer-side image verification results, see [release run 50322272974](https://github.com/Rul1an/assay/actions/runs/50322272974). Verify the selected digest with the commands above; the link is not independent verification.
 
 ## Python SDK and pytest plugin
 
@@ -114,10 +114,10 @@ assay --version
 Expected output:
 
 ```text
-assay 9.0.0
+assay 9.1.0
 ```
 
-The generated [agent golden path](../guides/agent-golden-path.md) additionally uses `assay version`, whose release-pinned output is `9.0.0`.
+The generated [agent golden path](../guides/agent-golden-path.md) additionally uses `assay version`, whose release-pinned output is `9.1.0`.
 
 ### Verify an evidence bundle offline
 
@@ -148,7 +148,7 @@ A bundle carrying `assay.denied_call_observation.v1` is refused by that default 
 
 ## Development build
 
-Behavior merged after `v9.0.0` is `Unreleased` and is not part of the release claim above.
+Behavior merged after `v9.1.0` is `Unreleased` and is not part of the release claim above.
 
 ```bash
 git clone https://github.com/Rul1an/assay.git
@@ -163,7 +163,7 @@ For source installation in CI:
 
 ```yaml
 - name: Install Assay
-  run: cargo install assay-cli --version 9.0.0 --locked
+  run: cargo install assay-cli --version 9.1.0 --locked
 ```
 
 The GitHub Action is available as `Rul1an/assay-action@v3`; follow the [CI integration guide](ci-integration.md) for the repository's current permissions and pinning policy.
