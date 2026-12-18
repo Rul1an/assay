@@ -72,6 +72,12 @@ PY
 }
 
 expect_mutation_failure \
+  "windows-unzip-restored" "driver.sh" \
+  '    "$POWERSHELL" -NoLogo -NoProfile -NonInteractive -Command \' \
+  '    unzip -q "$downloads/$asset_name"; : -NoLogo -NoProfile -NonInteractive -Command \' \
+  "opening driver must open the Windows zip with PowerShell, as the installer does, not unzip"
+
+expect_mutation_failure \
   "windows-runner-removed" "workflow.yml" \
   $'          - os: windows-latest\n            label: Windows x86_64\n            target: x86_64-pc-windows-msvc' \
   $'          - os: ubuntu-latest\n            label: Windows x86_64\n            target: x86_64-pc-windows-msvc' \
