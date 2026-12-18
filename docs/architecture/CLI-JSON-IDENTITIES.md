@@ -240,7 +240,7 @@ skill_supply_chain_cdx | crates/assay-cli/src/cli/commands/evidence/project_skil
 | `evidence_diff` | none | (d) | `assay evidence diff --format json` prints `DiffCliDocument` |
 | `evidence_lint` | none | (d) | `assay evidence lint --format json`; **not** the SARIF emit |
 | `evidence_lint_sarif` | SARIF `2.1.0` | (g) | `assay evidence lint --format sarif` via `to_sarif_with_options`; **not** the `sarif` row, whose producer is `assay-core` run-report SARIF |
-| `evidence_correlate_scripts` | none | (d) | `assay evidence correlate-scripts` emits an array of per-decision script references or unresolved states for one supplied turn |
+| `evidence_correlate_scripts` | none | (d) | `assay evidence correlate-scripts` emits an array of per-decision script references or unresolved states for one supplied turn, each with the first equal earlier request or null |
 | `evidence_list` | none | (d) | `assay evidence list --format json` without `--run-id` (`list_all`) |
 | `evidence_list_for_run` | none | (d) | `assay evidence list --run-id --format json` (`list_for_run`); different object keys than `evidence_list` |
 | `evidence_show` | none | (d) | `assay evidence show --format json` prints manifest + events + `content_hash_scope` |
