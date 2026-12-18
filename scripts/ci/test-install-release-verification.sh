@@ -128,6 +128,71 @@ EOF
   chmod +x "$bin_dir/uname"
 }
 
+# The Windows release is a zip with assay.exe (and from v6.9.0 assay-mcp-server.exe) under one
+# top-level directory, the layout release.yml packs.
+make_zip_fixture() {
+  local root="$1"
+  local version="${2:-v5.5.2}"
+  local target=x86_64-pc-windows-msvc
+  local archive_name="assay-${version}-${target}.zip"
+  python3 - "$root/$archive_name" "assay-${version}-${target}" "${version#v}" <<'PY'
+import sys, zipfile
+archive, top, version = sys.argv[1:]
+with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as handle:
+    handle.writestr(f"{top}/assay.exe", f"assay {version} windows fixture\n")
+PY
+  printf '%s  %s\n' "$(compute_sha256 "$root/$archive_name")" "$archive_name" > "$root/${archive_name}.sha256"
+}
+
+# GitHub's windows-2025 image from 2026-12-13 has no unzip in Git Bash. This stub stands for that
+# host: if the installer still reaches for unzip, the install fails and the call is logged.
+make_unzip_absent_stub() {
+  local bin_dir="$1"
+  cat > "$bin_dir/unzip" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$UNZIP_LOG"
+echo 'unzip: not on this host' >&2
+exit 127
+EOF
+  chmod +x "$bin_dir/unzip"
+}
+
+# Windows PowerShell's Expand-Archive, reduced to what the installer relies on: it reads the
+# archive named by ASSAY_ARCHIVE, extracts into the current directory, refuses to overwrite and
+# refuses entries outside it. Any other invocation fails, so the test pins the exact command.
+make_powershell_stub() {
+  local bin_dir="$1"
+  local name="${2:-powershell.exe}"
+  cat > "$bin_dir/$name" <<'EOF'
+#!/bin/sh
+{
+  printf 'argc=%s\n' "$#"
+  for arg in "$@"; do printf 'arg=%s\n' "$arg"; done
+  printf 'ASSAY_ARCHIVE=%s\n' "${ASSAY_ARCHIVE-<unset>}"
+} >> "$PS_LOG"
+[ "$#" -eq 5 ] && [ "$1" = -NoLogo ] && [ "$2" = -NoProfile ] && [ "$3" = -NonInteractive ] \
+  && [ "$4" = -Command ] \
+  && [ "$5" = '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:ASSAY_ARCHIVE -DestinationPath .' ] \
+  || { echo 'powershell stub: unexpected invocation' >&2; exit 64; }
+if [ "${PS_FAIL:-0}" = 1 ]; then
+  echo 'Expand-Archive: The archive file is not valid.' >&2
+  exit 1
+fi
+exec python3 - "$ASSAY_ARCHIVE" <<'PY'
+import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as handle:
+    for info in handle.infolist():
+        path = os.path.normpath(info.filename)
+        if path.startswith("..") or os.path.isabs(path):
+            sys.exit(f"Expand-Archive: entry outside the destination: {info.filename}")
+        if os.path.exists(path):
+            sys.exit(f"Expand-Archive: {path} already exists")
+    handle.extractall(".")
+PY
+EOF
+  chmod +x "$bin_dir/$name"
+}
+
 # The stub answers the way real curl does under `-f --max-filesize -w '%{http_code}'`, measured
 # against a local server with curl 8.7.1: a missing asset prints 404 and exits 22, a body over
 # the cap prints its status and exits 63, a refused connection prints 000 and exits 7.
@@ -173,6 +238,13 @@ done
 
 printf '%s\n' "$url" >> "$CURL_LOG"
 case "$url" in
+  *.zip.sha256)
+    printf '%s\n' "${max_filesize:-none}" >> "$CURL_LIMIT_LOG"
+    cp "$FIXTURE_DIR/$(basename "${url%.sha256}").sha256" "$out"
+    ;;
+  *.zip)
+    cp "$FIXTURE_DIR/$(basename "$url")" "$out"
+    ;;
   *.tar.gz.sha256)
     asset_name="$(basename "${url%.sha256}")"
     fixture_archive="$FIXTURE_DIR/$asset_name"
@@ -497,6 +569,65 @@ EOF
     --deny-self-hosted-runners >/dev/null 2>&1; then
     fail 'exact gh invocation guard accepted an additional attestation call'
   fi
+}
+
+# On Windows the archive is opened with PowerShell, which every supported Windows ships, so a host
+# without unzip installs the release. unzip is never called.
+assert_windows_extracts_with_powershell() {
+  local shell_name="$1"
+  local case_dir
+  case_dir="$(new_case "windows-powershell-$shell_name")"
+  make_unzip_absent_stub "$case_dir/bin"
+  make_powershell_stub "$case_dir/bin" "$shell_name"
+  : > "$case_dir/unzip.log"
+  : > "$case_dir/ps.log"
+  run_installer "$case_dir" FAKE_OS=MINGW64_NT-10.0-26100 UNZIP_LOG="$case_dir/unzip.log" PS_LOG="$case_dir/ps.log" \
+    > "$case_dir/stdout" 2> "$case_dir/stderr" || {
+      cat "$case_dir/stderr" >&2
+      fail "windows install without unzip failed ($shell_name)"
+    }
+  grep -F 'checksum_verified' "$case_dir/stdout" >/dev/null || fail 'windows install did not verify the archive checksum'
+  grep -Fx 'assay 5.5.2 windows fixture' "$case_dir/install/assay.exe" >/dev/null || fail "windows install did not activate assay.exe ($shell_name)"
+  test ! -s "$case_dir/unzip.log" || fail 'windows install still called unzip'
+  grep -Fx 'ASSAY_ARCHIVE=assay-v5.5.2-x86_64-pc-windows-msvc.zip' "$case_dir/ps.log" >/dev/null || \
+    fail 'powershell did not receive the verified archive name through ASSAY_ARCHIVE'
+  test "$(grep -c '^argc=' "$case_dir/ps.log")" -eq 1 || fail 'windows install did not call powershell exactly once'
+  grep -Fx 'https://github.com/Rul1an/assay/releases/download/v5.5.2/assay-v5.5.2-x86_64-pc-windows-msvc.zip' "$case_dir/curl.log" >/dev/null || \
+    fail 'windows install did not download the zip asset'
+}
+
+# A zip PowerShell cannot open is refused with that reason, and nothing is activated.
+assert_windows_extraction_failure_refuses() {
+  local case_dir
+  case_dir="$(new_case windows-extraction-failure)"
+  make_unzip_absent_stub "$case_dir/bin"
+  make_powershell_stub "$case_dir/bin" powershell.exe
+  : > "$case_dir/unzip.log"
+  : > "$case_dir/ps.log"
+  if run_installer "$case_dir" FAKE_OS=MINGW64_NT-10.0-26100 UNZIP_LOG="$case_dir/unzip.log" PS_LOG="$case_dir/ps.log" PS_FAIL=1 \
+    > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    fail 'windows install succeeded although PowerShell could not extract the archive'
+  fi
+  grep -F 'PowerShell could not extract assay-v5.5.2-x86_64-pc-windows-msvc.zip' "$case_dir/stdout" >/dev/null || \
+    fail 'windows extraction failure did not name the archive'
+  test ! -e "$case_dir/install/assay.exe" || fail 'windows extraction failure activated assay.exe'
+}
+
+# Without PowerShell there is no way to open the zip: the install refuses with that reason and
+# activates nothing.
+assert_windows_without_powershell_refuses() {
+  local case_dir
+  case_dir="$(new_case windows-no-powershell)"
+  make_unzip_absent_stub "$case_dir/bin"
+  : > "$case_dir/unzip.log"
+  if run_installer "$case_dir" FAKE_OS=MINGW64_NT-10.0-26100 UNZIP_LOG="$case_dir/unzip.log" \
+    > "$case_dir/stdout" 2> "$case_dir/stderr"; then
+    fail 'windows install without PowerShell succeeded'
+  fi
+  grep -F 'PowerShell is required to extract the Windows archive' "$case_dir/stdout" >/dev/null || \
+    fail 'windows install without PowerShell did not name the missing extractor'
+  test ! -e "$case_dir/install/assay.exe" || fail 'windows install without PowerShell activated assay.exe'
+  test ! -s "$case_dir/unzip.log" || fail 'windows install without PowerShell fell back to unzip'
 }
 
 assert_default_success() {
@@ -1384,6 +1515,7 @@ main() {
   assert_precommit_wiring
   make_fixture "$TEST_TMP" x86_64-unknown-linux-gnu
   make_fixture "$TEST_TMP" x86_64-apple-darwin
+  make_zip_fixture "$TEST_TMP"
   write_signed_manifest_fixture "$TEST_TMP"
   local extra_version
   for extra_version in v6.6.0 v6.6.1 v6.6.2 v6.6.10 v6.7.0 v6.10.0 v7.0.0 v10.0.0; do
@@ -1396,6 +1528,10 @@ main() {
 
   assert_default_success Linux linux
   assert_default_success Darwin macos
+  assert_windows_extracts_with_powershell powershell.exe
+  assert_windows_extracts_with_powershell pwsh.exe
+  assert_windows_without_powershell_refuses
+  assert_windows_extraction_failure_refuses
   assert_signed_manifest_success
   assert_signed_manifest_success 6.6.2
   assert_signed_manifest_refusal_preserves_binary fail
@@ -1602,6 +1738,22 @@ run_named_mutation size-check-removed --no-mutations \
 
 # The server threshold, from both sides, and the cleanup of a server candidate. v6.9.0 is the
 # first tag that packs assay-mcp-server; v6.8.9 is the last that does not.
+run_named_mutation windows-unzip-restored --no-mutations \
+  'windows install without unzip failed (powershell.exe)' \
+  '        if command -v powershell.exe >/dev/null 2>&1; then
+            POWERSHELL=powershell.exe' \
+  '        if command -v unzip >/dev/null 2>&1; then unzip -q "$ARCHIVE_NAME"; POWERSHELL=:
+        elif command -v powershell.exe >/dev/null 2>&1; then
+            POWERSHELL=powershell.exe'
+run_named_mutation windows-pwsh-fallback-removed --no-mutations \
+  'windows install without unzip failed (pwsh.exe)' \
+  '        elif command -v pwsh.exe >/dev/null 2>&1; then' \
+  '        elif false; then'
+run_named_mutation windows-extraction-failure-unreported --no-mutations \
+  'windows extraction failure did not name the archive' \
+  '            || log_error "PowerShell could not extract $ARCHIVE_NAME."' \
+  '            || exit 1'
+
 run_named_mutation server-threshold-raised --no-mutations \
   'v6.9.0 archive without assay-mcp-server was installed' \
   '    [ "$_min" -ge 9 ]' \

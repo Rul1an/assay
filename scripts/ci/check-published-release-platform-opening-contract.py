@@ -162,7 +162,7 @@ def validate_opening_driver(driver_text: str, problems: list[str]) -> None:
         "hello trace": "traces/hello.jsonl",
         "windows zip": "x86_64-pc-windows-msvc",
         "macos tarball": "aarch64-apple-darwin",
-        "unzip user path": "unzip -q",
+        "windows zip user path": "Expand-Archive -LiteralPath $env:ASSAY_ARCHIVE -DestinationPath .",
         "tar user path": "tar xzkf",
     }
     for label, fragment in required.items():
@@ -175,6 +175,7 @@ def validate_opening_driver(driver_text: str, problems: list[str]) -> None:
         "target/debug": "opening driver must not execute a workspace debug binary",
         "target/release": "opening driver must not execute a workspace release binary",
         "releases/latest": "opening driver must not resolve a moving latest release",
+        "unzip": "opening driver must open the Windows zip with PowerShell, as the installer does, not unzip",
     }
     for fragment, message in forbidden.items():
         if fragment in driver_text:

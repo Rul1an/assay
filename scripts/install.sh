@@ -608,10 +608,20 @@ main() {
     EXTRACTED_DIR="assay-${VERSION}-${TARGET}"
 
     if [ "$OS" = "windows" ]; then
-        if ! command -v unzip >/dev/null 2>&1; then
-             log_error "unzip is required for Windows installation."
+        # Every supported Windows ships Windows PowerShell; unzip is not part of Git for
+        # Windows everywhere (GitHub's windows-2025 image dropped it in December 2026).
+        # Only the .exe names are looked up, so a Linux or macOS pwsh is never mistaken
+        # for the Windows one. Expand-Archive refuses to overwrite, like tar's -k below.
+        if command -v powershell.exe >/dev/null 2>&1; then
+            POWERSHELL=powershell.exe
+        elif command -v pwsh.exe >/dev/null 2>&1; then
+            POWERSHELL=pwsh.exe
+        else
+            log_error "PowerShell is required to extract the Windows archive (powershell.exe or pwsh.exe on PATH)."
         fi
-        unzip -q "$ARCHIVE_NAME"
+        ASSAY_ARCHIVE="$ARCHIVE_NAME" "$POWERSHELL" -NoLogo -NoProfile -NonInteractive -Command \
+            '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:ASSAY_ARCHIVE -DestinationPath .' \
+            || log_error "PowerShell could not extract $ARCHIVE_NAME."
     else
         tar xzkf "$ARCHIVE_NAME"
     fi

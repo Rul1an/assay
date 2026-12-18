@@ -180,8 +180,19 @@ unset GH_TOKEN GITHUB_TOKEN
 (
   cd "$extract"
   if [[ "$archive_ext" == "zip" ]]; then
-    command -v unzip >/dev/null 2>&1 || fail "unzip is required for Windows installation."
-    unzip -q "$downloads/$asset_name"
+    # The same route as scripts/install.sh: Windows PowerShell's Expand-Archive. Git Bash
+    # on GitHub's windows-2025 image from 2026-12-13 no longer carries an extractor for zip.
+    if command -v powershell.exe >/dev/null 2>&1; then
+      POWERSHELL=powershell.exe
+    elif command -v pwsh.exe >/dev/null 2>&1; then
+      POWERSHELL=pwsh.exe
+    else
+      fail "PowerShell is required to extract the Windows archive (powershell.exe or pwsh.exe on PATH)."
+    fi
+    ASSAY_ARCHIVE="$downloads/$asset_name" \
+    "$POWERSHELL" -NoLogo -NoProfile -NonInteractive -Command \
+      '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:ASSAY_ARCHIVE -DestinationPath .' \
+      || fail "PowerShell could not extract $asset_name."
   else
     tar xzkf "$downloads/$asset_name"
   fi
