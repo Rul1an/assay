@@ -24,6 +24,8 @@ categories = ["command-line-utilities", "development-tools::testing"]
 exclude = [
     # Reads Rust document projections in sibling workspace crates.
     "tests/document_consumption.rs",
+    # Workspace-only: runs the example under examples/, which the package does not carry.
+    "tests/code_mode_replay_example.rs",
     # Workspace-only parity check: reads the workspace README by `include_str!`.
     "tests/product_line_parity.rs",
     # Workspace-only capture/receiver helper lives under examples/.

@@ -6,8 +6,8 @@ write request names a script in the declared turn.
 
 ## Try it offline
 
-From the repository root with Python 3.9+ and Assay on PATH (tested with
-9.0.0 on macOS and Linux). Pick a new output directory each time.
+You need Python 3.9+ and Assay 9.1.0 or later on PATH, on macOS or Linux.
+Start at the repository root. Pick a new output directory each time.
 
 ```sh
 cd examples/code-mode-replay
@@ -42,21 +42,20 @@ context for `capture.tar` or its stored assessment can be reported stale.
 
 ## Which script?
 
-If `assay evidence correlate-scripts --help` is available, run:
-
 ```sh
 python3 replay.py second-run --correlate
 ```
 
-For a source build, run `cargo build --locked -p assay-cli --bin assay` at
-the repository root first and prepend its `target/debug` directory to PATH.
+| Receipt sequence | Decision | Reason | Link in this turn | Equal earlier request |
+| --- | --- | --- | --- | --- |
+| 0 | read_file allow | E_TOOL_UNCONSTRAINED | caller_asserted A | none |
+| 1 | write_file deny | P_TOOL_NOT_ALLOWED | caller_asserted B | none |
+| 2 | write_file deny | P_TOOL_NOT_ALLOWED | ambiguous, no ID and two candidates | 1 |
+| 3 | write_file deny | P_TOOL_NOT_ALLOWED | unlinked, ID `other` is outside the turn | 1 |
 
-| Receipt sequence | Decision | Reason | Link in this turn |
-| --- | --- | --- | --- |
-| 0 | read_file allow | E_TOOL_UNCONSTRAINED | caller_asserted A |
-| 1 | write_file deny | P_TOOL_NOT_ALLOWED | caller_asserted B |
-| 2 | write_file deny | P_TOOL_NOT_ALLOWED | ambiguous, no ID and two candidates |
-| 3 | write_file deny | P_TOOL_NOT_ALLOWED | unlinked, ID `other` is outside the turn |
+Versions after 9.1.0 print the last column as `equal_to`. The three writes ask for
+the same thing, yet only one names a script. Equal requests do not show that one
+script sent all three.
 
 The script displays the bundled inputs and joins by decision event ID.
 To review **only the handoff**, use a fresh directory with `capture.tar`,

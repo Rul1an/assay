@@ -44,6 +44,9 @@ def show_decisions(correlate):
         if correlate:
             link = links[event_id]
             fields += [link["script_correlation"], link.get("agent-tool-call-request-id", "-")]
+            if "earlier_equal_sequence" in link:  # added after 9.1.0
+                equal = link["earlier_equal_sequence"]
+                fields.append(f"equal_to={'-' if equal is None else equal}")
         print(event_id, *fields)
 
 
