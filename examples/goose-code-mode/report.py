@@ -1,9 +1,8 @@
 """Compare what Goose showed with the tool calls Assay received.
 
-python3 report.py <directory with goose.jsonl, receipts.ndjson and decisions.ndjson>
-
 The session and the script IDs come from Goose's own output, not from the receipts.
 """
+import argparse
 import json
 from pathlib import Path
 import re
@@ -74,6 +73,6 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run", type=Path, help="directory with goose.jsonl, receipts.ndjson and decisions.ndjson")
+    main(parser.parse_args().run)

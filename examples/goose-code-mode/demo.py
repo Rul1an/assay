@@ -1,10 +1,9 @@
 """Let Goose run one Code Mode script, then the same script with its own run() call at the end.
 
-python3 demo.py <new directory>
-
 Needs goose, assay and python3 on PATH. A local stand-in answers for the model with that fixed
 script, so there is no model, key or network. Goose keeps its settings in the new directory.
 """
+import argparse
 import http.server
 import json
 import os
@@ -88,7 +87,7 @@ def run(folder, script):
 def main(out):
     if out.exists():
         sys.exit(f"{out} already exists. Pick a new directory.")
-    out.mkdir()
+    out.mkdir(parents=True)
     for name, script in [("once", SCRIPT), ("twice", SCRIPT + "\nrun();")]:
         run(out / name, script)
         print(f"\n== {name}")
@@ -97,6 +96,6 @@ def main(out):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    main(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path, help="a new directory for both runs")
+    main(parser.parse_args().out.resolve())

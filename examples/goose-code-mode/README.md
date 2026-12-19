@@ -44,7 +44,7 @@ This uses your own Goose and model. Start in `examples/goose-code-mode`:
 
 ```sh
 example=$PWD
-mkdir /tmp/my-goose-run && cd /tmp/my-goose-run
+mkdir -m 700 /tmp/my-goose-run && cd /tmp/my-goose-run
 goose run --with-builtin code_execution --output-format stream-json \
   --with-extension "notes:assay mcp wrap --policy '$example/policy.yaml' \
 --event-source assay://local/notes --decision-log decisions.ndjson --decision-log-new \
@@ -62,7 +62,8 @@ For your own server, replace everything after `--` and list its tools in
 - The report shows what reached Assay. It does not prove that the tool ran or what
   it changed. In this demo `notes.txt` shows that.
 - The script names come from Goose. Assay does not verify them. `script unknown` means
-  that Goose named no script, or used one name twice.
+  that the request fits no single script in `goose.jsonl`: no name, a name used twice, or
+  another session.
 - `receipts.ndjson` holds full requests, including your working directory. Keep it
   private.
 
