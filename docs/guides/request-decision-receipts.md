@@ -140,6 +140,27 @@ Read `script_correlation` separately from the policy decision.
   Keep integer IDs as integers. A numeric parent reference stays unlinked,
   even with duplicate candidates. A string reference never matches an integer.
 
+Every row also carries `earlier_equal_sequence`. It names the `sequence` of the first
+request in this capture with the same parameters, or `null` when there is none. Use it to
+spot a script that sent the same write twice:
+
+```json
+[{"scope":"capture","sequence":0,"decision_event_id":"evt_1",
+  "script_correlation":"caller_asserted","agent-tool-call-request-id":"A","earlier_equal_sequence":null},
+ {"scope":"capture","sequence":1,"decision_event_id":"evt_2",
+  "script_correlation":"caller_asserted","agent-tool-call-request-id":"A","earlier_equal_sequence":0}]
+```
+
+Two requests are equal when everything in `params` except `_meta` is equal as JSON. Key
+order and string escapes do not matter. Numbers compare as written, so `1` and `1.0`
+differ. A retry that carries `inputResponses` differs from the call it answers. The
+comparison covers the whole capture and does not depend on the script link, so equal
+requests from two scripts are reported as well.
+
+An equal request is not proof that the tool ran twice, that the repeat was a mistake or
+that an effect was duplicated. Callers may retry on purpose. `null` says only that this
+capture holds no earlier equal request. Argument values never appear in the output.
+
 The turn is your declaration. A scope can span multiple turns and a session name
 can recur. The command cannot detect a wrongly selected turn or a false caller
 statement. If you cannot isolate the turn, leave the decisions unattributed.
