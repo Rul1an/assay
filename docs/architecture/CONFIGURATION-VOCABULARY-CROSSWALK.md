@@ -88,13 +88,13 @@ No relation is asserted for anything here. A shared field name is not evidence.
 | `assay.mcp.tunnel_observed.v0` | 4 | `auth_context.authorization_header_digest`, `data.observed.auth_context.authorization_header_digest`, `data.observed.evidence_refs[].digest`, `data.observed.evidence_refs[].request_envelope_digest`, and 11 more |
 | `assay.privileged_mcp_action.verify.report.v0` | 12 | `claims.caller_visible_denial.source_class`, `claims.policy_decision_recorded`, `claims.policy_decision_recorded.source_class`, `corpus.manifest`, and 4 more |
 | `assay.receipt.openfeature.evaluation_details.v1` | 1 | `events[].data.reducer_version`, `events[].data.source_artifact_digest`, `manifest`, `manifest.producer.version` |
-| `assay.request_decision_receipt.v0` | 4 | `declared_protocol_version`, `declared_protocol_version_state` |
+| `assay.request_decision_receipt.v0` | 6 | `declared_protocol_version`, `declared_protocol_version_state` |
 | `assay.runner.capability_diff.v0` | 1 | `policy_outcomes`, `surface.policy_decisions`, `unbound.policy_decisions` |
 | `assay.runner.capability_surface.v0` | 16 | `policy_decisions` |
 | `assay.runner.capability_surface.v0 + assay.runner.observation_health.v0` | 2 | `capability_surface.policy_decisions`, `observation_health.policy_layer` |
 | `assay.runner.correlation_report.v0` | 1 | `bindings[].policy_decision` |
 | `assay.runner.cross_runtime_diff.v0` | 1 | `canonicalization.policy_decisions`, `policy_outcomes`, `sdk_metadata.base.sdk_version`, `sdk_metadata.head.sdk_version`, and 2 more |
-| `assay.tool.decision` | 4 | `data.decision_basis_version`, `data.decision_consumer_contract_version`, `data.decision_context_contract_version`, `data.deny_precedence_version`, and 8 more |
+| `assay.tool.decision` | 6 | `data.decision_basis_version`, `data.decision_consumer_contract_version`, `data.decision_context_contract_version`, `data.deny_precedence_version`, and 11 more |
 | `protectmcp:decision` | 3 | `payload.policy_digest` |
 
 ## Outside this page's scope

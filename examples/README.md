@@ -8,6 +8,12 @@ Ready-to-use examples to get started with Assay.
 Wrap an MCP server with policy enforcement in under 2 minutes.
 See ALLOW/DENY decisions for every tool call.
 
+### [Goose Code Mode](./goose-code-mode)
+Goose shows one result, but the script ran twice. See what was really sent to your MCP server.
+
+### [Code Mode replay](./code-mode-replay)
+Check a recorded Code Mode session offline: which write was denied, and by which script?
+
 ## Coverage honesty
 
 How Assay keeps a coverage claim no stronger than the observation behind it —
