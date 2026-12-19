@@ -112,6 +112,8 @@ retention is covered by `cargo test --locked -p assay-cli --test mcp_wrap_server
 [Replay a synthetic Code Mode handoff](https://github.com/Rul1an/assay/tree/main/examples/code-mode-replay)
 to see why one of three denied writes can be linked to a caller-declared
 script and how to spot a valid package that omits all three.
+Using Goose? [See a script run twice](https://github.com/Rul1an/assay/tree/main/examples/goose-code-mode)
+while Goose shows one result.
 
 Use the experimental offline command for **one isolated script turn per capture**.
 Keep the original files private and check the capture diagnostics and lifecycle first.
