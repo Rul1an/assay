@@ -95,9 +95,11 @@ fn parallel_calls_keep_coordinates_even_when_log_order_differs() {
         rows,
         vec![
             json!({"scope":"capture","sequence":0,"decision_event_id":"event-0",
-        "script_correlation":"caller_asserted","agent-tool-call-request-id":"B"}),
+        "script_correlation":"caller_asserted","agent-tool-call-request-id":"B",
+        "earlier_equal_sequence":null}),
             json!({"scope":"capture","sequence":2,"decision_event_id":"event-2",
-        "script_correlation":"caller_asserted","agent-tool-call-request-id":"A"})
+        "script_correlation":"caller_asserted","agent-tool-call-request-id":"A",
+        "earlier_equal_sequence":0})
         ]
     );
 }
@@ -208,4 +210,153 @@ fn rejects_stale_metadata_and_event_references() {
         r[field] = value;
         run(turn(), &[(r, d)], 2);
     }
+}
+
+/// A pair whose `params` are given as JSON text, so a number keeps its spelling.
+fn pair_with(seq: u64, parent: Option<&str>, params: &str) -> (Value, String) {
+    let (mut receipt, decision) = pair(seq, parent);
+    let meta = parent.map_or(r#"{"agent-session-id":"s"}"#.to_owned(), |id| {
+        format!(r#"{{"agent-session-id":"s","agent-tool-call-request-id":"{id}"}}"#)
+    });
+    let request = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{{\"name\":\"write\",{params}\"_meta\":{meta}}}}}\n"
+    );
+    receipt["request_bytes"] = json!(request.len());
+    receipt["request_sha256"] = json!(hash(&request));
+    receipt["request_line"] = json!(request);
+    (receipt, decision)
+}
+
+fn earlier(rows: &[(Value, String)]) -> Vec<Value> {
+    run(turn(), rows, 0)
+        .into_iter()
+        .map(|row| {
+            assert!(row
+                .as_object()
+                .unwrap()
+                .contains_key("earlier_equal_sequence"));
+            row["earlier_equal_sequence"].clone()
+        })
+        .collect()
+}
+
+#[test]
+fn a_write_sent_twice_by_one_script_names_the_first() {
+    let rows = run(
+        turn(),
+        &[
+            pair_with(0, Some("A"), r#""arguments":{"data":"SECRET"},"#),
+            pair_with(1, Some("A"), r#""arguments":{"data":"SECRET"},"#),
+            pair_with(2, Some("B"), r#""arguments":{"data":"other"},"#),
+            pair_with(3, Some("A"), r#""arguments":{"data":"SECRET"},"#),
+        ],
+        0,
+    );
+    let seen: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            (
+                r["agent-tool-call-request-id"].clone(),
+                r["earlier_equal_sequence"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (json!("A"), Value::Null),
+            (json!("A"), json!(0)),
+            (json!("B"), Value::Null),
+            (json!("A"), json!(0)),
+        ]
+    );
+    assert!(!json!(rows).to_string().contains("SECRET"));
+}
+
+#[test]
+fn equal_means_the_same_parameters_apart_from_meta() {
+    for (first, second, equal, why) in [
+        (
+            r#""arguments":{"a":1,"b":[2]},"#,
+            r#""arguments":{"b":[2],"a":1},"#,
+            true,
+            "key order",
+        ),
+        (
+            r#""arguments":{"a":"\u0078"},"#,
+            r#""arguments":{"a":"x"},"#,
+            true,
+            "string escape",
+        ),
+        (
+            r#""arguments":{"a":[1,2]},"#,
+            r#""arguments":{"a":[2,1]},"#,
+            false,
+            "array order",
+        ),
+        (
+            r#""arguments":{"n":9007199254740993},"#,
+            r#""arguments":{"n":9007199254740992},"#,
+            false,
+            "past 2^53",
+        ),
+        (
+            r#""arguments":{"n":18446744073709551617},"#,
+            r#""arguments":{"n":18446744073709551616},"#,
+            false,
+            "past 2^64",
+        ),
+        (
+            r#""arguments":{"n":0.1000000000000000055},"#,
+            r#""arguments":{"n":0.1},"#,
+            false,
+            "decimal text",
+        ),
+        (
+            r#""arguments":{"n":1},"#,
+            r#""arguments":{"n":"1"},"#,
+            false,
+            "number or string",
+        ),
+        ("", r#""arguments":{},"#, false, "missing or empty"),
+        ("", r#""arguments":null,"#, false, "missing or null"),
+        (
+            r#""arguments":{},"#,
+            r#""arguments":{},"inputResponses":{"q":"y"},"#,
+            false,
+            "answered retry",
+        ),
+    ] {
+        let expected = if equal { json!(0) } else { Value::Null };
+        assert_eq!(
+            earlier(&[
+                pair_with(0, Some("A"), first),
+                pair_with(1, Some("A"), second)
+            ]),
+            vec![Value::Null, expected],
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn an_equal_request_stays_visible_without_a_known_script() {
+    // An observation takes sequence 0, so a row position would name the wrong request.
+    let line = "{}\n";
+    let observation = json!({"schema":"assay.request_observation.v0","scope":"capture","sequence":0,
+        "assertion_basis":"observed_on_wire","request_line":line,"request_bytes":line.len(),
+        "request_sha256":hash(line),"rpc_id_present":false,"rpc_id":null,
+        "kind":"answer","call_link":"unlinked","call_id":null});
+    let args = r#""arguments":{"a":1},"#;
+    let rows = run(
+        turn(),
+        &[
+            (observation, String::new()),
+            pair_with(1, None, args),
+            pair_with(2, None, args),
+        ],
+        0,
+    );
+    assert_eq!(rows[1]["script_correlation"], "ambiguous");
+    assert_eq!(rows[1]["earlier_equal_sequence"], 1);
 }
