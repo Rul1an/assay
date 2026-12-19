@@ -1,0 +1,8 @@
+
+    __( O)>  ● new session · openai stand-in
+   \____)    20261219_1 · /private/tmp/assay-goose-demo/twice
+     L L     goose is ready
+{"type":"message","message":{"id":"stand-in","role":"assistant","created":1797664106,"content":[{"type":"toolRequest","id":"script_1","toolCall":{"status":"success","value":{"name":"execute_javascript","arguments":{"code":"async function run() {\n  await tools.call(\"notes__add_note\", {\"text\": \"buy milk. \"});\n  return \"finished\";\n}\nrun();"}}},"_meta":{"goose.toolCall.providerIndex":0,"goose_extension":"code_execution"}}],"metadata":{"userVisible":true,"agentVisible":true,"inference":{"provider":"openai","requestedModel":"stand-in"}}}}
+{"type":"message","message":{"id":"msg_9a8727b4-4c3c-44f3-bb44-2c7c1eff442a","role":"user","created":1797664106,"content":[{"type":"toolResponse","id":"script_1","toolResult":{"status":"success","value":{"resultType":"complete","content":[{"type":"text","text":"Result: \"finished\""}],"isError":false}}}],"metadata":{"userVisible":true,"agentVisible":true}}}
+{"type":"message","message":{"id":"stand-in","role":"assistant","created":1797664106,"content":[{"type":"text","text":"done"}],"metadata":{"userVisible":true,"agentVisible":true,"inference":{"provider":"openai","requestedModel":"stand-in"}}}}
+{"type":"complete","total_tokens":4,"input_tokens":2,"output_tokens":2,"cache_read_input_tokens":0,"cache_write_input_tokens":0}

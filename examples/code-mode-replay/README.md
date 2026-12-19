@@ -53,9 +53,9 @@ python3 replay.py second-run --correlate
 | 2 | write_file deny | P_TOOL_NOT_ALLOWED | ambiguous, no ID and two candidates | 1 |
 | 3 | write_file deny | P_TOOL_NOT_ALLOWED | unlinked, ID `other` is outside the turn | 1 |
 
-Versions after 9.1.0 print the last column as `equal_to`. The three writes ask for
-the same thing, yet only one names a script. Equal requests do not show that one
-script sent all three.
+Versions after 9.1.0 print the last column as `equal_to`. Assay 9.1.0 leaves it out.
+The three writes ask for the same thing, yet only one names a script. Equal requests
+do not show that one script sent all three.
 
 The script displays the bundled inputs and joins by decision event ID.
 To review **only the handoff**, use a fresh directory with `capture.tar`,
@@ -63,8 +63,11 @@ the separately agreed `expected.json` and the caller's `turn.json`. For this
 small example, read just the two named objects after verification:
 
 ```sh
+mkdir handoff
+cp first-run/capture.tar expected.json turn.json handoff
 (
   set -eu
+  cd handoff
   assay evidence verify-incident-package capture.tar --context expected.json
   mkdir -m 700 selected
   object() {
