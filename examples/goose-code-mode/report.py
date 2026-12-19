@@ -41,9 +41,9 @@ def host_view(path):
 
 
 def main(folder):
-    if not (folder / "goose.jsonl").exists():
-        sys.exit(f"{folder / 'goose.jsonl'} is missing. Save Goose's output there with > goose.jsonl")
-    session, scripts = host_view(folder / "goose.jsonl")
+    if not (folder / "goose-output.txt").exists():
+        sys.exit(f"{folder / 'goose-output.txt'} is missing. Save Goose's output there with > goose-output.txt")
+    session, scripts = host_view(folder / "goose-output.txt")
     for script, shown in scripts:
         print(f"Goose showed for {plain(script)}: {plain(shown or 'no result')}")
     sidecar = folder / "receipts.ndjson"
@@ -74,5 +74,5 @@ def main(folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run", type=Path, help="directory with goose.jsonl, receipts.ndjson and decisions.ndjson")
+    parser.add_argument("run", type=Path, help="directory with goose-output.txt, receipts.ndjson and decisions.ndjson")
     main(parser.parse_args().run)

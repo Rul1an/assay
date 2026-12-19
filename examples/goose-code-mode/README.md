@@ -49,7 +49,7 @@ goose run --with-builtin code_execution --output-format stream-json \
   --with-extension "notes:assay mcp wrap --policy '$example/policy.yaml' \
 --event-source assay://local/notes --decision-log decisions.ndjson --decision-log-new \
 --request-receipts-out receipts.ndjson -- python3 '$example/notes_server.py'" \
-  --text "Save the note 'buy milk' once." > goose.jsonl
+  --text "Save the note 'buy milk' once." > goose-output.txt
 python3 "$example/report.py" .
 ```
 
@@ -62,8 +62,8 @@ For your own server, replace everything after `--` and list its tools in
 - The report shows what reached Assay. It does not prove that the tool ran or what
   it changed. In this demo `notes.txt` shows that.
 - The script names come from Goose. Assay does not verify them. `script unknown` means
-  that the request fits no single script in `goose.jsonl`: no name, a name used twice, or
-  another session.
+  that the request fits no single script in `goose-output.txt`: no matching name, a name
+  used twice, or another session.
 - `receipts.ndjson` holds full requests, including your working directory. Keep it
   private.
 

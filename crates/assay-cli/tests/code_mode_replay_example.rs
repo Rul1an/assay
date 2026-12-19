@@ -36,7 +36,7 @@ fn shown_by(example: &str, args: &[&OsStr]) -> String {
 /// The recorded Goose run in a new directory, with one file changed or removed.
 fn changed_goose_run(file: &str, change: impl Fn(String) -> Option<String>) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    for name in ["goose.jsonl", "receipts.ndjson", "decisions.ndjson"] {
+    for name in ["goose-output.txt", "receipts.ndjson", "decisions.ndjson"] {
         let text =
             fs::read_to_string(examples().join("goose-code-mode/capture").join(name)).unwrap();
         if let Some(text) = if name == file {
@@ -55,7 +55,7 @@ fn a_goose_run_without_a_tool_call_gets_a_message() {
     for (file, left, message) in [
         ("receipts.ndjson", Some(""), "no tool call reached Assay"),
         ("receipts.ndjson", None, "no tool call reached Assay"),
-        ("goose.jsonl", None, "goose.jsonl is missing"),
+        ("goose-output.txt", None, "goose-output.txt is missing"),
     ] {
         let dir = changed_goose_run(file, |_| left.map(str::to_owned));
         let run = run(
@@ -71,7 +71,7 @@ fn a_goose_run_without_a_tool_call_gets_a_message() {
 
 #[test]
 fn a_reused_script_id_keeps_both_results_and_names_no_script() {
-    let dir = changed_goose_run("goose.jsonl", |text| {
+    let dir = changed_goose_run("goose-output.txt", |text| {
         let turn: Vec<&str> = text.lines().filter(|l| l.contains("script_1")).collect();
         let again = turn.join("\n").replace("finished", "second");
         Some(format!("{text}{again}\n"))
@@ -91,7 +91,7 @@ fn a_reused_script_id_keeps_both_results_and_names_no_script() {
 
 #[test]
 fn a_script_that_failed_without_a_value_is_shown_as_such() {
-    let dir = changed_goose_run("goose.jsonl", |text| {
+    let dir = changed_goose_run("goose-output.txt", |text| {
         let (before, rest) = text.split_once("\"toolResult\":").unwrap();
         let tail = &rest[rest.find(",\"metadata\"").unwrap()..];
         Some(format!(

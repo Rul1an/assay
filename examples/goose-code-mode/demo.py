@@ -76,7 +76,7 @@ def run(folder, script):
     env = {**os.environ, "GOOSE_PATH_ROOT": str(folder / "goose"), "GOOSE_MODE": "auto", "GOOSE_DISABLE_KEYRING": "1",
            "GOOSE_TELEMETRY_ENABLED": "false", "OPENAI_HOST": url, "OPENAI_BASE_URL": url + "/v1",
            "OPENAI_API_KEY": "not-a-key", "NO_PROXY": "127.0.0.1"}
-    with open(folder / "goose.jsonl", "wb") as out, open(folder / "goose.err", "wb") as err:
+    with open(folder / "goose-output.txt", "wb") as out, open(folder / "goose.err", "wb") as err:
         status = subprocess.run(goose, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                 timeout=120).returncode
     server.shutdown()
