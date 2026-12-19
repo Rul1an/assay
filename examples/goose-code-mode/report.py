@@ -18,37 +18,46 @@ def plain(text):
 
 
 def host_view(path):
-    """Session, script IDs and the result Goose showed for each script."""
-    session, scripts = None, {}
+    """The session, and a [script ID, result] pair for each script in the order Goose ran them."""
+    session, scripts = None, []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.startswith("{"):
             found = re.search(r"\b\d{8}_\d+\b", line)
             session = session or (found and found.group())
             continue
         for part in json.loads(line).get("message", {}).get("content", []):
-            call = part.get("toolCall", {}).get("value") or {}
+            call = (part.get("toolCall") or {}).get("value") or {}
             if call.get("name", "").endswith("execute_javascript"):
-                scripts[part["id"]] = "no result"
-            elif part.get("type") == "toolResponse" and part["id"] in scripts:
-                result = part["toolResult"]
-                scripts[part["id"]] = " ".join(c.get("text", "") for c in result.get("value", {}).get("content", [])) or result["status"]
+                scripts.append([part["id"], None])
+            elif part.get("type") == "toolResponse":
+                # An ID can come back in a later turn, so fill the one that still waits.
+                waiting = [script for script in scripts if script == [part["id"], None]]
+                if waiting:
+                    result = part["toolResult"]
+                    texts = [c.get("text", "") for c in (result.get("value") or {}).get("content", [])]
+                    waiting[0][1] = " ".join(texts) or result["status"]
     if not session or not scripts:
         sys.exit("No Goose session or Code Mode script found. Run Goose with --output-format stream-json.")
     return session, scripts
 
 
 def main(folder):
-    if not (folder / "receipts.ndjson").exists():
-        sys.exit(f"No receipts in {folder}: no tool call reached Assay. Check `assay --version` (9.1.0 or later)"
-                 " and Goose's messages.")
+    if not (folder / "goose.jsonl").exists():
+        sys.exit(f"{folder / 'goose.jsonl'} is missing. Save Goose's output there with > goose.jsonl")
     session, scripts = host_view(folder / "goose.jsonl")
-    receipts = [json.loads(line) for line in (folder / "receipts.ndjson").read_text(encoding="utf-8").splitlines()]
-    turn = {"scope": receipts[0]["scope"], "session": session, "script_ids": list(scripts)}
+    for script, shown in scripts:
+        print(f"Goose showed for {plain(script)}: {plain(shown or 'no result')}")
+    sidecar = folder / "receipts.ndjson"
+    receipts = [json.loads(line) for line in sidecar.read_text(encoding="utf-8").splitlines()] if sidecar.exists() else []
+    if not receipts:
+        sys.exit("In this run no tool call reached Assay. The script may have failed first, or used another server."
+                 " Assay 9.1.0 or later is needed.")
+    turn = {"scope": receipts[0]["scope"], "session": session, "script_ids": [script for script, _ in scripts]}
     with tempfile.TemporaryDirectory() as temporary:
         declared = Path(temporary, "turn.json")
         declared.write_text(json.dumps(turn), encoding="utf-8")
         run = subprocess.run(["assay", "evidence", "correlate-scripts", "--turn", declared,
-                              "--receipts", folder / "receipts.ndjson", "--decisions", folder / "decisions.ndjson"],
+                              "--receipts", sidecar, "--decisions", folder / "decisions.ndjson"],
                              stdout=subprocess.PIPE, timeout=30)
     if run.returncode:
         sys.exit(run.returncode)
@@ -56,11 +65,9 @@ def main(folder):
     for line in (folder / "decisions.ndjson").read_text(encoding="utf-8").splitlines():
         event = json.loads(line)
         decisions[event["id"]] = event["data"]
-    for script, shown in scripts.items():
-        print(f"Goose showed for {plain(script)}: {plain(shown)}")
     for row in json.loads(run.stdout):
         data = decisions[row["decision_event_id"]]
-        note = row.get("agent-tool-call-request-id") or row["script_correlation"]
+        note = row.get("agent-tool-call-request-id") or f"unknown ({row['script_correlation']})"
         equal = row.get("earlier_equal_sequence")
         print(f"request {row['sequence']}: {plain(data['tool'])} {data['decision']}, script {plain(note)}"
               + (f", same request as {equal}" if equal is not None else ""))

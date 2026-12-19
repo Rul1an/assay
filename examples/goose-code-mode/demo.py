@@ -86,6 +86,8 @@ def run(folder, script):
 
 
 def main(out):
+    if out.exists():
+        sys.exit(f"{out} already exists. Pick a new directory.")
     out.mkdir()
     for name, script in [("once", SCRIPT), ("twice", SCRIPT + "\nrun();")]:
         run(out / name, script)

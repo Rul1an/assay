@@ -11,9 +11,9 @@ Put Assay between Goose and your MCP server to see what was really sent.
 
 ## See it happen
 
-You need `goose`, `assay` 9.1.0 or later and Python 3.9+ on macOS or Linux. A local
-stand-in plays the model, so there is no key, cost or network. Your Goose settings
-stay untouched.
+You need `goose`, `assay` 9.1.0 or later ([install](../../docs/getting-started/installation.md))
+and Python 3.9+ on macOS or Linux. A local stand-in plays the model, so there is no key,
+cost or network. Your Goose settings stay untouched. Pick a new directory for each run.
 
 ```sh
 cd examples/goose-code-mode
@@ -43,13 +43,14 @@ No Goose at hand? Read a recorded run: `python3 report.py capture`
 This uses your own Goose and model. Start in `examples/goose-code-mode`:
 
 ```sh
-mkdir my-run && cd my-run
+example=$PWD
+mkdir /tmp/my-goose-run && cd /tmp/my-goose-run
 goose run --with-builtin code_execution --output-format stream-json \
-  --with-extension "notes:assay mcp wrap --policy ../policy.yaml \
+  --with-extension "notes:assay mcp wrap --policy '$example/policy.yaml' \
 --event-source assay://local/notes --decision-log decisions.ndjson --decision-log-new \
---request-receipts-out receipts.ndjson -- python3 ../notes_server.py" \
+--request-receipts-out receipts.ndjson -- python3 '$example/notes_server.py'" \
   --text "Save the note 'buy milk' once." > goose.jsonl
-python3 ../report.py .
+python3 "$example/report.py" .
 ```
 
 For your own server, replace everything after `--` and list its tools in
@@ -60,7 +61,8 @@ For your own server, replace everything after `--` and list its tools in
 - A repeated request is not always a mistake. Scripts may retry on purpose.
 - The report shows what reached Assay. It does not prove that the tool ran or what
   it changed. In this demo `notes.txt` shows that.
-- The script names come from Goose. Assay does not verify them.
+- The script names come from Goose. Assay does not verify them. `script unknown` means
+  that Goose named no script, or used one name twice.
 - `receipts.ndjson` holds full requests, including your working directory. Keep it
   private.
 
