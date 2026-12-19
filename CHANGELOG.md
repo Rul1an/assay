@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `assay evidence correlate-scripts` (experimental) now adds `earlier_equal_sequence` to every
+  row: the sequence of the first request in the capture with the same parameters, or `null`.
+  A script that sends one write twice is visible without printing its arguments. An equal
+  request does not prove that a tool ran twice or that an effect was duplicated.
+  See [request and decision receipts](docs/guides/request-decision-receipts.md).
+
 ## [9.1.0] - 2026-12-15
 
 ### Added
