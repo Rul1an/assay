@@ -113,8 +113,9 @@ impl BufRead for ConsumedSlice<'_> {
 ///
 /// Tar readers disagree on almost everything beyond a plain header: which of two PAX records
 /// wins, what a malformed record falls back to, whether a GNU header's bytes at offset 345 are a
-/// name prefix, whether a size field with a separator in it is a number. Each disagreement lets
-/// one archive verify here and unpack as other bytes, or under another name, somewhere else.
+/// name prefix, whether a size field with a separator in it is a number, whether a checksum over
+/// signed bytes counts. Each disagreement lets one archive verify here and be refused, or unpack
+/// as other bytes or under another name, somewhere else.
 /// Rather than reproduce one reader's answers, the verifier accepts only headers on which readers
 /// cannot differ. Every header the writer emits is one of them.
 pub(crate) fn plain_member_violation(header: &tar::Header) -> Option<&'static str> {
@@ -138,6 +139,16 @@ pub(crate) fn plain_member_violation(header: &tar::Header) -> Option<&'static st
     let size = &bytes[124..136];
     if !(size[..11].iter().all(|b| (b'0'..=b'7').contains(b)) && matches!(size[11], b'\0' | b' ')) {
         return Some("A member size is not eleven octal digits");
+    }
+    // POSIX sums the header as unsigned bytes, its own field read as spaces. Some old writers
+    // summed signed bytes, and readers differ on taking that: tar 0.4.46 refused it, 0.4.47 does
+    // not. Checked here, so the answer does not depend on the version a build resolves.
+    let sum = bytes[..148]
+        .iter()
+        .chain(&bytes[156..])
+        .fold(8 * u32::from(b' '), |sum, &b| sum + u32::from(b));
+    if header.cksum().ok() != Some(sum) {
+        return Some("A member header checksum is not the POSIX sum");
     }
     None
 }

@@ -110,19 +110,27 @@ impl BufRead for ConsumedSlice<'_> {
 ///
 /// Mirrors `plain_member_violation` in `assay-evidence`'s bundle verifier, pinned by the same
 /// differential cases. Readers disagree on which of two PAX records wins, on what a malformed one
-/// falls back to, on whether a GNU header's bytes at offset 345 are a name prefix, and on whether
-/// a size field with a separator in it is a number. So only the headers the writer emits pass:
-/// a regular file (`'0'` or the old-style `'\0'` the writer uses), no link name, nothing from the
-/// name prefix on, a name without a trailing slash (a directory to other readers), and a size of
-/// eleven octal digits ended by a NUL or a space, as POSIX writes it.
+/// falls back to, on whether a GNU header's bytes at offset 345 are a name prefix, on whether a
+/// size field with a separator in it is a number, and on whether a checksum over signed bytes
+/// counts. So only the headers the writer emits pass: a regular file (`'0'` or the old-style
+/// `'\0'` the writer uses), no link name, nothing from the name prefix on, a name without a
+/// trailing slash (a directory to other readers), a size of eleven octal digits ended by a NUL or
+/// a space, and a checksum over unsigned bytes, both as POSIX writes them.
 fn is_plain_member(header: &Header) -> bool {
     let bytes = header.as_bytes();
     let size = &bytes[124..136];
+    // The checksum's own field counts as spaces. tar 0.4.47 takes a sum over signed bytes as
+    // well, so the rule is checked here instead of left to the version a build resolves.
+    let sum = bytes[..148]
+        .iter()
+        .chain(&bytes[156..])
+        .fold(8 * u32::from(b' '), |sum, &b| sum + u32::from(b));
     matches!(bytes[156], b'0' | b'\0')
         && bytes[157..257].iter().chain(&bytes[345..]).all(|&b| b == 0)
         && !header.path_bytes().ends_with(b"/")
         && size[..11].iter().all(|b| (b'0'..=b'7').contains(b))
         && matches!(size[11], b'\0' | b' ')
+        && header.cksum().ok() == Some(sum)
 }
 
 /// Read a replay bundle under an explicit resource ceiling.

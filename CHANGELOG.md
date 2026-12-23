@@ -12,6 +12,13 @@ All notable changes to this project will be documented in this file.
   request does not prove that a tool ran twice or that an effect was duplicated.
   See [request and decision receipts](docs/guides/request-decision-receipts.md).
 
+### Fixed
+
+- Verifying an evidence bundle, and reading a replay bundle or a Runner archive, now checks the
+  POSIX tar header checksum in Assay itself. `tar` 0.4.47 also accepts the sum some old writers
+  made over signed bytes, so one archive could verify in one build and be refused by another. Such
+  a header is refused, as it was with `tar` 0.4.46. Files Assay writes are not affected.
+
 ## [9.1.0] - 2026-12-15
 
 ### Added
