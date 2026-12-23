@@ -87,6 +87,19 @@ error[E0277]: the trait bound `ThreadRng: rand_core::CryptoRngCore` is not satis
 
 ---
 
+### jsonwebtoken 12 (Deferred: 2026-12-15)
+
+| Field | Value |
+|-------|-------|
+| **Reason** | Keep `jsonwebtoken` 11.x in Assay 9.x. An external Rust client expecting the v11 key fails to compile with E0308 when only the server moves to v12. The client compiles when both use 11.1.0 or both use 12.0.0. |
+| **Bottleneck** | The deprecated public `assay_mcp_server::auth::JwksProvider::get_key` returns `Arc<jsonwebtoken::DecodingKey>`. [ADR-052](ADR-052-one-closed-reader-one-file-form.md) preserves this interface. |
+| **Unblock condition** | At the next Assay major release, decide whether to retain the provider. If retained, coordinate the key type change and compile an external client against the new API. Reassess sooner for an applicable security advisory. |
+| **Revisit date** | 2027-01-14 (30 days) |
+| **Tracking** | [PR #3782](https://github.com/Rul1an/assay/pull/3782) |
+| **Dependabot rule** | No ignore rule. Keep 11.x updates and security alerts visible. |
+
+---
+
 ## Consequences
 
 ### Easier
