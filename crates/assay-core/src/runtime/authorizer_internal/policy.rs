@@ -70,7 +70,7 @@ pub(super) fn check_operation_class_impl(
 pub(super) fn check_transaction_ref_impl(
     mandate: &MandateData,
     tool_call: &ToolCallData,
-) -> Result<(), AuthorizeError> {
+) -> Result<Option<bool>, AuthorizeError> {
     if tool_call.operation_class == OperationClass::Commit {
         if let Some(expected_ref) = &mandate.transaction_ref {
             let tx_obj = tool_call
@@ -88,10 +88,12 @@ pub(super) fn check_transaction_ref_impl(
                 }
                 .into());
             }
+            return Ok(Some(true));
         }
     }
 
-    Ok(())
+    // Authorization can succeed without a transaction comparison.
+    Ok(None)
 }
 
 pub(crate) fn tool_matches_scope_impl(tool_name: &str, patterns: &[String]) -> bool {
