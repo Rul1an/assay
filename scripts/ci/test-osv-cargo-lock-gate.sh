@@ -204,10 +204,13 @@ c="$scratch/quoted-ignore-until"
 seed "$c"
 python3 - "$c/${OSV_TOML}" <<'PY'
 from pathlib import Path
+import re
 import sys
 path = Path(sys.argv[1])
-text = path.read_text()
-path.write_text(text.replace("ignoreUntil = 2026-12-31", 'ignoreUntil = "2026-12-31"', 1))
+# Any date: an entry leaves this file when its advisory stops matching.
+text, count = re.subn(r"(?m)^ignoreUntil = ([0-9-]+)$", r'ignoreUntil = "\1"', path.read_text(), count=1)
+assert count == 1, "no unquoted ignoreUntil left to mutate"
+path.write_text(text)
 PY
 run_checker "quoted-ignoreUntil" "$c" 1
 if ! grep -F "unquoted" "$scratch/quoted-ignoreUntil.log" >/dev/null; then
@@ -412,7 +415,7 @@ write_osv "$c/${FUZZ_OSV_TOML}" RUSTSEC-0000-0001 2027-01-01
 write_deny "$c/${DENY_TOML}"
 run_checker "osv-date-match-is-green" "$c" 0
 
-# An advisory can match one lockfile only (RUSTSEC-2024-0370 matches Cargo.lock alone), so
+# An advisory can match one lockfile only (RUSTSEC-2024-0370 matched Cargo.lock alone), so
 # an ID in one file and not the other is legitimate in either direction.
 c="$scratch/osv-one-file-only"
 seed "$c"
