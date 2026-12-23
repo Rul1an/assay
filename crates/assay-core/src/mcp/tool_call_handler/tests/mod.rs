@@ -7,3 +7,4 @@ mod fixtures;
 mod lifecycle;
 mod redaction;
 mod scope;
+mod transaction_ref;
