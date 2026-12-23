@@ -14,7 +14,7 @@
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-02-17
-reason = "Informational RustSec unmaintained notice for chrono 0.4.46, not a vulnerability. No patched version exists. Used directly by ten workspace crates and required by object_store 0.14.3. Disposition and removal conditions: docs/security/chrono-humantime-unmaintained-2026-11-17.md"
+reason = "Informational RustSec unmaintained notice for chrono 0.4.46, not a vulnerability. No patched version exists. Used directly by eight workspace crates and required by object_store 0.14.3. Disposition and removal conditions: docs/security/chrono-humantime-unmaintained-2026-11-17.md"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0542"

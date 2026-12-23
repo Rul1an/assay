@@ -113,7 +113,8 @@ duration parsing it needs. That is one of the review triggers above. The measure
 record were taken on `ce68bfe57` and stay as written. Since this review:
 
 - `chrono` is at 0.4.46. The notice covers every version and `object_store` 0.14.3 still
-  requires the crate, so nothing changes for RUSTSEC-2026-0543.
+  requires the crate, so nothing changes for RUSTSEC-2026-0543. Eight workspace crates use it
+  directly: the ACP and UCP adapters have left the workspace.
 - `humantime` 2.4.0 has left `fuzz/Cargo.lock`, so `fuzz/osv-scanner.toml` no longer ignores
   RUSTSEC-2026-0542.
 - `humantime` stays in `Cargo.lock` for one reason: the `assay monitor` duration argument in
