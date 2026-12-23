@@ -1058,6 +1058,37 @@ fn a_member_that_is_not_a_regular_file_is_refused() {
     }
 }
 
+/// Rewrite the checksum of `target`'s header as the sum some old tar writers made, over signed
+/// bytes. It differs from the POSIX sum only when the header holds a byte above 0x7f.
+fn with_signed_checksum(bundle: &[u8], target: &str) -> Vec<u8> {
+    let mut tar = decoded_tar(bundle);
+    let header = tar
+        .chunks_exact_mut(512)
+        .find(|block| block.starts_with(target.as_bytes()))
+        .expect("the member's header");
+    header[148..156].fill(b' ');
+    let signed: i64 = header.iter().map(|&b| i64::from(b as i8)).sum();
+    header[148..156].copy_from_slice(format!("{signed:06o}\0 ").as_bytes());
+    gzip(&tar)
+}
+
+/// tar 0.4.46 refused a signed checksum and 0.4.47 takes it, raw entries included, so the same
+/// archive would verify in one build and not in another. The rule is the verifier's own.
+#[test]
+fn a_header_checksum_that_is_not_the_posix_sum_is_refused() {
+    let (manifest, events) = unpack(&valid_bundle(3));
+    for target in TARGETS {
+        // An owner name with a byte above 0x7f, where the two sums differ.
+        let bundle = repack_members(&manifest, &events, target, None, |h| h[265] = 0xff);
+        assert_eq!(classify(&bundle), Ok(()), "POSIX sum on {target}");
+        assert_eq!(
+            expect_rejected(&with_signed_checksum(&bundle, target), "a signed checksum"),
+            (ErrorClass::Integrity, ErrorCode::IntegrityTar),
+            "signed sum on {target}"
+        );
+    }
+}
+
 /// Python and Go read bytes 345 onwards of a GNU header as a name prefix, where the tar crate
 /// ignores them; a link name on a regular file is noise no reader should be asked to resolve.
 #[test]

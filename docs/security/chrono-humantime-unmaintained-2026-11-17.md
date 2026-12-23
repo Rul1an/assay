@@ -1,6 +1,6 @@
 # chrono and humantime unmaintained notices, disposition 2026-11-17
 
-**Open. Expires 2027-02-17.**
+**Open. Expires 2027-02-17. Reviewed 2026-12-23, see [below](#review-2026-12-23).**
 
 RustSec published two informational notices on 2026-11-17: RUSTSEC-2026-0543 (`chrono`)
 and RUSTSEC-2026-0542 (`humantime`). Both say the crate is unmaintained and that every
@@ -105,6 +105,22 @@ Review before the date, without waiting for it, if any of these happens:
 On 2027-02-17, if neither crate can leave the tree yet, extending the date needs a fresh
 look at the three points above and a new entry in this record. It is not a date to move
 forward by habit.
+
+## Review 2026-12-23
+
+`object_store` 0.14.3 (2026-12-13) no longer depends on `humantime`: it carries a copy of the
+duration parsing it needs. That is one of the review triggers above. The measurements in this
+record were taken on `ce68bfe57` and stay as written. Since this review:
+
+- `chrono` is at 0.4.46. The notice covers every version and `object_store` 0.14.3 still
+  requires the crate, so nothing changes for RUSTSEC-2026-0543.
+- `humantime` 2.4.0 has left `fuzz/Cargo.lock`, so `fuzz/osv-scanner.toml` no longer ignores
+  RUSTSEC-2026-0542.
+- `humantime` stays in `Cargo.lock` for one reason: the `assay monitor` duration argument in
+  `assay-cli`. Condition 1 above is met for it. Replacing that argument type meets condition 2
+  and ends the RUSTSEC-2026-0542 exception.
+
+The expiry date does not move.
 
 ## What this does not establish
 

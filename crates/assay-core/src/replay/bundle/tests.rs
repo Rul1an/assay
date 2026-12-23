@@ -1520,6 +1520,35 @@ mod archive_differentials {
         }
     }
 
+    /// Rewrite the checksum of `target`'s header as the sum some old tar writers made, over
+    /// signed bytes. It differs from the POSIX sum only when the header holds a byte above 0x7f.
+    fn with_signed_checksum(bundle: &[u8], target: &str) -> Vec<u8> {
+        let mut tar = decoded_tar(bundle);
+        let header = tar
+            .chunks_exact_mut(512)
+            .find(|block| block.starts_with(target.as_bytes()))
+            .expect("the member's header");
+        header[148..156].fill(b' ');
+        let signed: i64 = header.iter().map(|&b| i64::from(b as i8)).sum();
+        header[148..156].copy_from_slice(format!("{signed:06o}\0 ").as_bytes());
+        gzip(&tar)
+    }
+
+    #[test]
+    fn a_header_checksum_that_is_not_the_posix_sum_is_refused() {
+        let members = unpack(&valid_bundle());
+        for (target, _) in &members {
+            // An owner name with a byte above 0x7f, where the two sums differ.
+            let bundle = repack(&members, target, None, |h| h[265] = 0xff);
+            read(&bundle).unwrap_or_else(|e| panic!("POSIX sum on {target}: {e:#}"));
+            assert_refused_as(
+                &with_signed_checksum(&bundle, target),
+                ReplayContractError::NotAPlainMember,
+                &format!("signed sum on {target}"),
+            );
+        }
+    }
+
     #[test]
     fn a_link_name_or_anything_from_the_name_prefix_on_is_refused() {
         let members = unpack(&valid_bundle());
