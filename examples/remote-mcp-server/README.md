@@ -40,37 +40,53 @@ the decision log says: list_notes allow, delete_note deny
 
 ## Use it with your own server
 
-List the tools you allow in `policy.yaml`. Then give your MCP client this entry, with
-full paths and your server's address in both places:
+Stay in the `assay-remote` directory from the steps above. It has the relay and the
+packages it needs.
 
-```json
-{
-  "mcpServers": {
-    "notes": {
-      "command": "assay",
-      "args": [
-        "mcp", "wrap",
-        "--policy", "/full/path/assay-remote/policy.yaml",
-        "--label", "notes",
-        "--event-source", "https://mcp.example.com/mcp",
-        "--decision-log", "/full/path/assay-remote/decisions.ndjson",
-        "--", "node", "/full/path/assay-remote/relay.mjs", "https://mcp.example.com/mcp"
-      ],
-      "env": { "REMOTE_MCP_TOKEN": "${REMOTE_MCP_TOKEN}" }
-    }
-  }
-}
-```
+1. In `policy.yaml`, replace `list_notes` with the names of the tools you allow. Assay
+   refuses every other tool.
 
-- **The token** goes in `REMOTE_MCP_TOKEN` and nowhere else. Other programs on your
-  machine can read command-line arguments. Claude Code replaces `${REMOTE_MCP_TOKEN}`
-  with the value from your shell. For another client, check how it passes environment
-  variables. Leave the `env` line out if your server needs no token.
-- **Remove the direct entry** for the same server from your client. Assay only sees the
-  calls that go through it.
-- **To notice a changed tool**, [pin its definition](../../docs/guides/own-server-pins.md).
-  The script in that guide does not replace `${REMOTE_MCP_TOKEN}`, so put the token itself
-  in its trial config and delete that file afterwards.
+   ```yaml
+   version: "2.0"
+   name: remote-notes
+   tools:
+     allow: [list_notes]
+   ```
+
+2. Add this server to your MCP client. Use full paths, and put your server's address
+   after `--event-source` and at the end.
+
+   ```json
+   {
+     "mcpServers": {
+       "notes": {
+         "command": "assay",
+         "args": [
+           "mcp", "wrap",
+           "--policy", "/full/path/assay-remote/policy.yaml",
+           "--label", "notes",
+           "--event-source", "https://mcp.example.com/mcp",
+           "--decision-log", "/full/path/assay-remote/decisions.ndjson",
+           "--", "node", "/full/path/assay-remote/relay.mjs", "https://mcp.example.com/mcp"
+         ],
+         "env": { "REMOTE_MCP_TOKEN": "${REMOTE_MCP_TOKEN}" }
+       }
+     }
+   }
+   ```
+
+3. Set `REMOTE_MCP_TOKEN` in the shell and start your client from there. Claude Code
+   replaces `${REMOTE_MCP_TOKEN}` with that value. Another client may do this differently,
+   so check its documentation. Leave the `env` line out if your server needs no token.
+   Never put the token in `args`: other programs on your machine can read those.
+4. Remove the entry that connects your client to the same server directly. Assay only sees
+   the calls that go through it.
+5. Ask for one allowed and one refused tool. `decisions.ndjson` gets a row for each, with
+   `allow` or `deny`.
+
+To notice when the server changes a tool, [pin its definition](../../docs/guides/own-server-pins.md).
+The script in that guide does not replace `${REMOTE_MCP_TOKEN}`. Put the token itself in the
+trial config you make for it, and delete that file afterwards.
 
 ## Read it with care
 

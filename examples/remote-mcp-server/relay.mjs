@@ -50,16 +50,17 @@ remote.onerror = (error) => console.error(`relay: ${reason(error)}`);
 let delivered = Promise.resolve();
 assay.onmessage = (message) => {
   const { id, method } = message;
+  const isRequest = method !== undefined && id !== undefined; // not a notification, and not an answer to the server
   if (method === 'initialize') handshake = id;
   const request = new AbortController();
-  if (method && id !== undefined) unanswered.set(id, request);
+  if (isRequest) unanswered.set(id, request);
   if (method === 'notifications/cancelled') cancel(message.params?.requestId);
   const sent = delivered
     .then(() => remote.send(message, { requestSignal: request.signal,
       onRequestStreamEnd: () => fail(id, 'closed the connection without an answer') }))
-    .catch((error) => fail(id, reason(error)));
+    .catch((error) => { if (isRequest) fail(id, reason(error)); });
   // Separate HTTP requests can overtake each other. A notification arrives before what follows it.
-  if (method && id === undefined) delivered = sent;
+  if (id === undefined) delivered = sent;
 };
 assay.onclose = async () => {
   setTimeout(() => process.exit(0), 2000).unref(); // a slow server does not keep the relay alive

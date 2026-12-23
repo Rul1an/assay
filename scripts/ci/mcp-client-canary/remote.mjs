@@ -197,17 +197,27 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
     } finally { for (const server of [other, redirecting, silent]) server.stop(); }
   }
 
-  // Two things stdio gives for free and HTTP does not. A request may not overtake the notification
-  // before it. And a 2026-07-28 server only notices that a client gave up on a call when the request
-  // is closed. A slow server, spoken to line by line, shows both.
+  // What stdio gives for free and HTTP does not, shown with a slow server and spoken line by line:
+  // - a request does not overtake the notification before it;
+  // - client and server number their requests separately, so a failure to deliver the client's answer
+  //   to the server's request 1 says nothing about the client's own request 1;
+  // - a 2026-07-28 server only notices that a client gave up on a call when the request is closed.
   async function orderAndCancel() {
     let handling = false;
+    let refusedAnswer;
+    const refused = new Promise((resolve) => { refusedAnswer = resolve; });
     let received;
     const arrived = new Promise((resolve) => { received = resolve; });
     const slow = await startHttp((request, response) => {
       let body = '';
       request.on('data', (chunk) => { body += chunk; }).on('end', () => {
-        if (JSON.parse(body).id === undefined) {
+        const { id, method } = JSON.parse(body);
+        if (method === undefined) {
+          response.writeHead(400).end();
+          refusedAnswer();
+          return;
+        }
+        if (id === undefined) {
           handling = true;
           setTimeout(() => { handling = false; response.writeHead(202).end(); }, 300);
           return;
@@ -216,7 +226,7 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
         received({ overtook: handling, closed: new Promise((resolve) => { response.once('close', () => resolve('closed')); }) });
       });
     });
-    const child = spawn(process.execPath, [relay, slow.url], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, [relay, slow.url], { stdio: ['pipe', 'pipe', 'ignore'] });
     let printed = '';
     child.stdout.on('data', (chunk) => { printed += chunk; });
     const say = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
@@ -226,10 +236,14 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
       say({ id: 1, method: 'tools/call', params: { name: ALLOWED, arguments: {} } });
       const { overtook, closed } = await arrived;
       expect(failures, 'relay/order', !overtook, 'a request overtook the notification before it');
+      say({ id: 1, result: {} });
+      await within(refused);
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+      expect(failures, 'relay/numbering', printed === '', `an undelivered answer ended the client's own request: ${printed}`);
       say({ method: 'notifications/cancelled', params: { requestId: 1 } });
       const outcome = await within(closed);
       expect(failures, 'relay/cancelled', outcome === 'closed', `the request to the remote server is ${outcome}`);
-      expect(failures, 'relay/cancelled', printed === '', `the relay answered a cancelled call: ${printed}`);
+      expect(failures, 'relay/cancelled', printed === '', `the client got an answer to a cancelled call: ${printed}`);
     } finally { child.kill(); slow.stop(); }
   }
 
