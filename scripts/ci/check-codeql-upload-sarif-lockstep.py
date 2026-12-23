@@ -7,8 +7,8 @@ import re
 import sys
 from pathlib import Path
 
-EXPECTED_SHA = "915412ff23e8b7659517e607487dbeae018f2934"
-EXPECTED_TAG = "v4.39.5"
+EXPECTED_SHA = "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
+EXPECTED_TAG = "v4.39.7"
 WORKFLOWS = (
     Path(".github/workflows/assay-security.yml"),
     Path(".github/workflows/openssf-scorecard.yml"),
