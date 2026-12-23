@@ -2,7 +2,7 @@ use super::super::decision::{reason_codes, DecisionEvent, PolicyDecisionEventCon
 use super::super::policy::PolicyMatchMetadata;
 use super::super::tool_definition::ToolDefinitionBinding;
 use super::types::HandleResult;
-use crate::runtime::AuthzReceipt;
+use crate::runtime::AuthorizedCall;
 use chrono::{DateTime, Utc};
 
 #[derive(Clone)]
@@ -212,11 +212,11 @@ pub(super) fn allow(
     tool_call_id: String,
     tool_name: String,
     reason_code: &str,
-    receipt: Option<AuthzReceipt>,
+    authorization: Option<AuthorizedCall>,
     effective_arguments: Option<serde_json::Value>,
     tool_match: ToolMatchMetadata,
 ) -> HandleResult {
-    let decision_event =
+    let mut decision_event =
         DecisionEvent::new_at(event_source.to_string(), tool_call_id, tool_name, now)
             .allow(reason_code)
             .with_tool_match(
@@ -227,6 +227,10 @@ pub(super) fn allow(
             )
             .with_policy_context(tool_match.policy_context());
 
+    let receipt = authorization.map(|call| {
+        decision_event.data.transaction_ref_match = call.transaction_ref_match;
+        call.receipt
+    });
     HandleResult::Allow {
         receipt,
         effective_arguments,
