@@ -8,6 +8,10 @@ Ready-to-use examples to get started with Assay.
 Wrap an MCP server with policy enforcement in under 2 minutes.
 See ALLOW/DENY decisions for every tool call.
 
+### [Remote MCP server](./remote-mcp-server)
+Is your MCP server an address instead of a program? Put Assay in front of it, so a call
+your policy denies never reaches it.
+
 ### [Goose Code Mode](./goose-code-mode)
 Goose shows one result, but the script ran twice. See what was really sent to your MCP server.
 

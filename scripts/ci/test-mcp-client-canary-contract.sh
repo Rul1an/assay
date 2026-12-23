@@ -92,7 +92,7 @@ fail!('build, release install and canary must run in that order') unless order =
 on = wf['on'] || wf[true]
 fail!('the canary needs a schedule') unless on.is_a?(Hash) && on['schedule'].is_a?(Array) && !on['schedule'].empty?
 pr_paths = on.dig('pull_request', 'paths') || []
-['scripts/ci/mcp-client-canary/**', 'crates/assay-core/src/mcp/**', 'crates/assay-mcp-server/src/**', 'tests/fixtures/mcp/**', 'docs/guides/editor-mcp-recipe.md', 'docs/guides/print-tool-pin.mjs', 'docs/guides/own-server-pins.md'].each do |p|
+['scripts/ci/mcp-client-canary/**', 'examples/remote-mcp-server/**', 'crates/assay-core/src/mcp/**', 'crates/assay-mcp-server/src/**', 'tests/fixtures/mcp/**', 'docs/guides/editor-mcp-recipe.md', 'docs/guides/print-tool-pin.mjs', 'docs/guides/own-server-pins.md'].each do |p|
   fail!("pull_request paths must include #{p}") unless pr_paths.include?(p)
 end
 updates = Psych.safe_load_file(dependabot_path, aliases: false).fetch('updates')
@@ -210,6 +210,18 @@ expect_fail 'server source dropped from pull_request paths' "$(mutate server-pat
       - "Cargo.lock"
   push:' '      - "Cargo.lock"
   push:')"
+expect_fail 'remote example dropped from pull_request paths' "$(mutate example-paths '  pull_request:
+    paths:
+      - ".github/workflows/mcp-client-canary.yml"
+      - "scripts/ci/mcp-client-canary/**"
+      - "scripts/ci/test-mcp-client-canary-contract.sh"
+      - "examples/remote-mcp-server/**"
+' '  pull_request:
+    paths:
+      - ".github/workflows/mcp-client-canary.yml"
+      - "scripts/ci/mcp-client-canary/**"
+      - "scripts/ci/test-mcp-client-canary-contract.sh"
+')"
 # Positive controls: the explicit shell remains authoritative when defaults differ.
 # These controls concern the pin-test step, not execution of other workflow steps.
 validate "$(mutate workflow-default-shell 'permissions:
@@ -224,4 +236,4 @@ validate "$(mutate job-default-shell '    timeout-minutes: 45
       run:
         shell: echo {0}
 ')" "${DEPENDABOT}" "${FIXTURE}"
-echo "mcp-client-canary contract: ok (27 mutations caught, 2 shell-precedence controls passed)"
+echo "mcp-client-canary contract: ok (28 mutations caught, 2 shell-precedence controls passed)"
