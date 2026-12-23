@@ -6,17 +6,17 @@
 # signal.
 
 # chrono and humantime, 2026-11-17. This file covers Cargo.lock only: OSV applies an
-# osv-scanner.toml to files in its own directory, so fuzz/Cargo.lock has the same two
-# entries in fuzz/osv-scanner.toml. An ID in both files is one exception with one date:
+# osv-scanner.toml to files in its own directory, so fuzz/Cargo.lock has its own
+# entry for chrono in fuzz/osv-scanner.toml. An ID in both files is one exception with one date:
 # scripts/ci/check-osv-cargo-lock-gate.py fails when the two dates differ. The same
 # checker requires every advisory deny.toml ignores to have a dated entry in this file,
 # because an ignore in deny.toml has no expiry of its own.
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-02-17
-reason = "Informational RustSec unmaintained notice for chrono 0.4.45, not a vulnerability. No patched version exists. Used directly by ten workspace crates and required by object_store 0.14.2. Disposition and removal conditions: docs/security/chrono-humantime-unmaintained-2026-11-17.md"
+reason = "Informational RustSec unmaintained notice for chrono 0.4.46, not a vulnerability. No patched version exists. Used directly by eight workspace crates and required by object_store 0.14.3. Disposition and removal conditions: docs/security/chrono-humantime-unmaintained-2026-11-17.md"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0542"
 ignoreUntil = 2027-02-17
-reason = "Informational RustSec unmaintained notice for humantime 2.4.0, not a vulnerability. No patched version exists. Used directly by assay-cli and required by object_store 0.14.2. Disposition and removal conditions: docs/security/chrono-humantime-unmaintained-2026-11-17.md"
+reason = "Informational RustSec unmaintained notice for humantime 2.4.0, not a vulnerability. No patched version exists. Used directly by assay-cli only, since object_store 0.14.3 dropped it. Disposition and removal conditions: docs/security/chrono-humantime-unmaintained-2026-11-17.md"
