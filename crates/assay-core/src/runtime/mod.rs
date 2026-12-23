@@ -33,6 +33,7 @@ mod schema;
 #[cfg(test)]
 pub(crate) use authorizer::glob_matches_impl;
 
+pub(crate) use authorizer::AuthorizedCall;
 pub use authorizer::{
     AuthorizeError, Authorizer, AuthzConfig, MandateData, MandateKind, OperationClass, PolicyError,
     ToolCallData, DEFAULT_CLOCK_SKEW_SECONDS,
