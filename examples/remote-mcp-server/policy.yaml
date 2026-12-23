@@ -1,0 +1,4 @@
+version: "2.0"
+name: remote-notes
+tools:
+  allow: [list_notes]

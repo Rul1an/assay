@@ -278,6 +278,10 @@ server entry. Codex uses project `.codex/config.toml` or user
 
 ## Remote servers
 
+This recipe wraps a server that runs on your machine. To guard a server you reach at an
+address, let Assay wrap a small relay:
+[put Assay in front of a remote MCP server](https://github.com/Rul1an/assay/tree/main/examples/remote-mcp-server).
+
 This recipe uses local stdio. In v8.1.1, `assay-mcp-server` negotiates the handshake
 revisions `2024-11-05`, `2025-06-18`, and `2025-11-25`. That release returns JSON-RPC
 error `-32022` for a request declaring `2026-07-28`. See the [protocol revision
