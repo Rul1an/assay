@@ -110,8 +110,9 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
       // decision log, so finding it there shows that this search reads what was written.
       const places = Object.fromEntries(fs.readdirSync(dir).map((name) => [name, fs.readFileSync(out(name), 'utf8')]));
       places['printed messages'] = s.stderr();
+      places['answers to the client'] = JSON.stringify(s.frames);
       const holding = (text) => Object.keys(places).filter((name) => places[name].includes(text));
-      expect(failures, label, Object.keys(places).length === 9 && holding(remote.url).includes('decisions.ndjson'),
+      expect(failures, label, Object.keys(places).length === 10 && holding(remote.url).includes('decisions.ndjson'),
         `the token search covers ${Object.keys(places)} and finds the address in ${holding(remote.url)}`);
       expect(failures, label, holding(token).length === 0, `the token is in ${holding(token)}`);
       const listed = s.frames.map((f) => f.result?.tools?.find((t) => t.name === ALLOWED)).find(Boolean);
@@ -146,14 +147,16 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
     const label = `${bin.label}: remote-server/gone/${mode}`;
     const token = newToken();
     const remote = await startRemote(staged, token);
-    const dir = scratch('remote');
-    fs.writeFileSync(path.join(dir, 'policy.yaml'), policy);
-    const s = await through(remote, token, { assay: bin.path, mode, dir });
-    await s.listTools();
-    await remote.stop();
-    const list = await s.call(ALLOWED);
-    rowsAre(failures, label, await s.close(), [`${ALLOWED} allow E_TOOL_UNCONSTRAINED`]);
-    expect(failures, label, list.isError && list.text.includes('remote server: ECONN'), `got ${JSON.stringify(list)}`);
+    try {
+      const dir = scratch('remote');
+      fs.writeFileSync(path.join(dir, 'policy.yaml'), policy);
+      const s = await through(remote, token, { assay: bin.path, mode, dir });
+      await s.listTools();
+      await remote.stop();
+      const list = await s.call(ALLOWED);
+      rowsAre(failures, label, await s.close(), [`${ALLOWED} allow E_TOOL_UNCONSTRAINED`]);
+      expect(failures, label, list.isError && list.text.includes('remote server: ECONN'), `got ${JSON.stringify(list)}`);
+    } finally { await remote.stop(); }
   }
 
   // The README's demo prints what the README shows, with this binary first on PATH.
@@ -198,14 +201,16 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
   }
 
   // What stdio gives for free and HTTP does not, shown with a slow server and spoken line by line:
-  // - a request does not overtake the notification before it;
+  // - a request does not overtake the notification before it, and does not wait for ever for a server
+  //   that never finishes its answer to that notification;
   // - client and server number their requests separately, so a failure to deliver the client's answer
   //   to the server's request 1 says nothing about the client's own request 1;
   // - a 2026-07-28 server only notices that a client gave up on a call when the request is closed.
   async function orderAndCancel() {
     let handling = false;
+    let stuck = false;
     let refusedAnswer;
-    const refused = new Promise((resolve) => { refusedAnswer = resolve; });
+    const refused = new Promise((resolve) => { refusedAnswer = () => resolve('refused'); });
     let received;
     const arrived = new Promise((resolve) => { received = resolve; });
     const slow = await startHttp((request, response) => {
@@ -218,6 +223,7 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
           return;
         }
         if (id === undefined) {
+          if (stuck) return;
           handling = true;
           setTimeout(() => { handling = false; response.writeHead(202).end(); }, 300);
           return;
@@ -229,21 +235,30 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
     const child = spawn(process.execPath, [relay, slow.url], { stdio: ['pipe', 'pipe', 'ignore'] });
     let printed = '';
     child.stdout.on('data', (chunk) => { printed += chunk; });
+    child.stdin.on('error', () => {}); // the relay has stopped, which the checks below report
     const say = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
-    const within = (promise) => Promise.race([promise, new Promise((resolve) => { setTimeout(resolve, 5000, 'still open'); })]);
+    const stopped = new Promise((resolve) => { child.once('exit', () => resolve('stopped')); });
+    const within = (promise, ms = 5000) => Promise.race([promise, stopped, new Promise((resolve) => { setTimeout(resolve, ms, 'still open'); })]);
     try {
       say({ method: 'notifications/roots/list_changed' });
       say({ id: 1, method: 'tools/call', params: { name: ALLOWED, arguments: {} } });
-      const { overtook, closed } = await arrived;
-      expect(failures, 'relay/order', !overtook, 'a request overtook the notification before it');
+      const first = await within(arrived);
+      expect(failures, 'relay/order', first.overtook === false, `the request must follow the notification: ${JSON.stringify(first)}`);
       say({ id: 1, result: {} });
-      await within(refused);
+      const answer = await within(refused);
+      expect(failures, 'relay/numbering', answer === 'refused', `the client's answer to the remote server is ${answer}`);
       await new Promise((resolve) => { setTimeout(resolve, 200); });
       expect(failures, 'relay/numbering', printed === '', `an undelivered answer ended the client's own request: ${printed}`);
       say({ method: 'notifications/cancelled', params: { requestId: 1 } });
-      const outcome = await within(closed);
+      const outcome = await within(first.closed);
       expect(failures, 'relay/cancelled', outcome === 'closed', `the request to the remote server is ${outcome}`);
       expect(failures, 'relay/cancelled', printed === '', `the client got an answer to a cancelled call: ${printed}`);
+      stuck = true;
+      const next = new Promise((resolve) => { received = () => resolve('arrived'); });
+      say({ method: 'notifications/roots/list_changed' });
+      say({ id: 2, method: 'tools/call', params: { name: ALLOWED, arguments: {} } });
+      const second = await within(next, 15000);
+      expect(failures, 'relay/order', second === 'arrived', `the request after an unanswered notification is ${second}`);
     } finally { child.kill(); slow.stop(); }
   }
 
@@ -260,8 +275,8 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
       const env = { ...process.env };
       if (value !== undefined) env.REMOTE_MCP_TOKEN = value;
       const run = spawnSync(process.execPath, [relay, ...args], { env, input: '', encoding: 'utf8', timeout: 20000 });
-      expect(failures, `relay/refuses ${name}`, run.status === 2 && run.stderr.startsWith('relay: ') && !run.stderr.includes(token),
-        `exit ${run.status}, stderr ${JSON.stringify(run.stderr.replaceAll(token, '<token>'))}`);
+      expect(failures, `relay/refuses ${name}`, run.status === 2 && run.stdout === '' && run.stderr.startsWith('relay: ') && !run.stderr.includes(token),
+        `exit ${run.status}, printed ${JSON.stringify([run.stdout, run.stderr]).replaceAll(token, '<token>')}`);
     }
   }
 

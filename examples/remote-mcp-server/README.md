@@ -86,7 +86,8 @@ packages it needs.
 
 To notice when the server changes a tool, [pin its definition](../../docs/guides/own-server-pins.md).
 The script in that guide does not replace `${REMOTE_MCP_TOKEN}`. Put the token itself in the
-trial config you make for it, and delete that file afterwards.
+trial config you make for it, let only your own account read that file (`chmod 600`), and
+delete it afterwards.
 
 ## Read it with care
 
@@ -102,7 +103,7 @@ trial config you make for it, and delete that file afterwards.
 - The address is written to the decision log, and other programs can read it, just like
   the rest of `args`. If your server needs a key inside the address, such as `?key=...`,
   this setup does not keep that key secret.
-- The relay sets no time limit of its own. If the server accepts a call and never answers,
+- The relay sets no time limit on a call. If the server accepts a call and never answers,
   your client decides how long to wait.
 
 CI runs this example with the latest release and with the current code, for MCP 2025-11-25

@@ -2,6 +2,7 @@
 // the other. It passes messages on as they are and makes no policy decision.
 // Usage: node relay.mjs <address>
 // If the server needs a bearer token, put it in REMOTE_MCP_TOKEN. The relay never prints it.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 
@@ -61,8 +62,9 @@ assay.onmessage = (message) => {
     .then(() => remote.send(message, { requestSignal: request.signal,
       onRequestStreamEnd: () => fail(id, 'closed the connection without an answer') }))
     .catch((error) => { if (isRequest) fail(id, reason(error)); });
-  // Separate HTTP requests can overtake each other. A notification arrives before what follows it.
-  if (id === undefined) delivered = sent;
+  // Separate HTTP requests can overtake each other. A notification arrives before what follows it,
+  // but a server that takes more than five seconds to accept one does not hold up the rest.
+  if (id === undefined) delivered = Promise.race([sent, sleep(5000, undefined, { ref: false })]);
 };
 assay.onclose = async () => {
   setTimeout(() => process.exit(0), 2000).unref(); // a slow server does not keep the relay alive

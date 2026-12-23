@@ -41,7 +41,9 @@ async function answer(request) {
   let session = sessions.get(request.headers.get('mcp-session-id'));
   if (!session) {
     session = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: randomUUID, onsessioninitialized: (id) => { sessions.set(id, session); },
+      sessionIdGenerator: randomUUID,
+      onsessioninitialized: (id) => { sessions.set(id, session); },
+      onsessionclosed: (id) => { sessions.delete(id); },
     });
     await create().connect(session);
   }
