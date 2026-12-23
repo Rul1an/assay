@@ -12,6 +12,14 @@ All notable changes to this project will be documented in this file.
   request does not prove that a tool ran twice or that an effect was duplicated.
   See [request and decision receipts](docs/guides/request-decision-receipts.md).
 
+### Changed
+
+- `assay mcp wrap` no longer prints the arguments of the server it starts. They can hold a token, and
+  an MCP client can keep what `wrap` prints on stderr in a log file. The line now names only the
+  program: `[assay] wrapping command: node (arguments not shown)`. If you put a token in the
+  arguments with 9.1.0 or earlier, look for it in your client's logs. An environment variable is a
+  better place: other programs on the machine can read the arguments of a running server.
+
 ### Fixed
 
 - Verifying an evidence bundle, and reading a replay bundle or a Runner archive, now checks the

@@ -113,15 +113,10 @@ fn released_quickstart_runs_from_an_empty_directory_and_records_what_happened() 
     assert_eq!(responses[2]["id"], 3);
 
     let python = python_executable()?;
-    let child_args = vec![
-        "-u".to_owned(),
-        source.join("mock_server.py").display().to_string(),
-    ];
     let expected_stderr = format!(
-        "[assay] loading policy from {}\n[assay] wrapping command: {} {:?}\n[assay] ALLOW read_file\n",
+        "[assay] loading policy from {}\n[assay] wrapping command: {} (arguments not shown)\n[assay] ALLOW read_file\n",
         source.join("policy.yaml").display(),
         python,
-        child_args,
     );
     let raw_stderr = fs::read_to_string(evidence.join("mcp.stderr.txt"))?;
     assert_eq!(raw_stderr, expected_stderr);
