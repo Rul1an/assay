@@ -1,8 +1,8 @@
 name: MCP client canary
 
 # Drives `assay mcp wrap` with the official MCP TypeScript client in both negotiation modes:
-# the documented Filesystem recipe with its tool pins, and a pinned tool under a changing tool
-# list. Before that, the same client drives `assay-mcp-server` built from this checkout in the
+# the documented Filesystem recipe with its tool pins, a pinned tool under a changing tool list, and
+# examples/remote-mcp-server, which puts wrap in front of a server reached over HTTP. Before that, the same client drives `assay-mcp-server` built from this checkout in the
 # legacy, auto and 2026-07-28 pin modes (server-canary.mjs). Every run checks two binaries with the same fixture: `head`, built from this checkout,
 # and `release`, the release the recipe names, installed through scripts/install.sh with
 # provenance required into target/assay-release. The runner takes only these two fixed routes.
@@ -16,6 +16,7 @@ on:
       - ".github/workflows/mcp-client-canary.yml"
       - "scripts/ci/mcp-client-canary/**"
       - "scripts/ci/test-mcp-client-canary-contract.sh"
+      - "examples/remote-mcp-server/**"
       - "docs/guides/editor-mcp-recipe.md"
       - "docs/guides/print-tool-pin.mjs"
       - "docs/guides/own-server-pins.md"
@@ -31,6 +32,7 @@ on:
       - ".github/workflows/mcp-client-canary.yml"
       - "scripts/ci/mcp-client-canary/**"
       - "scripts/ci/test-mcp-client-canary-contract.sh"
+      - "examples/remote-mcp-server/**"
       - "docs/guides/editor-mcp-recipe.md"
       - "docs/guides/print-tool-pin.mjs"
       - "docs/guides/own-server-pins.md"

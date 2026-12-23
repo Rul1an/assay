@@ -1,11 +1,13 @@
 // MCP client canary for `assay mcp wrap`.
 //
 // Drives wrap with the official TypeScript client in both negotiation modes, `legacy` (the 2025
-// handshake) and `auto` (2026-07-28 when the server offers it), against two cases:
+// handshake) and `auto` (2026-07-28 when the server offers it), against three cases:
 //
 //   recipe-pins    the Filesystem walkthrough in docs/guides/editor-mcp-recipe.md, with the
 //                  policy, label and server packages the recipe names;
-//   changing-list  a pinned tool while the server changes its tool list and announces it.
+//   changing-list  a pinned tool while the server changes its tool list and announces it;
+//   remote-server  the relay in examples/remote-mcp-server, in front of a server reached over HTTP
+//                  (remote.mjs).
 //
 // A client upgrade that changes what a host sends, or an Assay change that stops reading it,
 // turns a case red. This is an Assay compatibility check with pinned packages, not a conformance
@@ -25,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { remoteCases, stageExample } from './remote.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -93,13 +96,16 @@ function scratch(name) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `assay-canary-${name}-`)));
 }
 
-// One client session through wrap. Server frames are recorded as received, before the SDK's
-// schema parsing removes members it does not model, such as wrap's `tool_identity`.
-async function session({ assay, mode, dir, label, serverArgv, roots }) {
+// One client session through wrap, or with `direct` straight to the server command as a control.
+// Server frames are recorded as received, before the SDK's schema parsing removes members it does
+// not model, such as wrap's `tool_identity`.
+async function session({ assay, mode, dir, label, serverArgv, roots, direct = false, env = {}, wrapArgs = [],
+  eventSource = 'assay://ci/mcp-client-canary' }) {
   const args = ['mcp', 'wrap', '--policy', path.join(dir, 'policy.yaml'), '--label', label,
-    '--event-source', 'assay://ci/mcp-client-canary', '--decision-log', path.join(dir, 'decisions.ndjson'),
-    '--decision-log-new', '--', process.execPath, ...serverArgv];
-  const transport = new StdioClientTransport({ command: assay, args, cwd: dir, stderr: 'pipe' });
+    '--event-source', eventSource, '--decision-log', path.join(dir, 'decisions.ndjson'),
+    '--decision-log-new', ...wrapArgs, '--', process.execPath, ...serverArgv];
+  const command = direct ? { command: process.execPath, args: serverArgv } : { command: assay, args };
+  const transport = new StdioClientTransport({ ...command, env, cwd: dir, stderr: 'pipe' });
   const stderr = [];
   transport.stderr?.on('data', (chunk) => stderr.push(chunk));
   const frames = [];
@@ -145,12 +151,13 @@ async function session({ assay, mode, dir, label, serverArgv, roots }) {
     await new Promise((r) => setTimeout(r, 300));
     const log = path.join(dir, 'decisions.ndjson');
     const rows = fs.existsSync(log)
-      ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line).data)
+      ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
       : [];
-    return rows.map((d) => ({ tool: d.tool, decision: d.decision, reason: d.reason_code, digest: d.tool_definition_digest ?? null }));
+    return rows.map(({ source, data: d }) => ({ tool: d.tool, decision: d.decision, reason: d.reason_code,
+      digest: d.tool_definition_digest ?? null, source }));
   };
   return { era: client.getProtocolEra(), revision: client.getNegotiatedProtocolVersion(), listTools: () => client.listTools(),
-    call, waitForRefresh, close, frames };
+    call, waitForRefresh, close, frames, stderr: () => Buffer.concat(stderr).toString() };
 }
 
 function expect(failures, label, condition, detail) {
@@ -279,6 +286,11 @@ async function main() {
   const bins = binaries();
   const recipe = readRecipe();
   checkPackages(recipe, failures);
+  const remote = remoteCases({ staged: stageExample(ROOT, HERE), failures, session, expect, negotiated, rowsAre,
+    relayedIdentity, scratch });
+  remote.refusals();
+  await remote.orderAndCancel();
+  for (const mode of MODES) await remote.relayAlone(mode);
   for (const bin of bins) {
     if (!fs.existsSync(bin.path)) throw new HarnessError(`no assay binary at ${bin.path}`);
     if (bin.label === 'release') {
@@ -294,11 +306,17 @@ async function main() {
     for (const target of ['tabs', 'snapshot']) {
       for (const mode of MODES) await changingList(bin, policy, mode, target, failures);
     }
+    for (const mode of MODES) {
+      const identity = await remote.guarded(bin, mode);
+      await remote.pinned(bin, mode, identity);
+      await remote.gone(bin, mode);
+    }
+    remote.demo(bin);
   }
   for (const failure of failures) console.log(`FAIL ${failure}`);
   const ran = bins.map((b) => b.label).join(', ');
   console.log(failures.length ? `mcp-client-canary: ${failures.length} expectation(s) failed (${ran})`
-    : `mcp-client-canary: all expectations held for ${ran} (recipe-pins, changing-list; legacy and auto)`);
+    : `mcp-client-canary: all expectations held for ${ran} (recipe-pins, changing-list, remote-server; legacy and auto)`);
   return failures.length ? 1 : 0;
 }
 
