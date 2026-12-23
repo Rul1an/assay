@@ -1063,7 +1063,9 @@ fn a_member_that_is_not_a_regular_file_is_refused() {
 fn with_signed_checksum(bundle: &[u8], target: &str) -> Vec<u8> {
     let mut tar = decoded_tar(bundle);
     let header = tar
-        .chunks_exact_mut(512)
+        .as_chunks_mut::<512>()
+        .0
+        .iter_mut()
         .find(|block| block.starts_with(target.as_bytes()))
         .expect("the member's header");
     header[148..156].fill(b' ');
