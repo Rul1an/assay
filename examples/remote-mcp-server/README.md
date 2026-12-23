@@ -96,8 +96,14 @@ trial config you make for it, and delete that file afterwards.
   configured. It does not prove which server answered.
 - `allow` means that Assay passed the call on. It does not prove that the tool ran. If the
   server is unreachable, the row still says `allow` and your client gets an error.
-- The relay does not follow a redirect to another address. If you see `HTTP 307` or
-  `HTTP 308`, use the new address yourself, after checking that it is the right one.
+- The relay does not follow a redirect to another host or port, so your token does not
+  go there. If you see an error such as `HTTP 307` or `HTTP 308`, look up the server's new
+  address and put it in your configuration yourself.
+- The address is written to the decision log, and other programs can read it, just like
+  the rest of `args`. If your server needs a key inside the address, such as `?key=...`,
+  this setup does not keep that key secret.
+- The relay sets no time limit of its own. If the server accepts a call and never answers,
+  your client decides how long to wait.
 
 CI runs this example with the latest release and with the current code, for MCP 2025-11-25
 and 2026-07-28. It has not been tried against a hosted service.

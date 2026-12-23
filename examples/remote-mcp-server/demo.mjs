@@ -22,7 +22,8 @@ async function run(title, wrap) {
       if (event.ran) ran.push(event.ran);
     });
   });
-  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'assay-remote-')), 'decisions.ndjson');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assay-remote-'));
+  const log = path.join(dir, 'decisions.ndjson');
   const relay = [process.execPath, path.join(here, 'relay.mjs'), address];
   const [command, ...args] = wrap ? ['assay', 'mcp', 'wrap', '--policy', path.join(here, 'policy.yaml'), '--label', 'notes',
     '--event-source', address, '--decision-log', log, '--', ...relay] : relay;
@@ -40,7 +41,10 @@ async function run(title, wrap) {
       const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line).data);
       console.log(`the decision log says: ${rows.map((row) => `${row.tool} ${row.decision}`).join(', ')}`);
     }
-  } finally { server.kill(); }
+  } finally {
+    server.kill();
+    fs.rmSync(dir, { recursive: true });
+  }
 }
 
 await run('without Assay', false);

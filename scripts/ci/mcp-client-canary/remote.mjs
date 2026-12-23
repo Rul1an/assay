@@ -252,6 +252,7 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
     const token = newToken();
     for (const [name, args, value] of [
       ['a token among the arguments', ['https://mcp.example.com/mcp', token], undefined],
+      ['a password in the address', [`https://notes:${token}@mcp.example.com/mcp`], undefined],
       ['an unencrypted address', ['http://mcp.example.com/mcp'], token],
       ['a token with a line break', ['https://mcp.example.com/mcp'], `${token}\n${token}`],
       ['an empty token', ['https://mcp.example.com/mcp'], ''],

@@ -16,10 +16,12 @@ if (!URL.canParse(address) || extra.length) refuse('give one argument, the addre
 const url = new URL(address);
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) refuse('use an https address; http only works for this machine');
-// Node repeats a header value it cannot send in its error message, so such a token stops here.
+// Node repeats an address with a password, and a header value it cannot send, in its error message.
+// Both stop here.
+if (url.username || url.password) refuse('take the name and password out of the address');
 if (token !== undefined && !/^[\x21-\x7e]+$/.test(token)) refuse('REMOTE_MCP_TOKEN is empty or has a space, line break or other character a token cannot have');
 
-// The SDK does not follow a redirect to another address, so the token stays with this one.
+// The SDK does not follow a redirect to another host or port, so the token stays with this server.
 const remote = new StreamableHTTPClientTransport(url, { requestInit: token ? { headers: { Authorization: `Bearer ${token}` } } : {} });
 const assay = new StdioServerTransport();
 const reason = (error) => (error.status ? `HTTP ${error.status}` : error.cause?.code ?? error.message);
