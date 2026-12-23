@@ -166,15 +166,16 @@ pub(super) fn handle_tool_call(
         };
 
         let authz_start = Instant::now();
-        match authorizer.authorize_at(now, mandate_data, &tool_call_data) {
-            Ok(receipt) => {
+        match authorizer.authorize_with_evidence_at(now, mandate_data, &tool_call_data) {
+            Ok(call) => {
+                let receipt = &call.receipt;
                 let authz_ms = authz_start.elapsed().as_millis() as u64;
                 guard.set_mandate_info(
                     Some(mandate_data.mandate_id.clone()),
                     Some(receipt.use_id.clone()),
                     Some(receipt.use_count),
                 );
-                guard.set_mandate_matches(Some(true), Some(true), Some(true));
+                guard.set_mandate_matches(Some(true), Some(true), call.transaction_ref_match);
                 guard.set_latencies(Some(authz_ms), None);
                 guard.set_policy_context(tool_match.policy_context());
                 guard.emit_allow(reason_codes::P_MANDATE_VALID);
@@ -183,7 +184,7 @@ pub(super) fn handle_tool_call(
                 // Only emit on first consumption, not on idempotent retries
                 if receipt.was_new {
                     if let Some(ref lifecycle) = handler.lifecycle_emitter {
-                        let event = mandate_used_event(&handler.config.event_source, &receipt);
+                        let event = mandate_used_event(&handler.config.event_source, receipt);
                         lifecycle.emit(&event);
                     }
                 }
@@ -194,7 +195,7 @@ pub(super) fn handle_tool_call(
                     tool_call_id,
                     tool_name,
                     reason_codes::P_MANDATE_VALID,
-                    Some(receipt),
+                    Some(call),
                     (effective_arguments != original_arguments).then_some(effective_arguments),
                     tool_match,
                 );

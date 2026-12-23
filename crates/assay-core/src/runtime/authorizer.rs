@@ -170,6 +170,12 @@ pub struct Authorizer {
     config: AuthzConfig,
 }
 
+/// Evidence for this authorization, kept separate from the persisted use receipt.
+pub(crate) struct AuthorizedCall {
+    pub(crate) receipt: AuthzReceipt,
+    pub(crate) transaction_ref_match: Option<bool>,
+}
+
 impl Authorizer {
     /// Create a new authorizer with the given store and config.
     pub fn new(store: MandateStore, config: AuthzConfig) -> Self {
@@ -202,6 +208,16 @@ impl Authorizer {
         mandate: &MandateData,
         tool_call: &ToolCallData,
     ) -> Result<AuthzReceipt, AuthorizeError> {
+        self.authorize_with_evidence_at(now, mandate, tool_call)
+            .map(|call| call.receipt)
+    }
+
+    pub(crate) fn authorize_with_evidence_at(
+        &self,
+        now: DateTime<Utc>,
+        mandate: &MandateData,
+        tool_call: &ToolCallData,
+    ) -> Result<AuthorizedCall, AuthorizeError> {
         authorizer_internal::run::authorize_at_impl(self, now, mandate, tool_call)
     }
 }
