@@ -226,11 +226,12 @@ character that is not printable. A first word with `=` in it is left out too. Th
 string is there only when the program got arguments, and always reads
 `(arguments not shown)`. Up to Assay 9.1.0 the array held the program and every argument.
 
-`args_digest` is optional. It is `sha256:` followed by the SHA-256 of the RFC 8785 JCS
-form of the array of arguments after the program, in order. Without arguments that is
-the digest of `[]`. A missing `args_digest` means that the producer did not state it, not
-that there were no arguments. The digest has no key and does not hide an argument that is
-easy to guess. `assay mcp inventory` gives the same digest under the same name. The
+`args_digest` is `sha256:` followed by the SHA-256 of the RFC 8785 JCS form of the array
+of arguments after the program, in order. Without arguments that is the digest of `[]`.
+The field is optional. Assay 9.1.0 and earlier never wrote it and later versions always do,
+so it tells the two forms of `command` apart. When it is missing, the producer did not
+state it; that does not mean that there were no arguments. The digest has no key and does
+not hide an argument that is easy to guess. `assay mcp inventory` gives the same digest under the same name. The
 `args_digest` of a tool decision record is another value: a keyed HMAC, which starts with
 `hmac-sha256:`.
 
