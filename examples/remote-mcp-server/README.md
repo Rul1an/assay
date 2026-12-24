@@ -89,6 +89,53 @@ The script in that guide does not replace `${REMOTE_MCP_TOKEN}`. Put the token i
 trial config you make for it, let only your own account read that file (`chmod 600`), and
 delete it afterwards.
 
+## Give the log to someone else
+
+On macOS and Linux, Assay can put a decision log in a package that another person checks on
+their own machine. They do not need your server, your token or a network connection.
+
+Stay in the `assay-remote` directory. Use the `decisions.ndjson` your client filled, or let
+the demo write one:
+
+```sh
+node demo.mjs decisions.ndjson
+```
+
+Read the log first, because all of it goes into the package. It holds tool names, times and
+your server's address. With some policy rules, such as `restrict_scope`, it also holds values
+from the calls. Then make the package:
+
+```sh
+assay evidence prepare-incident-package --decision-log decisions.ndjson --out incident.tar
+```
+
+Neither command replaces an existing file, so choose a new name the next time.
+
+Send `incident.tar`. The other person needs `assay` 9.1.0 or later and runs:
+
+```sh
+assay evidence verify-incident-package incident.tar
+```
+
+Both steps print a report. It counts the decisions but does not list them. The list is in the
+package, in the file under `objects/`. In the report:
+
+- `outcome` is `package_verified` when the parts of the package match each other. After a
+  change or a broken download it is `package_refused`.
+- `units`, under `counts`, is the number of decisions in the log.
+- `artifact_sha256` is the same in both reports when you both have the same file. Send yours
+  separately, so the other person can compare.
+- The dates and the name `illustrative-reader` under `verification_context` are fixed example
+  values. They say nothing about your session. You can
+  [agree on your own values](../../docs/guides/agent-golden-path.md#2-agree-a-context-before-preparation)
+  first.
+
+A verified package does not show who made it, or that its log is complete. If someone changes
+the log or takes rows out, and then makes a package, that package is verified too.
+
+Keep a separate log for each server address. One log can hold many sessions, but a log with
+two addresses is refused with `input_shape`.
+
 ## Read it with care
 
 - The relay sends a bearer token you already have. It cannot log in for you, so a server
@@ -106,5 +153,5 @@ delete it afterwards.
 - The relay sets no time limit on a call. If the server accepts a call and never answers,
   your client decides how long to wait.
 
-CI runs this example with the latest release and with the current code, for MCP 2025-11-25
-and 2026-07-28. It has not been tried against a hosted service.
+CI runs this example, with the package, on Linux with the latest release and with the current
+code, for MCP 2025-11-25 and 2026-07-28. It has not been tried against a hosted service.

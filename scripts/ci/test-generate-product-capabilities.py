@@ -247,6 +247,26 @@ class ProductCapabilityGeneratorTests(unittest.TestCase):
             capabilities["published-release-golden-path"]["protocol_versions"], expected
         )
 
+    def test_incident_package_lists_the_protocol_versions_its_tests_run(self) -> None:
+        # 2024-11-05 and 2026-07-28: crates/assay-cli/tests/evidence_prepare_incident_package_cli.rs.
+        # 2025-11-25 and 2026-07-28: `packages` in scripts/ci/mcp-client-canary/remote.mjs, with the
+        # latest release and the current source. No test makes a package from a 2025-06-18 session.
+        manifest = json.loads(
+            (REPO_ROOT / "docs/data/product-capabilities.v0.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        capabilities = {entry["id"]: entry for entry in manifest["capabilities"]}
+        self.assertEqual(
+            capabilities["wrap-session-offline-verified-incident-package"][
+                "protocol_versions"
+            ],
+            [
+                {"protocol": "mcp", "version": version, "transport": "stdio"}
+                for version in ("2024-11-05", "2025-11-25", "2026-07-28")
+            ],
+        )
+
     def test_released_stdio_recording_matches_the_download_receipt(self) -> None:
         root = REPO_ROOT / "docs/experiments/published-mcp-server-v8.2.0"
         receipt_path = REPO_ROOT / "crates/assay-mcp-server/tests/fixtures/published-stdio-v8.2.0/receipt.json"

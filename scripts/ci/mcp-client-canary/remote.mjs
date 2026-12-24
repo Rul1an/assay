@@ -159,14 +159,120 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
     } finally { await remote.stop(); }
   }
 
-  // The README's demo prints what the README shows, with this binary first on PATH.
+  const readme = fs.readFileSync(path.join(staged, 'README.md'), 'utf8');
+  const documented = (pattern) => [...readme.matchAll(pattern)].map((m) => m[1].split(' '));
+
+  // Makes and checks a package with the two commands the README shows. The checking happens in a
+  // directory that holds nothing but the package, like at the person who receives it. With `refusal`
+  // the log must yield no package, for that reason.
+  function packaged(bin, label, log, { token, refusal } = {}) {
+    const [prepare, verify, ...more] = documented(/^assay (evidence .*)$/gm);
+    if (!verify || more.length) {
+      failures.push(`${label}: the README must show one command that makes a package and one that checks it`);
+      return;
+    }
+    const run = (args, cwd) => {
+      const { status, stdout, stderr } = spawnSync(bin.path, args, { cwd, encoding: 'utf8', timeout: 20000 });
+      let report = {};
+      try { report = JSON.parse(stdout); } catch { /* reported below as a missing outcome */ }
+      return { status, outcome: report.outcome, reason: report.reason, units: report.counts?.units,
+        sha256: report.artifact_sha256, printed: stdout + stderr };
+    };
+    const sender = scratch('package');
+    fs.writeFileSync(path.join(sender, 'decisions.ndjson'), log);
+    const made = run(prepare, sender);
+    const file = path.join(sender, 'incident.tar');
+    if (refusal || !fs.existsSync(file)) {
+      expect(failures, label, refusal && made.status === 2 && made.reason === refusal && !fs.existsSync(file),
+        `expected ${refusal ?? 'a package in incident.tar'}, got ${JSON.stringify(made)}`);
+      return;
+    }
+    const bytes = fs.readFileSync(file);
+    const check = (content) => {
+      const receiver = scratch('package');
+      fs.writeFileSync(path.join(receiver, 'incident.tar'), content);
+      return run(verify, receiver);
+    };
+    const checked = check(bytes);
+    const units = log.trim().split('\n').length;
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    for (const [who, got] of [['made', made], ['checked', checked]]) {
+      expect(failures, label, got.status === 0 && got.outcome === 'package_verified' && got.units === units && got.sha256 === sha256,
+        `${who}: expected a verified package ${sha256} with ${units} decisions, got ${JSON.stringify(got)}`);
+      expect(failures, label, token === undefined || !got.printed.includes(token), `${who}: the report shows the token`);
+    }
+    const at = bytes.indexOf(log);
+    expect(failures, label, at > 0, 'the package does not hold the decision log byte for byte');
+    expect(failures, label, token === undefined || !bytes.includes(token), 'the package holds the token');
+    const changed = Buffer.from(bytes);
+    changed[Math.max(at, 0)] ^= 1;
+    const refused = check(changed);
+    expect(failures, label, refused.status === 2 && refused.outcome === 'package_refused',
+      `a changed package must be refused, got ${JSON.stringify(refused)}`);
+  }
+
+  // What the README says about packages, for the decision log of each protocol version and for one
+  // log that holds both sessions, as a client configured with a fixed log path leaves behind.
+  async function packages(bin) {
+    const label = `${bin.label}: remote-server/package`;
+    const token = newToken();
+    const remote = await startRemote(staged, token);
+    const logs = {};
+    try {
+      for (const mode of Object.keys(WIRE)) {
+        const dir = scratch('remote');
+        fs.writeFileSync(path.join(dir, 'policy.yaml'), policy);
+        const s = await through(remote, token, { assay: bin.path, mode, dir });
+        negotiated(failures, `${label}/${mode}`, s, mode);
+        await s.call(ALLOWED);
+        await s.call(DENIED, NOTE);
+        rowsAre(failures, `${label}/${mode}`, await s.close(),
+          [`${ALLOWED} allow E_TOOL_UNCONSTRAINED`, `${DENIED} deny P_TOOL_NOT_ALLOWED`]);
+        logs[mode] = fs.readFileSync(path.join(dir, 'decisions.ndjson'), 'utf8');
+      }
+    } finally { await remote.stop(); }
+    for (const mode of Object.keys(WIRE)) packaged(bin, `${label}/${mode}`, logs[mode], { token });
+    const both = logs.legacy + logs.auto;
+    packaged(bin, `${label}/two sessions`, both, { token });
+    // Two limits the README names. A package does not show that its log is the original one, and a
+    // log can name only one address.
+    const shortened = both.split('\n').filter((line) => !line.includes(DENIED)).join('\n');
+    packaged(bin, `${label}/a log without its refused calls`, shortened, { token });
+    const elsewhere = logs.auto.replaceAll(remote.url, `${remote.url}/other`);
+    packaged(bin, `${label}/two addresses`, logs.legacy + elsewhere, { refusal: 'input_shape' });
+  }
+
+  // The README's demo prints what the README shows, with this binary first on PATH. With a file name
+  // it also keeps its decision log, never over an existing file, and that log makes a package.
   function demo(bin) {
-    const readme = fs.readFileSync(path.join(staged, 'README.md'), 'utf8');
+    const label = `${bin.label}: remote-server/demo`;
     const shown = [...readme.matchAll(/```text\n([\s\S]*?)```/g)].map((m) => m[1]);
-    const run = spawnSync(process.execPath, [path.join(staged, 'demo.mjs')], { encoding: 'utf8', timeout: 60000,
-      env: { ...process.env, PATH: `${path.dirname(bin.path)}${path.delimiter}${process.env.PATH}` } });
-    expect(failures, `${bin.label}: remote-server/demo`, run.status === 0 && shown.length === 1 && run.stdout === shown[0],
-      `exit ${run.status}, printed ${JSON.stringify(run.stdout)} ${run.stderr}, the README shows ${JSON.stringify(shown)}`);
+    const [plain, keep, ...more] = documented(/^node (demo\.mjs.*)$/gm);
+    if (!keep || more.length || shown.length !== 1) {
+      failures.push(`${label}: the README must show the demo without and with a file name, and its output once`);
+      return;
+    }
+    const dir = scratch('demo');
+    const run = ([script, ...args]) => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(staged, script), ...args], { cwd: dir, encoding: 'utf8', timeout: 60000,
+        env: { ...process.env, PATH: `${path.dirname(bin.path)}${path.delimiter}${process.env.PATH}` } });
+      return { status, stdout, stderr };
+    };
+    // The package command reads decisions.ndjson, so that is the file the demo has to leave.
+    for (const [args, files] of [[plain, ''], [keep, 'decisions.ndjson']]) {
+      const got = run(args);
+      expect(failures, label, got.status === 0 && got.stdout === shown[0],
+        `${args.join(' ')}: ${JSON.stringify(got)}, the README shows ${JSON.stringify(shown[0])}`);
+      const left = fs.readdirSync(dir).join();
+      expect(failures, label, left === files, `${args.join(' ')} must leave "${files}", it left "${left}"`);
+    }
+    const log = path.join(dir, 'decisions.ndjson');
+    if (!fs.existsSync(log)) return; // reported just above
+    const kept = fs.readFileSync(log, 'utf8');
+    packaged(bin, `${label}/package`, kept);
+    const again = run(keep);
+    expect(failures, label, again.status !== 0 && again.stderr.includes('EEXIST') && fs.readFileSync(log, 'utf8') === kept,
+      `the demo must not replace an existing file: ${JSON.stringify(again)}`);
   }
 
   // What the relay does on its own: the controls, and the failures that do not involve a policy.
@@ -280,5 +386,5 @@ export function remoteCases({ staged, failures, session, expect, negotiated, row
     }
   }
 
-  return { guarded, pinned, gone, demo, relayAlone, orderAndCancel, refusals };
+  return { guarded, pinned, gone, packages, demo, relayAlone, orderAndCancel, refusals };
 }
