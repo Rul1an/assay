@@ -139,14 +139,14 @@ fn discover_shows_a_configured_server_without_its_arguments() {
             "control-characters-in-command",
             "no\x1b[31mde".to_owned(),
             json!([]),
-            r"no\u{1b}[31mde".to_owned(),
+            r#""no\u{1b}[31mde""#.to_owned(),
             json!([]),
         ),
         (
             "only-control-characters-in-command",
             "\x1b[31m".to_owned(),
             json!([]),
-            r"\u{1b}[31m".to_owned(),
+            r#""\u{1b}[31m""#.to_owned(),
             json!([]),
         ),
         (
@@ -154,6 +154,13 @@ fn discover_shows_a_configured_server_without_its_arguments() {
             r"C:\tools\server.exe".to_owned(),
             json!([]),
             r"C:\tools\server.exe".to_owned(),
+            json!([]),
+        ),
+        (
+            "quotes-and-letters-in-command",
+            r#"d'été-"日本""#.to_owned(),
+            json!([]),
+            r#"d'été-"日本""#.to_owned(),
             json!([]),
         ),
         // A space does not say whether a path or an argument follows, so the rest is left out.
@@ -286,19 +293,23 @@ fn a_command_line_given_as_the_program_is_cut_after_its_first_word() {
                 format!("./no-such-program\n{SECRET}"),
                 format!("./no-such-program {NOT_SHOWN}"),
             ),
-            // What controls a terminal is escaped, not removed: without it the name of another
-            // program could be left.
+            // What controls a terminal or cannot be seen is escaped, not removed: without it the name
+            // of another program could be left.
             (
                 "./no\x1b[31m-such\x1b]0;title\x07\u{9b}-program".to_owned(),
-                r"./no\u{1b}[31m-such\u{1b}]0;title\u{7}\u{9b}-program".to_owned(),
+                r#""./no\u{1b}[31m-such\u{1b}]0;title\u{7}\u{9b}-program""#.to_owned(),
             ),
             (
                 "./no-such\u{202e}-program".to_owned(),
-                r"./no-such\u{202e}-program".to_owned(),
+                r#""./no-such\u{202e}-program""#.to_owned(),
+            ),
+            (
+                "./no-such\u{200b}-program\u{fe0f}".to_owned(),
+                r#""./no-such\u{200b}-program\u{fe0f}""#.to_owned(),
             ),
             (
                 format!("\x1b[31m {SECRET}"),
-                format!(r"\u{{1b}}[31m {NOT_SHOWN}"),
+                format!(r#""\u{{1b}}[31m" {NOT_SHOWN}"#),
             ),
         ] {
             let run = assay()

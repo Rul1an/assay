@@ -34,7 +34,9 @@ key, and a marker stands where something was left out:
 
 At most the first word of `command` and `cmdline` is shown, so a program path with a space is cut
 short. When the text starts with a value, as in `TOKEN=value npx`, only the marker is shown.
-A first word with a character that controls a terminal is shown escaped, as in `no\u{1b}[31mde`.
+A first word is shown in quotes and escaped, as in `"no\u{1b}[31mde"`, when it holds a character
+that is not printable, such as a terminal control or a zero-width space, or that combines with the
+character before it.
 Environment variables are listed by name, without their values. Assay 9.1.0 and earlier print the
 arguments in both documents.
 
