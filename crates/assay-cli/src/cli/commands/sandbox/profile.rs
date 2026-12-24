@@ -47,7 +47,7 @@ pub(super) fn maybe_profile_finish(
     let evidence_profile = report.to_evidence_profile(&evidence_profile_name, &run_id);
     crate::cli::commands::profile_types::save_profile(&evidence_profile, &evidence_profile_path)?;
 
-    // Optionally emit the observed effects as a canonical evidence bundle
+    // Optionally emit what the run recorded as a canonical evidence bundle
     // (consumable by `assay evidence lint` / `diff`). `--bundle` requires
     // `--profile`, enforced by clap, so the report exists here.
     if let Some(bundle_path) = args.bundle.as_ref() {
@@ -57,7 +57,7 @@ pub(super) fn maybe_profile_finish(
         }
     }
 
-    // Optionally emit the observed tool effects as OTel GenAI execute_tool spans
+    // Optionally emit what the run recorded as OTel GenAI execute_tool spans
     // (semconv JSONL) carrying the claim-class outcome. `--otel-jsonl` requires
     // `--profile`, enforced by clap.
     if let Some(otel_path) = args.otel_jsonl.as_ref() {

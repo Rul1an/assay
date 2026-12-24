@@ -219,7 +219,7 @@ Backend: Landlock (Containment)
 
 ### Audit (Degraded)
 
-Logging only, no blocking. Used when policy has conflicts:
+No blocking, and no log of what the command did. Used when policy has conflicts:
 
 ```
 Backend: Landlock (Audit)

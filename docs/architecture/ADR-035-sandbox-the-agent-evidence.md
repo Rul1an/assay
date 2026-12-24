@@ -18,6 +18,12 @@ observed effects (filesystem operations, executed programs, counters, containmen
 degradations) with a deterministic `sandbox_<sha256-prefix>` run id, plus a suggested
 policy and a human report.
 
+> **Correction (2026-12-25).** No released version records filesystem operations, and the only
+> program recorded is the one that `assay sandbox` starts. Landlock restricts access; it does not
+> report it. The record below is therefore narrower than this ADR says. In Assay 4.0.0 to 9.1.0 the
+> bundle also claimed `observed` coverage for files and commands; later versions say `absent` and
+> `partial`. Observing effects needs an observer, which is a new decision.
+
 ## Decision
 
 Document and support running a coding agent under `assay sandbox -- <agent command>`

@@ -816,8 +816,8 @@ check_explicit_glob_and_pin_filter() {
     || die "docs must name globstar for explicit bundles"
   grep -Fq 'omit `bundles` instead' "${doc_path}" \
     || die "docs must tell readers to omit bundles for recursive default"
-  grep -Fq "attests the sandbox command's observed effects, not that a test suite" "${doc_path}" \
-    || die "docs dry-run recipe must qualify observed-effects-only (not suite pass)"
+  grep -Fq "attests which program the sandbox started, not its effects and not that a test suite" "${doc_path}" \
+    || die "docs dry-run recipe must say started-program-only (not effects, not suite pass)"
 
   local glob_scratch capture_default capture_star mock_action run_body pg_runner child_presence
   glob_scratch="$(mktemp -d "${TMPDIR:-/tmp}/2802-glob-depth.XXXXXX")"
@@ -2322,7 +2322,7 @@ path.write_text(text.replace(old, "", 1), encoding="utf-8")
 PY
 expect_red_fixture "docs-globstar-paragraph-deleted"
 
-# Docs: delete observed-effects dry-run qualification
+# Docs: delete the started-program-only dry-run qualification
 seed_fixture_scratch
 python3 - "${SCRATCH}/fixture/github-action.md" <<'PY'
 from pathlib import Path
@@ -2330,7 +2330,7 @@ import sys
 path = Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 old = (
-    "\nThat recipe attests the sandbox command's observed effects, not that a test suite\n"
+    "\nThat recipe attests which program the sandbox started, not its effects and not that a test suite\n"
     "passed.\n"
 )
 if old not in text:
