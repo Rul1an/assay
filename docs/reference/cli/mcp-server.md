@@ -21,6 +21,25 @@ spellings remain available as hidden compatibility shims and print a
 deprecation warning to stderr. Their stdout, exit codes, artifacts, and output
 formats remain unchanged.
 
+### What `assay mcp discover` shows of a command
+
+Arguments can hold a token, so `discover` leaves them out. The JSON and YAML documents keep every
+key, and a marker stands where something was left out:
+
+| Field | Value |
+|-------|-------|
+| `transport.args` | `["(arguments not shown)"]`, or `[]` for a server without arguments |
+| `transport.command` | `npx`, or `npx (arguments not shown)` when the whole command line is in this field |
+| `source.cmdline` | `node (arguments not shown)` for a running process with arguments |
+
+Only the first word of `command` and `cmdline` is shown, so a program path with a space is cut
+short. Environment variables are listed by name, without their values. Assay 9.1.0 and earlier
+print the arguments in both documents.
+
+To compare servers between two scans, use `assay mcp inventory`. It gives a digest of the command
+and of the arguments, and the names of credential flags. A digest does not hide an argument that
+is easy to guess.
+
 ---
 
 ## 2) `assay mcp wrap` (CLI)

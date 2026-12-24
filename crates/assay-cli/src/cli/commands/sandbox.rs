@@ -214,7 +214,8 @@ pub async fn run(args: SandboxArgs) -> anyhow::Result<i32> {
             "Rules:   FS(allow:{} deny:{}) NET(allow:{} deny:{})",
             fs_allow, fs_deny, net_allow, net_deny
         );
-        eprintln!("Command: {:?}", args.command);
+        let shown = super::command_line::shown(&args.command[0], args.command.len() > 1);
+        eprintln!("Command: {shown}");
         eprintln!("PID:     {}", std::process::id());
         if let Some(wd) = &args.workdir {
             eprintln!("Workdir: {}", wd.display());

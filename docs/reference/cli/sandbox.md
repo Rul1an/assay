@@ -323,10 +323,15 @@ Backend: Landlock (Containment)
   Net:   audit (kernel < 6.7)
   Env:   scrubbed (42 passed, 7 removed)
 Policy:  my-policy.yaml
+Command: ./mcp-server (arguments not shown)
 Workdir: /home/user/project
 Tmp:     /tmp/assay-1000-12345
 ──────────────────
 ```
+
+Arguments can hold a token, so the banner names only the program. Assay 9.1.0 and earlier print
+the arguments too. The report that `--profile` writes and the bundle that `--bundle` writes still
+hold the full command.
 
 ### Degraded Mode
 
