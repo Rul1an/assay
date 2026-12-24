@@ -120,8 +120,8 @@ runs.
 
 The digest covers command-line strings, not executable contents, PATH resolution,
 working directory, environment or remote identity. Argument plaintext is omitted from
-this artifact, but hashing does not hide guessable arguments; existing stderr behavior
-is unchanged. Context is neither tool-execution proof nor a completeness claim, and it
+this artifact and from the line `wrap` prints when it starts the server, but hashing does
+not hide guessable arguments. Context is neither tool-execution proof nor a completeness claim, and it
 does not bind individual decisions in shared logs. `tool_pins` still cover definitions
 and labels, not server implementations. See the [payload contract](../../architecture/ADR-006-Evidence-Contract.md#payload-assay-mcp-session-context).
 

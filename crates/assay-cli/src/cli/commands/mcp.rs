@@ -213,7 +213,13 @@ async fn cmd_wrap(args: McpWrapArgs) -> anyhow::Result<i32> {
         eprintln!("[assay] DRY RUN MODE: No actions will be blocked.");
     }
 
-    eprintln!("[assay] wrapping command: {} {:?}", cmd, cmd_args);
+    // Arguments can hold a token, and an MCP client can keep this stream in a log file.
+    let arguments = if cmd_args.is_empty() {
+        ""
+    } else {
+        " (arguments not shown)"
+    };
+    eprintln!("[assay] wrapping command: {cmd}{arguments}");
 
     // Spawn proxy
     let proxy = McpProxy::spawn(cmd, cmd_args, policy, config)?;
