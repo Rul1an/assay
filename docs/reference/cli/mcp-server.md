@@ -21,6 +21,40 @@ spellings remain available as hidden compatibility shims and print a
 deprecation warning to stderr. Their stdout, exit codes, artifacts, and output
 formats remain unchanged.
 
+### What `assay mcp discover` shows of a command
+
+Arguments can hold a token, so `discover` leaves them out. The JSON and YAML documents keep every
+key, and a marker stands where something was left out:
+
+| Field | Value |
+|-------|-------|
+| `transport.args` | `["(arguments not shown)"]`, or `[]` for a server without arguments |
+| `transport.command` | `npx`, or `npx (arguments not shown)` when the whole command line is in this field |
+| `source.cmdline` | `node (arguments not shown)` for a running process with arguments |
+
+At most the first word of `command` and `cmdline` is shown, so a program path with a space is cut
+short. When the text starts with a value, as in `TOKEN=value npx`, only the marker is shown.
+A first word is shown in quotes and escaped, as in `"no\u{1b}[31mde"`, when it holds a character
+that is not printable, such as a terminal control or a zero-width space, or that combines with the
+character before it.
+Environment variables are listed by name, without their values. Assay 9.1.0 and earlier print the
+arguments in both documents.
+
+To compare servers between two scans, use `assay mcp inventory`. It gives digests instead of the
+text:
+
+| Server | `command_digest` | `args_digest` |
+|--------|------------------|---------------|
+| From a config file | The `command` field | The `args` field |
+| Running process | The whole command line, arguments included | An empty list, so always the same |
+
+A digest does not hide an argument that is easy to guess.
+
+For a server from a config file, `credential_indicators` names the environment variables and the
+flags that look like a credential, such as `API_TOKEN` and `--token`. The flags come from a fixed
+list, which does not have `--access-token`, for example. For a running process the list is always
+empty. So an empty list does not mean that the arguments hold no credential.
+
 ---
 
 ## 2) `assay mcp wrap` (CLI)

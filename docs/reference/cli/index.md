@@ -177,7 +177,7 @@ assay mcp wrap --policy assay.yaml -- <real-mcp-command> [args...]
 # Dry-run mode
 assay mcp wrap --policy assay.yaml --dry-run -- <real-mcp-command> [args...]
 
-# Discover local MCP servers
+# Discover local MCP servers (arguments are not shown)
 assay mcp discover --format json
 
 # Review and explicitly promote one complete observed tool manifest
