@@ -62,7 +62,7 @@ Proof identities are checked for shape offline; this generator does not fetch th
 
 ## `wrap-session-offline-verified-incident-package`
 
-- Protocol versions: mcp 2024-11-05 over stdio
+- Protocol versions: mcp 2024-11-05 over stdio, mcp 2025-11-25 over stdio, mcp 2026-07-28 over stdio
 - Profile versions: None declared
 - Non-claims: Not a count of all calls., Not completeness of capture., Not proof of what the server did., An allow is not proof a human accepted., No freshness claim; validity is judged against context.as_of, not the wall clock.
 

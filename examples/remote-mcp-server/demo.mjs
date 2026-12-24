@@ -1,5 +1,6 @@
 // The same two calls to the stand-in remote server, first straight through the relay and then with
 // Assay in front of it. Needs `assay` on PATH. No account, key or network.
+// Usage: node demo.mjs [new file that keeps the decision log]
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -40,6 +41,7 @@ async function run(title, wrap) {
     if (wrap) {
       const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line).data);
       console.log(`the decision log says: ${rows.map((row) => `${row.tool} ${row.decision}`).join(', ')}`);
+      if (process.argv[2]) fs.copyFileSync(log, process.argv[2], fs.constants.COPYFILE_EXCL);
     }
   } finally {
     server.kill();

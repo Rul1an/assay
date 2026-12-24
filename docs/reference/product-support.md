@@ -80,7 +80,7 @@ On Unix, a decision log from assay mcp wrap plus an agreed ContextInput become a
 - Maturity: `experimental`
 - Introduced: `6.21.0`
 - Platforms: darwin-aarch64, darwin-x86_64, linux-aarch64, linux-x86_64
-- Protocol versions: mcp 2024-11-05 over stdio
+- Protocol versions: mcp 2024-11-05 over stdio, mcp 2025-11-25 over stdio, mcp 2026-07-28 over stdio
 - Profile versions: None declared
 - Enforcement points: cli
 - Limitations: Unix only; prepare-incident-package -h names Unix, and the non-Unix build exits 2 before admission., Available in v6.21.0 Unix archives; v6.20.0 archives do not include prepare-incident-package., Proxy-only wrap sessions leave all five surface observation grades unknown., Server asks are kept only with --request-receipts-out. The v6.22.0 prepare --request-receipts option retains the whole sidecar as context; no new joins or completeness claim.

@@ -311,6 +311,7 @@ async function main() {
       await remote.pinned(bin, mode, identity);
       await remote.gone(bin, mode);
     }
+    await remote.packages(bin);
     remote.demo(bin);
   }
   for (const failure of failures) console.log(`FAIL ${failure}`);

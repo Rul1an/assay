@@ -284,7 +284,9 @@
       "introduced_release": "6.21.0",
       "target_release": null,
       "protocol_versions": [
-        {"protocol": "mcp", "version": "2024-11-05", "transport": "stdio"}
+        {"protocol": "mcp", "version": "2024-11-05", "transport": "stdio"},
+        {"protocol": "mcp", "version": "2025-11-25", "transport": "stdio"},
+        {"protocol": "mcp", "version": "2026-07-28", "transport": "stdio"}
       ],
       "profile_versions": [],
       "platforms": [
