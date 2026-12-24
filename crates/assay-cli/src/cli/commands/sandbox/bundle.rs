@@ -6,6 +6,7 @@
 //! lint` / `diff`. The run id is the deterministic profile run id; event
 //! timestamps reflect emission time, matching the receipt-importer convention.
 
+use crate::cli::commands::command_line;
 use crate::profile::events::FsOp;
 use crate::profile::ProfileReport;
 use anyhow::Context;
@@ -37,9 +38,17 @@ pub(super) fn emit_bundle(
     let agg = &report.agg;
     let mut events: Vec<EvidenceEvent> = Vec::new();
 
-    // Summary event: command and aggregate counts.
+    // Summary event: command and aggregate counts. Arguments can hold a token, so the event names
+    // the program only. The digest keeps runs with other arguments apart: without it their events
+    // can be equal, and then so are their `run_root`, bundle id and store key.
+    let (program, arguments) = command.split_first().context("no command to record")?;
+    let mut shown = vec![command_line::shown(program, false)];
+    if !arguments.is_empty() {
+        shown.push(command_line::ARGUMENTS_NOT_SHOWN.to_owned());
+    }
     let summary = serde_json::json!({
-        "command": command,
+        "command": shown,
+        "args_digest": assay_canonical::content_id(&arguments).context("digest the arguments")?,
         "counters": agg.counters,
         "notes": agg.notes,
         "fs_count": agg.fs.len(),

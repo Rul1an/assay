@@ -329,9 +329,17 @@ Tmp:     /tmp/assay-1000-12345
 ──────────────────
 ```
 
-Arguments can hold a token, so the banner names only the program. A program path with a space is
-cut after its first word. Assay 9.1.0 and earlier print the arguments too. The report that
-`--profile` writes and the bundle that `--bundle` writes still hold the full command.
+Arguments can hold a token, so the banner and the report that `--profile` writes name only the
+program. A program path with a space is cut after its first word. Assay 9.1.0 and earlier show the
+arguments in both.
+
+The bundle that `--bundle` writes does not hold the arguments either. Its `assay.sandbox.summary`
+event shows the program in `command` as the banner does, and holds a digest of the arguments in
+`args_digest`, the same digest that `assay mcp inventory` gives. So two runs with other arguments
+still give different bundles. The digest does not hide an argument that is easy to guess, and neither
+does the run id, which is also computed from the full command. In a bundle from Assay 9.1.0 or
+earlier, `command` holds every argument. See the
+[payload](../../architecture/ADR-006-Evidence-Contract.md#payload-assay-sandbox-summary).
 
 ### Degraded Mode
 
