@@ -22,13 +22,13 @@ fn write_inventory(path: &std::path::Path, contents: String) -> anyhow::Result<(
 /// reads the document with a closed reader, and an empty `args` still means that there were none.
 fn hide_arguments(server: &mut DiscoveredServer) {
     if let Transport::Stdio { command, args } = &mut server.transport {
-        *command = command_line::shown_line(command);
+        *command = command_line::shown(command, false);
         if !args.is_empty() {
             *args = vec![command_line::ARGUMENTS_NOT_SHOWN.to_owned()];
         }
     }
     if let DiscoverySource::RunningProcess { cmdline, .. } = &mut server.source {
-        *cmdline = command_line::shown_line(cmdline);
+        *cmdline = command_line::shown(cmdline, false);
     }
 }
 

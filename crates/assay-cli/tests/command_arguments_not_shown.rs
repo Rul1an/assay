@@ -234,3 +234,39 @@ fn the_sandbox_banner_shows_the_command_without_its_arguments() {
         assert!(!stderr.contains(SECRET), "stderr: {stderr}");
     }
 }
+
+/// A command line in quotes is one word for the shell, so all of it arrives as the program.
+#[test]
+fn a_command_line_given_as_the_program_is_cut_after_its_first_word() {
+    let dir = TempDir::new().unwrap();
+    let policy = "version: '2.0'\nname: one-word\ntools:\n  allow: [read]\n";
+    fs::write(dir.path().join("policy.yaml"), policy).unwrap();
+    let wrap = &["mcp", "wrap", "--policy", "policy.yaml", "--"][..];
+    for (command, line) in [
+        (&["sandbox", "--"][..], "Command: "),
+        (wrap, "[assay] wrapping command: "),
+    ] {
+        for (program, shown) in [
+            (
+                format!("./no-such-program --token={SECRET}"),
+                format!("./no-such-program {NOT_SHOWN}"),
+            ),
+            (format!("API_TOKEN={SECRET}"), NOT_SHOWN.to_owned()),
+            (format!(" {SECRET}"), NOT_SHOWN.to_owned()),
+        ] {
+            let run = assay()
+                .current_dir(dir.path())
+                .args(command)
+                .arg(&program)
+                .output()
+                .unwrap();
+            assert!(!run.status.success(), "{program:?} started");
+            let stderr = String::from_utf8_lossy(&run.stderr);
+            assert!(
+                stderr.contains(&format!("{line}{shown}\n")),
+                "stderr: {stderr}"
+            );
+            assert!(!stderr.contains(SECRET), "stderr: {stderr}");
+        }
+    }
+}

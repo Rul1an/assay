@@ -4,25 +4,20 @@
 /// Stands where arguments were left out.
 pub(crate) const ARGUMENTS_NOT_SHOWN: &str = "(arguments not shown)";
 
-/// The program, with a note when it has arguments.
+/// The program, with a note when anything was left out.
+///
+/// `program` can hold a whole command line: quoted in a shell, written that way in a client's
+/// config, or joined by the process scan. Nothing marks where its program ends, so only the first
+/// word is shown. A path with a space is cut short, and an argument never shows.
 pub(crate) fn shown(program: &str, has_arguments: bool) -> String {
-    if has_arguments {
-        format!("{program} {ARGUMENTS_NOT_SHOWN}")
+    let word = program.split(char::is_whitespace).next().unwrap_or("");
+    // `TOKEN=value program` starts with a value. An empty first word names nothing, and the next
+    // word can be an argument.
+    if word.contains('=') || (word.is_empty() && !program.is_empty()) {
+        ARGUMENTS_NOT_SHOWN.to_owned()
+    } else if has_arguments || word != program {
+        format!("{word} {ARGUMENTS_NOT_SHOWN}")
     } else {
-        program.to_owned()
+        word.to_owned()
     }
-}
-
-/// The same for a command line in one string, where nothing marks the end of the program. Only the
-/// first word is shown, so a program path with a space is cut short and never runs into an argument.
-pub(crate) fn shown_line(line: &str) -> String {
-    let (program, has_arguments) = match line.split_once(char::is_whitespace) {
-        Some((program, _)) => (program, true),
-        None => (line, false),
-    };
-    // `TOKEN=value program` starts with a value.
-    if program.contains('=') {
-        return ARGUMENTS_NOT_SHOWN.to_owned();
-    }
-    shown(program, has_arguments)
 }

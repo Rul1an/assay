@@ -32,9 +32,10 @@ key, and a marker stands where something was left out:
 | `transport.command` | `npx`, or `npx (arguments not shown)` when the whole command line is in this field |
 | `source.cmdline` | `node (arguments not shown)` for a running process with arguments |
 
-Only the first word of `command` and `cmdline` is shown, so a program path with a space is cut
-short. Environment variables are listed by name, without their values. Assay 9.1.0 and earlier
-print the arguments in both documents.
+At most the first word of `command` and `cmdline` is shown, so a program path with a space is cut
+short. When the text starts with a value, as in `TOKEN=value npx`, only the marker is shown.
+Environment variables are listed by name, without their values. Assay 9.1.0 and earlier print the
+arguments in both documents.
 
 To compare servers between two scans, use `assay mcp inventory`. It gives a digest of the command
 and of the arguments, and the names of credential flags. A digest does not hide an argument that
