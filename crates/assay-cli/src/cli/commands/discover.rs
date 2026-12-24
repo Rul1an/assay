@@ -1,8 +1,9 @@
+use super::command_line;
 use crate::cli::args::{DiscoverArgs, DiscoverFormat};
 use assay_core::discovery::{
     config_files::scan_config_files,
     processes::scan_processes,
-    types::{HostInfo, Inventory, InventorySummary},
+    types::{DiscoveredServer, DiscoverySource, HostInfo, Inventory, InventorySummary, Transport},
 };
 use std::path::PathBuf;
 use sysinfo::System;
@@ -15,6 +16,20 @@ fn write_inventory(path: &std::path::Path, contents: String) -> anyhow::Result<(
         "inventory exceeds the {MAX_INVENTORY_BYTES}-byte limit"
     );
     Ok(std::fs::write(path, contents)?)
+}
+
+/// Leaves the arguments out of what `discover` writes. Every key stays, because `assay mcp kill`
+/// reads the document with a closed reader, and an empty `args` still means that there were none.
+fn hide_arguments(server: &mut DiscoveredServer) {
+    if let Transport::Stdio { command, args } = &mut server.transport {
+        *command = command_line::shown(command, false);
+        if !args.is_empty() {
+            *args = vec![command_line::ARGUMENTS_NOT_SHOWN.to_owned()];
+        }
+    }
+    if let DiscoverySource::RunningProcess { cmdline, .. } = &mut server.source {
+        *cmdline = command_line::shown(cmdline, false);
+    }
 }
 
 pub async fn run(args: DiscoverArgs) -> anyhow::Result<i32> {
@@ -75,6 +90,8 @@ pub async fn run(args: DiscoverArgs) -> anyhow::Result<i32> {
             }
         }
     }
+
+    servers.iter_mut().for_each(hide_arguments);
 
     let host_info = HostInfo {
         hostname: System::host_name().unwrap_or_else(|| "unknown".to_string()),

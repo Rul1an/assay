@@ -7,6 +7,7 @@ pub(crate) mod replay;
 pub mod trace;
 
 pub(crate) mod ci;
+pub(crate) mod command_line;
 pub mod config_path;
 pub mod coverage;
 pub mod demo;

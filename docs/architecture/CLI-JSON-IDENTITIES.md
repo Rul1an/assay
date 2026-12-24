@@ -230,7 +230,7 @@ skill_supply_chain_cdx | crates/assay-cli/src/cli/commands/evidence/project_skil
 | `session_state_window` | string `session_state_window_v1` + `report_version` | (b) | closed schema, validated on emit |
 | `sim_run_report` | none | (d) | `assay sim run --report`; **not** the soak report |
 | `baseline_diff` | none | (d) | `assay baseline check --format json` prints `BaselineDiff` |
-| `discover_inventory` | none | (d) | `assay mcp discover --format json`; **not** `assay.mcp_server_inventory.v0` |
+| `discover_inventory` | none | (d) | `assay mcp discover --format json`; names each program and leaves its arguments out; **not** `assay.mcp_server_inventory.v0` |
 | `trust_basis_generate` | none | (d) | `assay trust-basis generate` writes canonical JSON; the `assert` report is a separate, named document |
 | `soak_report` | string `soak-report-v1` + `report_version` | (b) | closed schema, validated on emit |
 | `aee_landlock_seal` | DSSE payload type `application/vnd.assay.aee-landlock-seal.v1+json` | (g) | `assay sandbox --aee-seal`; foreign envelope, not an `assay.*` document identity |
