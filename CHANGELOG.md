@@ -28,13 +28,14 @@ All notable changes to this project will be documented in this file.
   `assay sandbox --profile` writes names only the program too. If you put a token in the arguments
   with 9.1.0 or earlier, look for it in the documents, reports and logs you kept.
 - The bundle that `assay sandbox --bundle` writes no longer holds the arguments of the command. In the
-  `assay.sandbox.summary` event, `command` stays an array of strings and holds the program, followed by
-  `(arguments not shown)` when there were arguments. A new optional field, `args_digest`, holds the
-  digest that `assay mcp inventory` gives for the same arguments. So runs with other arguments still
-  give different bundles, and `assay evidence diff` and `assay evidence push` still tell them apart.
-  The digest does not hide an argument that is easy to guess, and neither does the run id. Compared
-  with a bundle from 9.1.0 or earlier, `assay evidence diff` reports the summary event as changed. If
-  you shared such a bundle and the arguments held a token, replace the token.
+  `assay.sandbox.summary` event, `command` stays an array of strings: the program as the banner shows
+  it, then `(arguments not shown)` when there were arguments. A new optional field, `args_digest`,
+  holds the digest that `assay mcp inventory` gives for the same arguments. So runs with other
+  arguments still give different bundles, and `assay evidence diff` and `assay evidence push` still
+  tell them apart. The digest does not hide an argument that is easy to guess, and neither does the
+  run id. Compared with a bundle from 9.1.0 or earlier, `assay evidence diff` reports the summary
+  event as changed. If you shared such a bundle and the arguments held a token, revoke that token and
+  use a new one.
 - `assay mcp wrap` and `assay sandbox` also show at most the first word when the whole command line
   is in quotes, as in `assay sandbox -- "node server.js"`. When that word holds a character that is
   not printable, such as a terminal control or a zero-width space, it is shown in quotes and

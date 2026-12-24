@@ -334,11 +334,11 @@ program. A program path with a space is cut after its first word. Assay 9.1.0 an
 arguments in both.
 
 The bundle that `--bundle` writes does not hold the arguments either. Its `assay.sandbox.summary`
-event names the program in `command` and holds a digest of the arguments in `args_digest`, the same
-digest that `assay mcp inventory` gives. So two runs with other arguments still give different
-bundles. The digest does not hide an argument that is easy to guess, and neither does the run id,
-which is also computed from the full command. In a bundle from Assay 9.1.0 or earlier, `command`
-holds every argument. See the
+event shows the program in `command` as the banner does, and holds a digest of the arguments in
+`args_digest`, the same digest that `assay mcp inventory` gives. So two runs with other arguments
+still give different bundles. The digest does not hide an argument that is easy to guess, and neither
+does the run id, which is also computed from the full command. In a bundle from Assay 9.1.0 or
+earlier, `command` holds every argument. See the
 [payload](../../architecture/ADR-006-Evidence-Contract.md#payload-assay-sandbox-summary).
 
 ### Degraded Mode
