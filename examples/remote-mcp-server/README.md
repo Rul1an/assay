@@ -154,4 +154,9 @@ two addresses is refused with `input_shape`.
   your client decides how long to wait.
 
 CI runs this example, with the package, on Linux with the latest release and with the current
-code, for MCP 2025-11-25 and 2026-07-28. It has not been tried against a hosted service.
+code, for MCP 2025-11-25 and 2026-07-28. That uses the stand-in server.
+
+On 24 December 2026 the relay and the package were also tried by hand, once, against two hosted
+servers that need no token: Microsoft Learn and Cloudflare's documentation server. Both worked
+with both protocol versions, with Assay 9.1.0 on macOS. A hosted server that needs a token has
+not been tried.
