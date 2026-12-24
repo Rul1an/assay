@@ -115,6 +115,13 @@ fn discover_shows_a_configured_server_without_its_arguments() {
             json!([]),
         ),
         (
+            "space-after-the-program",
+            "node ".to_owned(),
+            json!([]),
+            "node".to_owned(),
+            json!([]),
+        ),
+        (
             "whole-line-in-command",
             format!("npx -y server {token}"),
             json!([]),

@@ -10,6 +10,8 @@ pub(crate) const ARGUMENTS_NOT_SHOWN: &str = "(arguments not shown)";
 /// config, or joined by the process scan. Nothing marks where its program ends, so only the first
 /// word is shown. A path with a space is cut short, and an argument never shows.
 pub(crate) fn shown(program: &str, has_arguments: bool) -> String {
+    // Space at the end is not an argument.
+    let program = program.trim_end();
     let word = program.split(char::is_whitespace).next().unwrap_or("");
     // `TOKEN=value program` starts with a value. An empty first word names nothing, and the next
     // word can be an argument.

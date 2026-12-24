@@ -23,10 +23,10 @@ All notable changes to this project will be documented in this file.
   they list, and `assay sandbox` no longer prints the arguments of the command it runs. Every key of
   the documents stays: `args` holds `(arguments not shown)`, or stays empty for a server without
   arguments, and `command` and `cmdline` show at most the first word. A script that used the
-  arguments has to read them from the client's config file, or from the system for a running
-  process. `assay mcp inventory` gives digests to compare. The report that `assay sandbox --profile`
-  writes and the bundle that `--bundle` writes still hold the full command. If you put a token in
-  the arguments with 9.1.0 or earlier, look for it in the documents and logs you kept.
+  arguments has to read them from the client's config file, or with a tool such as `ps` for a
+  running process. `assay mcp inventory` gives digests to compare. The report that `assay sandbox
+  --profile` writes and the bundle that `--bundle` writes still hold the full command. If you put a
+  token in the arguments with 9.1.0 or earlier, look for it in the documents and logs you kept.
 - `assay mcp wrap` and `assay sandbox` also show at most the first word when the whole command line
   is in quotes, as in `assay sandbox -- "node server.js"`.
 
