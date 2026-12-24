@@ -34,7 +34,7 @@ key, and a marker stands where something was left out:
 
 At most the first word of `command` and `cmdline` is shown, so a program path with a space is cut
 short. When the text starts with a value, as in `TOKEN=value npx`, only the marker is shown.
-Control characters in that word are removed or replaced.
+A first word with a character that controls a terminal is shown escaped, as in `no\u{1b}[31mde`.
 Environment variables are listed by name, without their values. Assay 9.1.0 and earlier print the
 arguments in both documents.
 
@@ -46,9 +46,12 @@ text:
 | From a config file | The `command` field | The `args` field |
 | Running process | The whole command line, arguments included | An empty list, so always the same |
 
-A digest does not hide an argument that is easy to guess. `credential_indicators` names flags such
-as `--token` and `--api-key` from a fixed list, and only for a server from a config file. An empty
-list does not mean that the arguments hold no credential.
+A digest does not hide an argument that is easy to guess.
+
+For a server from a config file, `credential_indicators` names the environment variables and the
+flags that look like a credential, such as `API_TOKEN` and `--token`. The flags come from a fixed
+list, which does not have `--access-token`, for example. For a running process the list is always
+empty. So an empty list does not mean that the arguments hold no credential.
 
 ---
 

@@ -28,8 +28,8 @@ All notable changes to this project will be documented in this file.
   that `--profile` writes and the bundle that `--bundle` writes still hold the full command. If you
   put a token in the arguments with 9.1.0 or earlier, look for it in the documents and logs you kept.
 - `assay mcp wrap` and `assay sandbox` also show at most the first word when the whole command line
-  is in quotes, as in `assay sandbox -- "node server.js"`. Control characters in that word are
-  removed or replaced, in `assay mcp discover` too.
+  is in quotes, as in `assay sandbox -- "node server.js"`. When that word holds a
+  character that controls a terminal, it is shown escaped, in `assay mcp discover` too.
 
 ### Fixed
 
