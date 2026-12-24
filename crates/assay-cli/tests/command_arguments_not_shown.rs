@@ -1,5 +1,7 @@
 //! A command's arguments can hold a token. `assay mcp discover`, the banner of `assay sandbox` and the
-//! report that its `--profile` writes name the program and say that the arguments are not shown.
+//! report and bundle that it writes name the program and say that the arguments are not shown.
+#[cfg(unix)]
+use assay_evidence::bundle::BundleReader;
 use assert_cmd::Command;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
@@ -307,6 +309,80 @@ fn the_sandbox_report_shows_the_command_without_its_arguments() {
             assert!(!text.contains(SECRET), "{}: {text}", path.display());
         }
     }
+}
+
+/// The `args_digest` that `assay mcp inventory` gives for a server with these arguments.
+#[cfg(unix)]
+fn inventory_args_digest(args: &[&str]) -> Value {
+    let home = TempDir::new().unwrap();
+    let dir = home.path().join(".config/claude");
+    fs::create_dir_all(&dir).unwrap();
+    let config = json!({"mcpServers": {"same-arguments": {"command": "echo", "args": args}}});
+    fs::write(dir.join("claude_desktop_config.json"), config.to_string()).unwrap();
+    let run = assay()
+        .env("HOME", home.path())
+        .args(["mcp", "inventory"])
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{:?}", run.status);
+    let document: Value = serde_json::from_slice(&run.stdout).unwrap();
+    let rows = document["servers"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row["server_id"] == "claude_desktop-same-arguments");
+    row.expect("the configured server")["args_digest"].clone()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_sandbox_bundle_holds_a_digest_instead_of_the_arguments() {
+    let dir = TempDir::new().unwrap();
+    let mut run_roots = std::collections::BTreeSet::new();
+    let cases = [
+        (&[SECRET][..], json!(["echo", NOT_SHOWN])),
+        (&["other"][..], json!(["echo", NOT_SHOWN])),
+        // One argument with a space is not two arguments.
+        (&["a b"][..], json!(["echo", NOT_SHOWN])),
+        (&["a", "b"][..], json!(["echo", NOT_SHOWN])),
+        (&[][..], json!(["echo"])),
+    ];
+    for (index, (args, command)) in cases.iter().enumerate() {
+        let bundle = dir.path().join(format!("{index}.tar.gz"));
+        let run = assay()
+            .args(["sandbox", "--profile"])
+            .arg(dir.path().join("p.yaml"))
+            .arg("--bundle")
+            .arg(&bundle)
+            .args(["--", "echo"])
+            .args(*args)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{:?}", run.status);
+        // The command prints its arguments, which shows that they arrived.
+        let stdout = String::from_utf8(run.stdout).unwrap();
+        assert_eq!(stdout, format!("{}\n", args.join(" ")));
+
+        let reader = BundleReader::open(fs::File::open(&bundle).unwrap()).unwrap();
+        let events = reader.events_vec().unwrap();
+        // The manifest and every event, not only the summary.
+        let text = format!(
+            "{} {}",
+            serde_json::to_string(reader.manifest()).unwrap(),
+            serde_json::to_string(&events).unwrap()
+        );
+        assert!(!text.contains(SECRET), "{text}");
+        let summary = events
+            .iter()
+            .find(|event| event.type_ == "assay.sandbox.summary")
+            .unwrap();
+        assert_eq!(&summary.payload["command"], command, "{args:?}");
+        let digest = &summary.payload["args_digest"];
+        assert_eq!(digest, &inventory_args_digest(args), "{args:?}");
+        assert!(digest.as_str().unwrap().starts_with("sha256:"), "{digest}");
+        run_roots.insert(reader.run_root().to_owned());
+    }
+    // `run_root` is the bundle id and the store key. Runs with other arguments must not share it.
+    assert_eq!(run_roots.len(), cases.len(), "{run_roots:?}");
 }
 
 /// A command line in quotes is one word for the shell, so all of it arrives as the program.

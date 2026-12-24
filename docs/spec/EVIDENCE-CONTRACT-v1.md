@@ -97,6 +97,7 @@ This table lists event types for Assay Evidence Spec v1.x (bundle schema_version
 | assay.mandate.used.v1 | stable | Mandate used lifecycle | SPEC-Mandate-v1 | mandate events tests |
 | assay.mandate.revoked.v1 | stable | Mandate revoked lifecycle | SPEC-Mandate-v1 | mandate events tests |
 | assay.sandbox.degraded | stable | Operational integrity | [ADR-006 §3.C](../architecture/ADR-006-Evidence-Contract.md#payload-assay-sandbox-degraded) | verify_strict_test::test_sandbox_degraded_stable_payload_conformance |
+| assay.sandbox.summary | experimental | Command and counts of one `assay sandbox --bundle` run | [ADR-006 §3](../architecture/ADR-006-Evidence-Contract.md#payload-assay-sandbox-summary) | assay-cli::command_arguments_not_shown::the_sandbox_bundle_holds_a_digest_instead_of_the_arguments (producer payload and bundle verification) |
 | assay.receipt.promptfoo.assertion_component.v1 | experimental | Promptfoo CLI JSONL assertion component receipt | [PLAN-P31 §5-§6](../architecture/PLAN-P31-PROMPTFOO-JSONL-COMPONENT-RESULT-RECEIPT-IMPORT-2026q2.md#5-receipt-v1-thesis) | promptfoo_jsonl::tests::import_writes_verifiable_bundle_without_raw_payloads |
 | assay.receipt.mastra.score_event.v1 | experimental | Mastra ScoreEvent-derived score receipt | [PLAN-P14c §6](../architecture/PLAN-P14C-MASTRA-SCOREEVENT-RECEIPT-IMPORT-2026q2.md#6-v1-receipt-payload) | mastra_score_event::tests::import_writes_verifiable_score_event_bundle |
 | assay.receipt.openfeature.evaluation_details.v1 | experimental | OpenFeature boolean EvaluationDetails decision receipt | [PLAN-P41 §5-§6](../architecture/PLAN-P41-OPENFEATURE-EVALUATION-DETAILS-DECISION-RECEIPT-IMPORT-2026q2.md#5-receipt-v1-thesis) | openfeature_details::tests::import_writes_verifiable_boolean_decision_bundle |
@@ -160,6 +161,7 @@ These IDs are stable; if a test is renamed, maintain a compatibility alias (e.g.
 | 1                        | 2026-04| Added optional atomic `tool_definition_*` fields on stable `assay.tool.decision` payloads for P56b bounded MCP `tools/list` tool-definition digest visibility; this is additive, visibility-only, and does not add tool safety, signature, signer, registry, or implementation-truth claims. |
 | 1 | 2026-10-20 | Added stable `assay.mcp.session.context.v1` for opt-in startup context in a separate file. Existing decision-log and payload meanings are unchanged. |
 | 1 | 2026-11-30 | Clarified that unknown `manifest.json` keys fall under §4's unknown-field rule: verify accepts them, and the reference implementation names them as unverified in `verify` and `show`. No bundle is accepted or refused differently. |
+| 1 | 2026-12-24 | Registered `assay.sandbox.summary`, which `assay sandbox --bundle` already wrote, as experimental. Its `command` no longer holds arguments, as ADR-006 §2 asks. The new optional `args_digest` keeps runs with other arguments apart. |
 
 ## 8. Normative checklist (summary)
 

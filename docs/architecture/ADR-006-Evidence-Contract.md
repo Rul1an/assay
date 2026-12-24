@@ -204,6 +204,39 @@ became effective, and execution continued.
 `degradation_mode` is currently `audit_fallback`. `component` is currently
 `landlock`. `detail` is optional and must be redacted operator context.
 
+<a id="payload-assay-sandbox-summary"></a>
+#### Sandbox run summary: `assay.sandbox.summary`
+Records the command and the aggregate counts of one `assay sandbox --bundle` run.
+```json
+{
+  "command": ["node", "(arguments not shown)"],
+  "args_digest": "sha256:<64 lowercase hexadecimal digits>",
+  "counters": {},
+  "notes": [],
+  "fs_count": 0,
+  "exec_count": 1,
+  "degradation_count": 0
+}
+```
+
+`command` is an array of strings. The first names the program by the rule of the
+`assay sandbox` banner: the first word of what was started, followed by
+`(arguments not shown)` when that leaves something out, and escaped when it holds a
+character that is not printable. A first word with `=` in it is left out too. The second
+string is there only when the program got arguments, and always reads
+`(arguments not shown)`. Up to Assay 9.1.0 the array held the program and every argument.
+
+`args_digest` is optional. It is `sha256:` followed by the SHA-256 of the RFC 8785 JCS
+form of the array of arguments after the program, in order. Without arguments that is
+the digest of `[]`. A missing `args_digest` means that the producer did not state it, not
+that there were no arguments. The digest has no key and does not hide an argument that is
+easy to guess. `assay mcp inventory` gives the same digest under the same name. The
+`args_digest` of a tool decision record is another value: a keyed HMAC, which starts with
+`hmac-sha256:`.
+
+`counters` maps names to integers and `notes` is an array of strings. The three counts are
+the number of filesystem entries, programs and degradations that the bundle holds.
+
 <a id="payload-assay-fs-access"></a>
 #### D. `assay.fs.access` (Activity Log)
 Records filesystem activity with generalized paths. In observed mode, payloads
