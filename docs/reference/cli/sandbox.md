@@ -329,9 +329,9 @@ Tmp:     /tmp/assay-1000-12345
 ──────────────────
 ```
 
-Arguments can hold a token, so the banner names only the program. A program path with a space is
-cut after its first word. Assay 9.1.0 and earlier print the arguments too. The report that
-`--profile` writes and the bundle that `--bundle` writes still hold the full command.
+Arguments can hold a token, so the banner and the report that `--profile` writes name only the
+program. A program path with a space is cut after its first word. Assay 9.1.0 and earlier show the
+arguments in both. The bundle that `--bundle` writes still holds the full command.
 
 ### Degraded Mode
 

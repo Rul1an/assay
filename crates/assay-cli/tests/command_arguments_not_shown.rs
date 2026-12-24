@@ -1,5 +1,5 @@
-//! A command's arguments can hold a token. `assay mcp discover` and the banner of `assay sandbox`
-//! name the program and say that the arguments are not shown.
+//! A command's arguments can hold a token. `assay mcp discover`, the banner of `assay sandbox` and the
+//! report that its `--profile` writes name the program and say that the arguments are not shown.
 use assert_cmd::Command;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
@@ -267,6 +267,45 @@ fn the_sandbox_banner_shows_the_command_without_its_arguments() {
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(stderr.contains(&shown), "stderr: {stderr}");
         assert!(!stderr.contains(SECRET), "stderr: {stderr}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_sandbox_report_shows_the_command_without_its_arguments() {
+    for (command, stdout, shown) in [
+        (
+            &["echo", SECRET][..],
+            format!("{SECRET}\n"),
+            format!("- **Command**: echo {NOT_SHOWN}\n"),
+        ),
+        (
+            &["echo"][..],
+            "\n".to_owned(),
+            "- **Command**: echo\n".to_owned(),
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let run = assay()
+            .args(["sandbox", "--profile"])
+            .arg(dir.path().join("p.yaml"))
+            .arg("--")
+            .args(command)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{:?}", run.status);
+        // The command prints its argument, which shows that the argument arrived.
+        assert_eq!(String::from_utf8_lossy(&run.stdout), stdout);
+        let report = fs::read_to_string(dir.path().join("p.yaml.report.md")).unwrap();
+        assert!(report.contains(&shown), "report: {report}");
+        // `--profile` writes the suggestion, the evidence profile and the report.
+        let files: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(files.len(), 3, "{files:?}");
+        for file in files {
+            let path = file.unwrap().path();
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(!text.contains(SECRET), "{}: {text}", path.display());
+        }
     }
 }
 
