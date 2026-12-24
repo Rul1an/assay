@@ -34,12 +34,21 @@ key, and a marker stands where something was left out:
 
 At most the first word of `command` and `cmdline` is shown, so a program path with a space is cut
 short. When the text starts with a value, as in `TOKEN=value npx`, only the marker is shown.
+Control characters in that word are removed or replaced.
 Environment variables are listed by name, without their values. Assay 9.1.0 and earlier print the
 arguments in both documents.
 
-To compare servers between two scans, use `assay mcp inventory`. It gives a digest of the command
-and of the arguments, and the names of credential flags. A digest does not hide an argument that
-is easy to guess.
+To compare servers between two scans, use `assay mcp inventory`. It gives digests instead of the
+text:
+
+| Server | `command_digest` | `args_digest` |
+|--------|------------------|---------------|
+| From a config file | The `command` field | The `args` field |
+| Running process | The whole command line, arguments included | An empty list, so always the same |
+
+A digest does not hide an argument that is easy to guess. `credential_indicators` names flags such
+as `--token` and `--api-key` from a fixed list, and only for a server from a config file. An empty
+list does not mean that the arguments hold no credential.
 
 ---
 

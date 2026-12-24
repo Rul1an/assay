@@ -135,6 +135,13 @@ fn discover_shows_a_configured_server_without_its_arguments() {
             NOT_SHOWN.to_owned(),
             json!([]),
         ),
+        (
+            "control-characters-in-command",
+            "no\x1b[31mde".to_owned(),
+            json!([]),
+            "node".to_owned(),
+            json!([]),
+        ),
         // A space does not say whether a path or an argument follows, so the rest is left out.
         (
             "path-with-a-space",
@@ -260,6 +267,17 @@ fn a_command_line_given_as_the_program_is_cut_after_its_first_word() {
             ),
             (format!("API_TOKEN={SECRET}"), NOT_SHOWN.to_owned()),
             (format!(" {SECRET}"), NOT_SHOWN.to_owned()),
+            // The first word ends at the line break, before control characters are replaced.
+            (
+                format!("./no-such-program\n{SECRET}"),
+                format!("./no-such-program {NOT_SHOWN}"),
+            ),
+            // The name itself cannot color, rename or reorder the terminal.
+            (
+                "./no\x1b[31m-such\x1b]0;title\x07\u{9b}\u{202e}-program".to_owned(),
+                "./no-such\u{fffd}\u{fffd}-program".to_owned(),
+            ),
+            (format!("\x1b[31m {SECRET}"), NOT_SHOWN.to_owned()),
         ] {
             let run = assay()
                 .current_dir(dir.path())
