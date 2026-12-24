@@ -135,9 +135,12 @@ Stderr from that wrap (exit 0) on this tree:
 
 ```text
 [assay] loading policy from examples/mcp-quickstart/policy.yaml
-[assay] wrapping command: python3 ["-u", "examples/mcp-quickstart/mock_server.py"]
+[assay] wrapping command: python3 (arguments not shown)
 [assay] ALLOW read_file
 ```
+
+Arguments can hold a token, so `wrap` names only the program. Assay 9.1.0 and
+earlier print the arguments too.
 
 The decision log holds one `assay.tool.decision` CloudEvent for `read_file`
 with `decision` `allow`. That allow is a policy decision on the call that
