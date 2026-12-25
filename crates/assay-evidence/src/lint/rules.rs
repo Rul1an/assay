@@ -143,7 +143,7 @@ pub static RULES: &[RuleDefinition] = &[
     RuleDefinition {
         id: "ASSAY-W003",
         default_severity: Severity::Warn,
-        description: "Event flagged as containing secrets but secrets flag is false",
+        description: "Subject appears to contain a secret but contains_secrets flag is false",
         help_uri: Some(lint_help_uri!("assay-w003")),
         tags: &["security", "secrets"],
         security_severity: Some("6.5"),

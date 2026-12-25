@@ -32,7 +32,9 @@ const DEFAULT_NON_CLAIMS: &[&str] = &[
 /// Declared network policy for the coding-agent run.
 ///
 /// This is deliberately non-optional: a high-blast-radius surface cannot be omitted from a reviewable
-/// coding-agent evidence pack.
+/// coding-agent evidence pack. There is no value for "not declared". `assay sandbox` does not record
+/// its policy in the pack and writes `Allowed` for every run, so `Allowed` does not say that a policy
+/// allowed network access.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CodingAgentNetworkPolicy {

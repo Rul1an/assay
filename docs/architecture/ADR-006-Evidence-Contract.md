@@ -312,6 +312,12 @@ looked. `declared_scope` can also hold the optional string `expected_test_comman
 `partial` after a containment degradation, although nothing watched files and only the started
 program was known. Read those two values in such a bundle as `absent` and `partial`.
 
+`assay sandbox --bundle` does not copy its policy into `declared_scope`. Whatever `--policy` and
+`--enforce-net` say, `network` is `allowed`, `allowed_files` and `allowed_mcp_tools` are empty and
+`authorized` is `false`. Read these four as "not declared". v0 has no such value for `network`, and
+`denied` would claim a restriction that the pack cannot back. What a run with `--enforce-net`
+enforced is in the file that `--enforcement-health` writes.
+
 <a id="payload-assay-fs-access"></a>
 #### D. `assay.fs.access` (Activity Log)
 Records filesystem activity with generalized paths. In observed mode, payloads
