@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [9.2.0] - 2026-12-26
+
 ### Added
 
 - `assay evidence correlate-scripts` (experimental) now adds `earlier_equal_sequence` to every
@@ -11,6 +13,9 @@ All notable changes to this project will be documented in this file.
   A script that sends one write twice is visible without printing its arguments. An equal
   request does not prove that a tool ran twice or that an effect was duplicated.
   See [request and decision receipts](docs/guides/request-decision-receipts.md).
+- Three examples in the repository: [Assay in front of a remote MCP server](examples/remote-mcp-server/README.md)
+  with a small relay, [a Code Mode replay](examples/code-mode-replay/README.md) that checks offline which
+  write the policy denied, and [a Goose Code Mode script that runs twice](examples/goose-code-mode/README.md).
 
 ### Changed
 
@@ -43,6 +48,13 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- The install script no longer needs `unzip` on Windows. It opens the archive with PowerShell, after
+  the checksum was verified, and refuses when PowerShell is missing. With 9.1.0 it stopped with
+  `unzip is required for Windows installation.` on machines without `unzip`, such as the newer GitHub
+  Windows runners.
+- Authorizing a mandate no longer reports `transaction_ref_match: true` when nothing was compared. The
+  field is `true` only after a comparison that matched, and it is absent when there was none. Which
+  calls are allowed did not change.
 - The command that `assay evidence lint` prints under a finding now works. In 9.1.0 it worked only for
   a rule of the default pack `cicd-starter`. `--explain` did not know the built-in rules (`ASSAY-W001`
   and the others), and for a rule of any other pack the command left out `--pack`. Both ended in
