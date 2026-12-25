@@ -37,6 +37,10 @@ report prints no command when it cannot show one that works: when the path or th
 control character, when the path starts with `-`, and on Windows when the path starts with `@` or
 when quotes are needed, because `cmd` and PowerShell read those in different ways.
 
+When two packs with the same name and version hold the same rule, the definition of the last pack
+runs, and that is the one the command explains. Lint prints a warning when this happens. A
+compliance pack in such a pair is refused, with exit code `2` by lint and `3` by `--explain`.
+
 The command loads the pack again. Run it from the directory where you ran the lint. If a pack file
 has changed since then, the command explains the rule as it is now.
 

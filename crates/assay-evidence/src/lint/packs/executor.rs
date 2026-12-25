@@ -5,24 +5,47 @@
 
 use super::checks::{run_check, CheckContext};
 use super::loader::{LoadedPack, PackError};
-use super::schema::PackKind;
+use super::schema::{PackKind, PackRule};
 use crate::bundle::writer::Manifest;
 use crate::lint::{LintFinding, SkippedRule};
 use crate::types::EvidenceEvent;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+
+/// The definition that counts for each canonical rule ID, as its place in `packs` and its place in
+/// the rules of that pack. When packs hold the same rule, the last one wins (SPEC-Pack-Engine-v1,
+/// "Collision Policy"). A pack that is named again with the same digest replaces nothing, so it keeps
+/// its first place.
+///
+/// This is the one answer to that question: what runs, what describes a finding and what a user is
+/// told about it must be the same definition. It does not refuse a collision with a compliance pack;
+/// [`PackExecutor::new`] does.
+pub fn effective_rules(packs: &[LoadedPack]) -> HashMap<String, (usize, usize)> {
+    let mut effective: HashMap<String, (usize, usize)> = HashMap::new();
+    for (pack_at, pack) in packs.iter().enumerate() {
+        for (rule_at, rule) in pack.definition.rules.iter().enumerate() {
+            let canonical_id = pack.canonical_rule_id(&rule.id);
+            let named_again = effective
+                .get(&canonical_id)
+                .is_some_and(|&(earlier, _)| packs[earlier].digest == pack.digest);
+            if !named_again {
+                effective.insert(canonical_id, (pack_at, rule_at));
+            }
+        }
+    }
+    effective
+}
 
 /// Pack executor that runs checks from multiple packs.
 pub struct PackExecutor {
     /// Loaded packs.
     packs: Vec<LoadedPack>,
-    /// Deduplicated rule IDs (canonical format).
-    rule_ids: HashSet<String>,
+    /// What [`effective_rules`] says about `packs`.
+    effective: HashMap<String, (usize, usize)>,
 }
 
 impl PackExecutor {
     /// Create a new pack executor, validating collision policy.
     pub fn new(packs: Vec<LoadedPack>) -> Result<Self, PackError> {
-        let mut rule_ids = HashSet::new();
         let mut canonical_to_pack: HashMap<String, (&str, PackKind)> = HashMap::new();
 
         for pack in &packs {
@@ -51,20 +74,36 @@ impl PackExecutor {
                     );
                 }
 
-                canonical_to_pack.insert(
-                    canonical_id.clone(),
-                    (&pack.definition.name, pack.definition.kind),
-                );
-                rule_ids.insert(canonical_id);
+                canonical_to_pack
+                    .insert(canonical_id, (&pack.definition.name, pack.definition.kind));
             }
         }
 
-        Ok(Self { packs, rule_ids })
+        let effective = effective_rules(&packs);
+        Ok(Self { packs, effective })
+    }
+
+    /// The rules that run, in pack order, each with its pack and its canonical ID.
+    fn rules(&self) -> impl Iterator<Item = (&LoadedPack, &PackRule, String)> {
+        self.packs
+            .iter()
+            .enumerate()
+            .flat_map(move |(pack_at, pack)| {
+                let rules = pack.definition.rules.iter().enumerate();
+                rules.filter_map(move |(rule_at, rule)| {
+                    let canonical_id = pack.canonical_rule_id(&rule.id);
+                    (self.effective.get(&canonical_id) == Some(&(pack_at, rule_at))).then_some((
+                        pack,
+                        rule,
+                        canonical_id,
+                    ))
+                })
+            })
     }
 
     /// Get the number of unique rules across all packs.
     pub fn rule_count(&self) -> usize {
-        self.rule_ids.len()
+        self.effective.len()
     }
 
     /// Get all loaded packs.
@@ -107,8 +146,8 @@ impl PackExecutor {
 
     /// [`Self::execute`], also returning the rules the engine skipped, in execution order.
     ///
-    /// A skip is recorded only for a rule that actually ran into it: a rule left out by the
-    /// canonical-ID dedupe below never ran, so it is neither a finding nor a skip.
+    /// A skip is recorded only for a rule that actually ran into it: a definition that a later pack
+    /// replaced never ran, so it is neither a finding nor a skip.
     pub(crate) fn execute_reporting(
         &self,
         events: &[EvidenceEvent],
@@ -117,9 +156,8 @@ impl PackExecutor {
     ) -> (Vec<LintFinding>, Vec<SkippedRule>) {
         let mut findings = Vec::new();
         let mut skipped = Vec::new();
-        let mut seen_canonical_ids = HashSet::new();
 
-        for pack in &self.packs {
+        for (pack, rule, canonical_id) in self.rules() {
             let ctx = CheckContext {
                 events,
                 manifest,
@@ -130,25 +168,15 @@ impl PackExecutor {
                 pack_kind: pack.definition.kind,
             };
 
-            for rule in &pack.definition.rules {
-                let canonical_id = pack.canonical_rule_id(&rule.id);
-
-                // Dedupe within same execution (same canonical ID = run once)
-                if seen_canonical_ids.contains(&canonical_id) {
-                    continue;
-                }
-                seen_canonical_ids.insert(canonical_id.clone());
-
-                let outcome = run_check(rule, &ctx);
-                if let Some(finding) = outcome.result.finding {
-                    findings.push(finding);
-                }
-                if let Some(reason) = outcome.skipped {
-                    skipped.push(SkippedRule {
-                        rule_id: canonical_id,
-                        reason,
-                    });
-                }
+            let outcome = run_check(rule, &ctx);
+            if let Some(finding) = outcome.result.finding {
+                findings.push(finding);
+            }
+            if let Some(reason) = outcome.skipped {
+                skipped.push(SkippedRule {
+                    rule_id: canonical_id,
+                    reason,
+                });
             }
         }
 
@@ -261,36 +289,32 @@ impl PackExecutor {
         let packs: Vec<PackInfo> = self.packs.iter().map(PackInfo::from).collect();
         let disclaimer = self.combined_disclaimer();
 
-        // Collect rule metadata from all packs
+        // Collect the metadata of the rules that run
         let mut rule_metadata = std::collections::HashMap::new();
-        for pack in &self.packs {
-            for rule in &pack.definition.rules {
-                let canonical_id = pack.canonical_rule_id(&rule.id);
+        for (pack, rule, canonical_id) in self.rules() {
+            // Generate help_markdown if not provided
+            let help_markdown = rule.help_markdown.clone().unwrap_or_else(|| {
+                generate_help_markdown(
+                    &rule.id,
+                    &rule.description,
+                    rule.article_ref.as_deref(),
+                    pack.definition.disclaimer.as_deref(),
+                )
+            });
 
-                // Generate help_markdown if not provided
-                let help_markdown = rule.help_markdown.clone().unwrap_or_else(|| {
-                    generate_help_markdown(
-                        &rule.id,
-                        &rule.description,
-                        rule.article_ref.as_deref(),
-                        pack.definition.disclaimer.as_deref(),
-                    )
-                });
+            // Generate full description
+            let full_description = rule.description.clone();
 
-                // Generate full description
-                let full_description = rule.description.clone();
-
-                rule_metadata.insert(
-                    canonical_id,
-                    PackRuleMetadata {
-                        description: rule.description.clone(),
-                        full_description,
-                        help_markdown,
-                        help_uri: pack.definition.source_url.clone(),
-                        article_ref: rule.article_ref.clone(),
-                    },
-                );
-            }
+            rule_metadata.insert(
+                canonical_id,
+                PackRuleMetadata {
+                    description: rule.description.clone(),
+                    full_description,
+                    help_markdown,
+                    help_uri: pack.definition.source_url.clone(),
+                    article_ref: rule.article_ref.clone(),
+                },
+            );
         }
 
         // Determine anchor file

@@ -97,7 +97,10 @@ nobody looked, and `commands` is `partial`, because only the started program is 
 bundle cannot support a claim that no file was changed. Bundles from Assay 4.0.0 to 9.1.0 say
 `observed` for `files` and `commands`, or `partial` after a containment degradation. Nothing
 watched files in those versions either: do not read an empty `files_changed` in them as "no file
-was changed". A matching
+was changed". The `declared_scope` of the pack does not hold your policy: `network` is always
+`allowed`, also with `--enforce-net`. To record what was enforced for TCP connects, run with
+`--enforce --enforce-net --enforcement-health <file>`, with a new file for each run: a run that falls
+back to audit does not write it and leaves an older file in place. A matching
 Assay-Harness recipe, gate, and report over this bundle is tracked next (see ADR-035
 and ADR-051).
 
