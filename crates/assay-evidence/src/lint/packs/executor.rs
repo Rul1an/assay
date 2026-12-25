@@ -13,16 +13,23 @@ use std::collections::HashMap;
 
 /// The definition that counts for each canonical rule ID, as its place in `packs` and its place in
 /// the rules of that pack. When packs hold the same rule, the last one wins (SPEC-Pack-Engine-v1,
-/// "Collision Policy").
+/// "Collision Policy"). A pack that is named again with the same digest replaces nothing, so it keeps
+/// its first place.
 ///
 /// This is the one answer to that question: what runs, what describes a finding and what a user is
 /// told about it must be the same definition. It does not refuse a collision with a compliance pack;
 /// [`PackExecutor::new`] does.
 pub fn effective_rules(packs: &[LoadedPack]) -> HashMap<String, (usize, usize)> {
-    let mut effective = HashMap::new();
+    let mut effective: HashMap<String, (usize, usize)> = HashMap::new();
     for (pack_at, pack) in packs.iter().enumerate() {
         for (rule_at, rule) in pack.definition.rules.iter().enumerate() {
-            effective.insert(pack.canonical_rule_id(&rule.id), (pack_at, rule_at));
+            let canonical_id = pack.canonical_rule_id(&rule.id);
+            let named_again = effective
+                .get(&canonical_id)
+                .is_some_and(|&(earlier, _)| packs[earlier].digest == pack.digest);
+            if !named_again {
+                effective.insert(canonical_id, (pack_at, rule_at));
+            }
         }
     }
     effective

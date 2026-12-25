@@ -315,8 +315,10 @@ program was known. Read those two values in such a bundle as `absent` and `parti
 `assay sandbox --bundle` does not copy its policy into `declared_scope`. Whatever `--policy` and
 `--enforce-net` say, `network` is `allowed`, `allowed_files` and `allowed_mcp_tools` are empty and
 `authorized` is `false`. Read these four as "not declared". v0 has no such value for `network`, and
-`denied` would claim a restriction that the pack cannot back. What a run with `--enforce-net`
-enforced is in the file that `--enforcement-health` writes.
+`denied` would claim a restriction that the pack cannot back. With `--enforce --enforce-net`,
+`--enforcement-health <file>` writes what was enforced for TCP connects, and only for those. A run
+that falls back to audit does not write the file and says so on stderr. It does not remove an older
+file at that path either, so use a new path for each run.
 
 <a id="payload-assay-fs-access"></a>
 #### D. `assay.fs.access` (Activity Log)

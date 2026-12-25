@@ -345,6 +345,44 @@ fn lint_says_that_a_later_pack_replaced_a_rule() {
     }
 }
 
+/// The engine refuses a second definition of a rule in a compliance pack. None of the definitions
+/// runs then, so none is explained as the one that counts. The refusal repeats text of the pack.
+#[test]
+fn explain_refuses_the_packs_that_lint_refuses() {
+    let dir = workspace();
+    let id = "OWN-1\u{1b}[31m";
+    write_pack(dir.path(), "own.yaml", id);
+    let own = std::fs::read_to_string(dir.path().join("own.yaml")).expect("read pack");
+    let compliance = own.replace(
+        "\"kind\":\"security\"",
+        "\"kind\":\"compliance\",\"disclaimer\":\"test\"",
+    );
+    std::fs::write(dir.path().join("compliance.yaml"), compliance).expect("write pack");
+
+    // Control: each pack is explained when it is the only one.
+    let canonical = format!("own-pack@1.0.0:{id}");
+    for pack in ["own.yaml", "compliance.yaml"] {
+        let out = lint(dir.path(), &["--pack", pack, "--explain", id]);
+        assert_eq!(out.status.code(), Some(0), "{pack}: {}", stderr(&out));
+    }
+
+    for packs in ["own.yaml,compliance.yaml", "compliance.yaml,own.yaml"] {
+        let refused = lint(dir.path(), &[BUNDLE, "--pack", packs]);
+        assert_eq!(refused.status.code(), Some(2), "{}", stderr(&refused));
+        for rule in [id, &canonical] {
+            let out = lint(dir.path(), &["--pack", packs, "--explain", rule]);
+            assert_eq!(out.status.code(), Some(3), "{packs} {rule}: {out:?}");
+            assert_eq!(stdout(&out), "", "{packs} {rule}");
+            let refusal = stderr(&out);
+            assert!(
+                refusal.contains("Rule collision in compliance packs"),
+                "{refusal}"
+            );
+            assert!(!refusal.contains('\u{1b}'), "{refusal:?}");
+        }
+    }
+}
+
 /// The path is the user's and the rule id is the pack author's. Neither may end a word early or
 /// start a command of its own when a user pastes the hint.
 #[cfg(unix)]

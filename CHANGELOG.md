@@ -58,9 +58,10 @@ All notable changes to this project will be documented in this file.
   definition of the last one, as the pack engine specification says. Before, the first one ran while
   SARIF described the last one. So a changed copy after the original, as in
   `--pack cicd-starter,./my-cicd-starter.yaml`, had no effect. Lint now also prints a warning on
-  stderr when this happens. A compliance pack in such a pair is still refused. If you load two such
-  packs, the severity of a finding, and with it the exit code, can change. The same order applies to
-  `assay trust-basis` and `assay trust-card` with `--pack`; these print no warning.
+  stderr when this happens. A compliance pack in such a pair is still refused, and now `--explain`
+  refuses it too. If you load two such packs, the severity of a finding, and with it the exit code,
+  can change. The same order applies to `assay trust-basis` and `assay trust-card` with `--pack`;
+  these print no warning.
 - The description of the built-in rule `ASSAY-W003` in `--explain` and SARIF contradicted itself. It
   now says what the rule checks: the subject appears to hold a secret and `contains_secrets` is false.
 - The documentation now says how to read `declared_scope` in a bundle from `assay sandbox --bundle`.

@@ -16,6 +16,10 @@ use std::io::Cursor;
 /// `demo@1.0.0` with a rule per `(id, severity)`, which this bundle breaks. `from` ends up in the
 /// description, so a reader can tell the definitions apart.
 fn pack(from: &str, kind: &str, rules: &[(&str, &str)]) -> LoadedPack {
+    named_pack("demo", from, kind, rules)
+}
+
+fn named_pack(name: &str, from: &str, kind: &str, rules: &[(&str, &str)]) -> LoadedPack {
     let rules: Vec<_> = rules
         .iter()
         .map(|(id, severity)| {
@@ -28,7 +32,7 @@ fn pack(from: &str, kind: &str, rules: &[(&str, &str)]) -> LoadedPack {
         })
         .collect();
     let yaml = json!({
-        "name": "demo",
+        "name": name,
         "version": "1.0.0",
         "kind": kind,
         "description": from,
@@ -72,7 +76,7 @@ fn findings(packs: Vec<LoadedPack>) -> Vec<(String, Severity, String)> {
         .expect("rules");
     let pack_findings = result.report.findings.iter();
     pack_findings
-        .filter(|finding| finding.rule_id.starts_with("demo@"))
+        .filter(|finding| finding.rule_id.contains('@'))
         .map(|finding| {
             let described: Vec<_> = descriptors
                 .iter()
@@ -124,6 +128,25 @@ fn the_last_definition_of_a_rule_runs_and_is_described() {
         findings(vec![strict(), lenient(), strict()]),
         [found("R-1", Severity::Error, "strict")]
     );
+}
+
+/// A pack that is named twice is one pack. It keeps its first place: the order of the findings decides
+/// which of them `--max-results` leaves out.
+#[test]
+fn a_pack_that_is_named_twice_keeps_its_place() {
+    let demo = || pack("demo", "security", &[("R-1", "error")]);
+    let other = || named_pack("other", "other", "security", &[("R-1", "error")]);
+    let order = |packs| -> Vec<String> { findings(packs).into_iter().map(|(id, ..)| id).collect() };
+
+    // Control: the order of the packs is the order of the findings.
+    let demo_first = ["demo@1.0.0:R-1", "other@1.0.0:R-1"];
+    assert_eq!(order(vec![demo(), other()]), demo_first);
+    assert_eq!(
+        order(vec![other(), demo()]),
+        ["other@1.0.0:R-1", "demo@1.0.0:R-1"]
+    );
+
+    assert_eq!(order(vec![demo(), other(), demo()]), demo_first);
 }
 
 #[test]

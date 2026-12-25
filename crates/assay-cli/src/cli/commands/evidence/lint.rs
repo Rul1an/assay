@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use assay_evidence::lint::engine::{lint_bundle_with_options, LintOptions};
-use assay_evidence::lint::packs::executor::effective_rules;
+use assay_evidence::lint::packs::executor::{effective_rules, PackExecutor};
 use assay_evidence::lint::packs::{load_packs, LoadedPack};
 use assay_evidence::lint::rules::{RuleDefinition, RULES};
 use assay_evidence::lint::sarif::{to_sarif_with_options, SarifOptions};
@@ -82,6 +82,12 @@ pub fn cmd_lint(args: LintArgs) -> Result<i32> {
                 return Ok(3);
             }
         };
+        // Lint refuses some sets of packs. Nothing in such a set runs, so nothing in it is explained.
+        if let Err(e) = PackExecutor::new(packs.clone()) {
+            ReportLines::new(std::io::stderr().lock())
+                .line(format!("Pack loading failed: {}", e))?;
+            return Ok(3);
+        }
         return explain_rule(&packs, rule_ref);
     }
 
