@@ -43,6 +43,13 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- The command that `assay evidence lint` prints under a finding now works. In 9.1.0 it worked only for
+  a rule of the default pack `cicd-starter`. `--explain` did not know the built-in rules (`ASSAY-W001`
+  and the others), and for a rule of any other pack the command left out `--pack`. Both ended in
+  "not found in selected packs". The command now names the pack, and quotes a path or a rule id that a
+  shell would read in another way. When lint cannot print a command that works, for example because
+  the path or the rule id holds a control character, it prints none. `--explain` prints the severity,
+  the description and the help link of a built-in rule. The exit codes did not change.
 - The bundle that `assay sandbox --bundle` writes no longer claims that files and programs were
   watched. Nothing in Assay records which files a sandboxed command reads or writes, and only the
   program that the sandbox starts is known. Yet the coding-agent evidence pack said
