@@ -49,7 +49,11 @@ All notable changes to this project will be documented in this file.
   "not found in selected packs". The command now names the pack, and quotes a path or a rule id that a
   shell would read in another way. When lint cannot print a command that works, for example because
   the path or the rule id holds a control character, it prints none. `--explain` prints the severity,
-  the description and the help link of a built-in rule. The exit codes did not change.
+  the description and the help link of a built-in rule. The exit codes for linting a bundle did not
+  change.
+- `assay evidence lint --explain` no longer sends control characters from a pack to the terminal. The
+  id, the description, the reference and the help of a rule are the pack author's text, and they were
+  printed as they came. A tab in that text is now printed as four spaces.
 - The bundle that `assay sandbox --bundle` writes no longer claims that files and programs were
   watched. Nothing in Assay records which files a sandboxed command reads or writes, and only the
   program that the sandbox starts is known. Yet the coding-agent evidence pack said

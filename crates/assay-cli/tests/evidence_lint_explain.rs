@@ -11,7 +11,7 @@
 use assay_evidence::lint::packs::BUILTIN_PACKS;
 use assay_evidence::lint::rules::RULES;
 use assay_evidence::{BundleWriter, EvidenceEvent};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fs::File;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -35,7 +35,12 @@ fn workspace() -> TempDir {
 
 /// A pack with one rule that this bundle breaks.
 fn write_pack(dir: &Path, file: &str, rule_id: &str) {
-    let pack = json!({
+    write_pack_with(dir, file, rule_id, json!({}));
+}
+
+/// [`write_pack`], with `fields` set on the rule.
+fn write_pack_with(dir: &Path, file: &str, rule_id: &str, fields: Value) {
+    let mut pack = json!({
         "name": "own-pack",
         "version": "1.0.0",
         "kind": "security",
@@ -51,6 +56,9 @@ fn write_pack(dir: &Path, file: &str, rule_id: &str) {
             "check": { "type": "event_count", "min": 1 }
         }]
     });
+    for (name, value) in fields.as_object().expect("fields") {
+        pack["rules"][0][name] = value.clone();
+    }
     // JSON is YAML, and it quotes any rule id. YAML takes a C1 control only as an escape.
     let yaml: String = pack
         .to_string()
@@ -130,28 +138,33 @@ fn finding_rules(dir: &Path, pack: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// Give `hint` to a shell that finds this build as `assay`.
+/// The shells a user of this platform pastes a hint into.
 #[cfg(unix)]
-fn follow(dir: &Path, hint: &str) -> Output {
-    let bin = Path::new(ASSAY).parent().expect("the build directory");
-    let path = format!(
-        "{}:{}",
-        bin.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
-    run(
-        Command::new("/bin/sh").args(["-c", hint]).env("PATH", path),
-        dir,
-    )
+fn shells(line: &str) -> Vec<Command> {
+    let mut sh = Command::new("/bin/sh");
+    sh.args(["-c", line]);
+    vec![sh]
 }
 
-/// `cmd` and PowerShell quote in their own ways. The hints that need no quotes are held to the
-/// property here as well.
-#[cfg(not(unix))]
-fn follow(dir: &Path, hint: &str) -> Output {
-    let mut words = hint.split_whitespace();
-    assert_eq!(words.next(), Some("assay"), "{hint}");
-    run(Command::new(ASSAY).args(words), dir)
+#[cfg(windows)]
+fn shells(line: &str) -> Vec<Command> {
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/D", "/C", line]);
+    let mut powershell = Command::new("powershell");
+    powershell.args(["-NoProfile", "-NonInteractive", "-Command", line]);
+    vec![cmd, powershell]
+}
+
+/// Give `line` to each shell, with this build as `assay`.
+fn follow(dir: &Path, line: &str) -> Vec<Output> {
+    let bin = Path::new(ASSAY).parent().expect("the build directory");
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = std::iter::once(bin.to_owned()).chain(std::env::split_paths(&inherited));
+    let path = std::env::join_paths(dirs).expect("PATH");
+    shells(line)
+        .iter_mut()
+        .map(|shell| run(shell.env("PATH", &path), dir))
+        .collect()
 }
 
 /// Every command that is printed explains the rule of its own finding. Returns the rules, each with
@@ -162,18 +175,19 @@ fn assert_printed_hints_work(dir: &Path, pack: Option<&str>) -> Vec<(String, boo
     assert_eq!(rules.len(), hints.len(), "{pack:?}");
     for (rule, hint) in rules.iter().zip(&hints) {
         let Some(hint) = hint else { continue };
-        let out = follow(dir, hint);
-        assert_eq!(
-            out.status.code(),
-            Some(0),
-            "{pack:?}: `{hint}` failed: {}",
-            stderr(&out)
-        );
-        assert_eq!(
-            stdout(&out).lines().next(),
-            Some(rule.as_str()),
-            "{pack:?}: `{hint}` explained another rule"
-        );
+        for out in follow(dir, hint) {
+            assert_eq!(
+                out.status.code(),
+                Some(0),
+                "{pack:?}: `{hint}` failed: {}",
+                stderr(&out)
+            );
+            assert_eq!(
+                stdout(&out).lines().next(),
+                Some(rule.as_str()),
+                "{pack:?}: `{hint}` explained another rule"
+            );
+        }
     }
     let printed = hints.iter().map(Option::is_some);
     rules.into_iter().zip(printed).collect()
@@ -252,11 +266,13 @@ fn a_hint_explains_the_definition_that_ran() {
     );
 
     let hint = hints(dir.path(), both)[own[0]].clone().expect("a hint");
-    let text = stdout(&follow(dir.path(), &hint));
-    assert!(
-        text.contains("\nthe rule of the pack\n"),
-        "`{hint}` explained the other definition: {text}"
-    );
+    for out in follow(dir.path(), &hint) {
+        let text = stdout(&out);
+        assert!(
+            text.lines().any(|line| line == "the rule of the pack"),
+            "`{hint}` explained the other definition: {text}"
+        );
+    }
 }
 
 /// The path is the user's and the rule id is the pack author's. Neither may end a word early or
@@ -318,28 +334,97 @@ fn a_path_that_reads_as_an_option_gets_no_command() {
     assert!(rules.contains(&own), "{rules:?}");
 }
 
-/// `cmd` and PowerShell do not agree on what a quote is, so there is no one command to print.
+/// `cmd` and PowerShell do not agree on what a quote is, and PowerShell reads a word that starts
+/// with `@` as a variable. There is no one command to print then.
 #[cfg(windows)]
 #[test]
-fn a_command_that_needs_quotes_is_not_printed_on_windows() {
+fn a_command_that_a_windows_shell_would_misread_is_not_printed() {
     let dir = workspace();
-    for (file, id) in [("own pack.yaml", "OWN-1"), ("own.yaml", "OWN'; calc; '")] {
+    for (file, id) in [
+        ("own pack.yaml", "OWN-1"),
+        ("own.yaml", "OWN'; echo pasted; '"),
+        ("@own.yaml", "OWN-1"),
+    ] {
         write_pack(dir.path(), file, id);
         let rules = assert_printed_hints_work(dir.path(), Some(file));
         let own = (format!("own-pack@1.0.0:{id}"), false);
-        assert!(rules.contains(&own), "{rules:?}");
-        assert!(
-            rules.contains(&("ASSAY-W001".to_owned(), true)),
-            "{rules:?}"
-        );
+        assert!(rules.contains(&own), "{file:?}, {id:?}: {rules:?}");
+        let built_in = ("ASSAY-W001".to_owned(), true);
+        assert!(rules.contains(&built_in), "{file:?}, {id:?}: {rules:?}");
     }
+
+    // Control: the command that is not printed for `@own.yaml` does fail in PowerShell.
+    let line = "assay evidence lint --pack @own.yaml --explain own-pack@1.0.0:OWN-1";
+    let powershell = follow(dir.path(), line).pop().expect("PowerShell");
+    assert_ne!(powershell.status.code(), Some(0), "{}", stdout(&powershell));
+}
+
+/// A built-in rule is explained without its pack, because it has none. `--explain` loads the default
+/// pack then, and a file or a directory with the name of that pack goes before the pack itself.
+#[test]
+fn a_file_named_like_the_default_pack_does_not_get_in_the_way_of_a_built_in_rule() {
+    let dir = workspace();
+    write_pack(dir.path(), "cicd-starter", "ASSAY-W001");
+    let rules = assert_hints_work(dir.path(), None);
+    for id in ["ASSAY-W001", "own-pack@1.0.0:ASSAY-W001"] {
+        assert!(rules.iter().any(|r| r == id), "{rules:?}");
+    }
+
+    // Not a pack at all.
+    let dir = workspace();
+    std::fs::create_dir(dir.path().join("cicd-starter")).expect("create a directory");
+    let rules = assert_hints_work(dir.path(), Some("eu-ai-act-baseline"));
+    assert!(rules.iter().any(|r| r == "ASSAY-W001"), "{rules:?}");
+}
+
+/// A hint leads from the report to the text of a pack author. That text may not steer the terminal
+/// either, and it stays readable.
+#[test]
+fn the_explanation_of_a_pack_rule_holds_no_terminal_control() {
+    // Colour, a clipboard write, a bell, an 8-bit CSI, a right-to-left override.
+    const HOSTILE: &str = "\x1b[31mRED\x1b[0m\x1b]52;c;cHduZWQ=\x07\u{9b}31m\u{202e}";
+    let dir = workspace();
+    let id = format!("OWN-1{HOSTILE}");
+    let fields = json!({
+        "description": format!("described {HOSTILE}"),
+        "article_ref": format!("12(1) {HOSTILE}"),
+        "help_markdown": format!("## Fix {HOSTILE}\n\n\tindented\nunterminated \x1b]0;title\nlast line"),
+    });
+    write_pack_with(dir.path(), "own.yaml", &id, fields);
+
+    let explained = lint(dir.path(), &["--pack", "own.yaml", "--explain", &id]);
+    assert_eq!(explained.status.code(), Some(0), "{}", stderr(&explained));
+    let ambiguous = lint(
+        dir.path(),
+        &["--pack", "own.yaml,own.yaml", "--explain", &id],
+    );
+    assert_eq!(ambiguous.status.code(), Some(1), "{}", stdout(&ambiguous));
+    let unknown = lint(dir.path(), &["--explain", &id]);
+    assert_eq!(unknown.status.code(), Some(1), "{}", stdout(&unknown));
+
+    let help = stdout(&explained);
+    for text in [&help, &stderr(&ambiguous), &stderr(&unknown)] {
+        assert!(text.contains("OWN-1RED"), "{text:?}");
+        let control = |c: char| (c.is_control() && c != '\n') || c == '\u{202e}';
+        assert!(!text.contains(control), "{text:?}");
+    }
+    for part in ["described RED", "Reference: 12(1) RED", "\n## Fix RED"] {
+        assert!(help.contains(part), "no {part:?} in {help:?}");
+    }
+    // The lines of the help stay lines, and a tab is still an indent.
+    assert!(
+        help.contains("\n\n    indented\nunterminated \nlast line\n"),
+        "{help:?}"
+    );
 }
 
 #[test]
 fn every_built_in_rule_is_explained() {
     let dir = tempdir().expect("tempdir");
-    for rule in RULES {
-        let out = lint(dir.path(), &["--explain", rule.id]);
+    // A pack without a rule of that id does not get in the way.
+    let selections: [&[&str]; 2] = [&[], &["--pack", "eu-ai-act-baseline"]];
+    for (rule, pack) in RULES.iter().flat_map(|r| selections.map(|p| (r, p))) {
+        let out = lint(dir.path(), &[pack, &["--explain", rule.id]].concat());
         assert_eq!(out.status.code(), Some(0), "{}: {}", rule.id, stderr(&out));
         let text = stdout(&out);
         assert_eq!(text.lines().next(), Some(rule.id), "{text}");

@@ -27,14 +27,18 @@ assay evidence lint --pack eu-ai-act-baseline --explain eu-ai-act-baseline@1.0.0
 No bundle is needed. For a built-in rule the command prints its severity, its description and a link
 to its section below. A rule from a pack is found when its pack is selected, and only `cicd-starter`
 is selected without `--pack`. A rule id can be short (`EU12-002`) or complete
-(`eu-ai-act-baseline@1.0.0:EU12-002`). When a selected pack has a rule with the id of a built-in
-rule, the short id names the rule of the pack. The command exits `0` when it explains the rule, `1`
-when it does not find the rule or finds more than one, and `3` when a pack could not be loaded.
+(`eu-ai-act-baseline@1.0.0:EU12-002`). When a pack that you name with `--pack` has a rule with the
+id of a built-in rule, the short id names the rule of the pack. The command exits `0` when it
+explains the rule, `1` when it does not find the rule or finds more than one, and `3` when a pack
+could not be loaded.
 
 A path or a rule id with a character that a shell reads in another way is printed in quotes. The
 report prints no command when it cannot show one that works: when the path or the rule id holds a
-control character, when the path starts with `-`, and on Windows when quotes are needed, because
-`cmd` and PowerShell quote in different ways.
+control character, when the path starts with `-`, and on Windows when the path starts with `@` or
+when quotes are needed, because `cmd` and PowerShell read those in different ways.
+
+The command loads the pack again. Run it from the directory where you ran the lint. If a pack file
+has changed since then, the command explains the rule as it is now.
 
 Up to 9.1.0 the command did not know the built-in rules, and the hint left `--pack` out. If a hint
 from one of those versions ends in "not found in selected packs", add the pack yourself. For a
