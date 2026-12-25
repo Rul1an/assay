@@ -227,8 +227,9 @@ Exit code 2 covers configuration that cannot be enforced, including:
 - a missing or malformed named policy, including one with a key the loader
   does not read;
 - a missing containment backend under `--enforce`;
-- a Landlock compatibility conflict under `--fail-closed` or `--enforce` without `--allow-audit-fallback`;
-- a network policy that is not expressible under `--enforce-net`.
+- a Landlock compatibility conflict under `--fail-closed` or `--enforce` without `--allow-audit-fallback`.
+
+A network policy that `--enforce-net` cannot enforce exits 4, and the command does not start.
 
 ## Current limitations
 
