@@ -1,5 +1,6 @@
 use assay_evidence::bundle::BundleWriter;
 use assay_evidence::lint::engine::lint_bundle;
+use assay_evidence::lint::rules::RULES;
 use assay_evidence::lint::sarif::to_sarif;
 use assay_evidence::lint::Severity;
 use assay_evidence::types::EvidenceEvent;
@@ -546,6 +547,24 @@ fn test_secret_in_subject_detected() {
     // Fingerprint should be stable
     let fp1 = &secret_findings[0].fingerprint;
     assert!(fp1.starts_with("sha256:"));
+}
+
+/// The description of a rule is what `--explain` and SARIF show, and the message is what a finding
+/// says. For W003 both name the one thing that the rule checks. The description used to contradict
+/// itself: "flagged as containing secrets but secrets flag is false".
+#[test]
+fn test_w003_description_says_what_its_finding_says() {
+    let report = lint_bundle(
+        Cursor::new(create_bundle_with_secret_subject()),
+        VerifyLimits::default(),
+    )
+    .unwrap();
+    let finding = report.findings.iter().find(|f| f.rule_id == "ASSAY-W003");
+    let rule = RULES.iter().find(|rule| rule.id == "ASSAY-W003");
+    assert_eq!(
+        rule.expect("the rule").description,
+        finding.expect("a finding").message
+    );
 }
 
 /// A GitHub App installation token in the stateless `ghs_<app id>_<JWT>` format. The subject lint

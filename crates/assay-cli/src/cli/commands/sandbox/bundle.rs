@@ -273,8 +273,9 @@ fn coding_agent_pack(report: &ProfileReport, command: &[String]) -> CodingAgentE
             // stays false so no consumer reads it as an approved scope.
             allowed_files: Vec::new(),
             allowed_commands: command.first().cloned().into_iter().collect(),
-            // Landlock network enforcement is a separate opt-in and is not observable from the
-            // profile report, so the pack does not claim a network policy either way.
+            // Not declared either, and v0 has no value that says so. `Denied` would claim a
+            // restriction: without `--enforce-net` there is none, and with it Landlock limits TCP
+            // connections only. So every run says `Allowed`, and ADR-006 says how to read it.
             network: CodingAgentNetworkPolicy::Allowed,
             allowed_mcp_tools: Vec::new(),
             expected_test_command: None,
@@ -435,5 +436,11 @@ mod coding_agent_pack_tests {
             "an undeclared scope is never approved"
         );
         assert!(pack.declared_scope.allowed_files.is_empty());
+        assert!(pack.declared_scope.allowed_mcp_tools.is_empty());
+        // `Denied` would claim a restriction that this producer cannot vouch for.
+        assert_eq!(
+            pack.declared_scope.network,
+            CodingAgentNetworkPolicy::Allowed
+        );
     }
 }
