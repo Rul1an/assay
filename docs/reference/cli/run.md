@@ -90,7 +90,6 @@ The `summary.json` artifact always uses `assay.run_summary.v1`. These identities
 | `1` | Test failure / policy failure |
 | `2` | Configuration or input error |
 | `3` | Infrastructure/judge/provider error |
-| `4` | Would block (sandbox/policy) |
 
 For automation, branch on `reason_code` + `reason_code_version` in `run.json` / `summary.json`.
 

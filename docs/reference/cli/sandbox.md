@@ -365,15 +365,17 @@ Backend: Landlock (Audit)
 
 ## Exit Codes
 
+`assay sandbox` passes on the exit code of the command. In these cases Assay sets the code itself:
+
 | Code | Meaning |
 |------|---------|
-| 0 | Command succeeded |
-| 1 | Command failed (pass-through exit code) |
-| 2 | Policy cannot be enforced: a named `--policy` that is missing or does not parse; no containment backend under `--enforce`; or a conflict under `--fail-closed` or `--enforce` without `--allow-audit-fallback` |
+| 1 | The command took longer than `--timeout` and was killed |
+| 2 | Policy cannot be enforced: a named `--policy` that is missing or does not parse; no containment backend under `--enforce`; or a conflict under `--fail-closed` or `--enforce` without `--allow-audit-fallback`. Also when the command cannot start, when a signal ends it, or when Assay cannot write a requested file |
+| 4 | Linux, with `--enforce --enforce-net`: the network policy has a [form that Landlock cannot enforce](../sandbox-policies.md#network-contract). The command does not start |
 
-Codes 3 and 4 were previously documented for a missing policy file and invalid policy
-syntax. No code path emitted them: `exit_codes.rs` reserves 3 for infrastructure failures
-and 4 for would-block, and both policy cases are configuration errors, which is 2.
+The command can exit with 1, 2 or 4 itself, so the number alone does not say where it came from.
+When Assay sets the code, it writes the reason to stderr. `--quiet` leaves out the reason for
+code 4.
 
 ---
 

@@ -95,8 +95,9 @@ event names the program and holds a digest of its arguments, not the arguments. 
 per surface what was watched: `files`, `network` and `mcp_tools` are `absent`, which means that
 nobody looked, and `commands` is `partial`, because only the started program is known. So the
 bundle cannot support a claim that no file was changed. Bundles from Assay 4.0.0 to 9.1.0 say
-`observed` for `files` and `commands`. That was wrong: do not read an empty `files_changed` in
-them as "no file was changed". A matching
+`observed` for `files` and `commands`, or `partial` after a containment degradation. Nothing
+watched files in those versions either: do not read an empty `files_changed` in them as "no file
+was changed". A matching
 Assay-Harness recipe, gate, and report over this bundle is tracked next (see ADR-035
 and ADR-051).
 
