@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use assay_evidence::lint::engine::{lint_bundle_with_options, LintOptions};
+use assay_evidence::lint::packs::executor::effective_rules;
 use assay_evidence::lint::packs::{load_packs, LoadedPack};
 use assay_evidence::lint::rules::{RuleDefinition, RULES};
 use assay_evidence::lint::sarif::{to_sarif_with_options, SarifOptions};
@@ -8,7 +9,7 @@ use assay_evidence::sanitize::sanitize_terminal_line;
 use assay_evidence::VerifyLimits;
 use clap::{Args, ValueEnum};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 
 use super::report_lines::ReportLines;
@@ -112,7 +113,9 @@ pub fn cmd_lint(args: LintArgs) -> Result<i32> {
         }
     };
 
-    let pack_of_rule = pack_of_rule(&pack_refs(&args.pack), &packs);
+    let refs = pack_refs(&args.pack);
+    let pack_of_rule = pack_of_rule(&refs, &packs);
+    let replaced = replaced_rules(&refs, &packs);
 
     // Build lint options
     let options = LintOptions {
@@ -129,6 +132,14 @@ pub fn cmd_lint(args: LintArgs) -> Result<i32> {
             return Ok(2);
         }
     };
+
+    // After the engine has accepted the packs: it refuses such a pair when one is a compliance pack.
+    if !replaced.is_empty() {
+        let mut err = ReportLines::new(std::io::stderr().lock());
+        for line in replaced {
+            err.line(line)?;
+        }
+    }
 
     let report = &result.report;
     let pack_meta = &result.pack_meta;
@@ -307,18 +318,36 @@ fn pack_refs(pack: &Option<Vec<String>>) -> Vec<String> {
         .unwrap_or_else(|| vec![DEFAULT_PACK.to_string()])
 }
 
-/// The `--pack` value that each pack rule was loaded with, by canonical id. `load_packs` returns
-/// one pack per value, in order. When two packs hold the same id, the engine runs the first one.
+/// The `--pack` value that the definition of each pack rule was loaded with, by canonical id.
+/// `load_packs` returns one pack per value, in order.
 fn pack_of_rule(refs: &[String], packs: &[LoadedPack]) -> HashMap<String, String> {
-    let mut by_rule = HashMap::new();
-    for (reference, pack) in refs.iter().zip(packs) {
+    effective_rules(packs)
+        .into_iter()
+        .map(|(id, (pack, _))| (id, refs[pack].clone()))
+        .collect()
+}
+
+/// A warning for each pack that lost rules to a later pack with the same name and version: the order
+/// of `--pack` then decides what is checked. The same pack twice loses nothing.
+fn replaced_rules(refs: &[String], packs: &[LoadedPack]) -> Vec<String> {
+    let effective = effective_rules(packs);
+    let mut warnings = Vec::new();
+    for (at, pack) in packs.iter().enumerate() {
+        let mut lost_to = BTreeMap::new();
         for rule in &pack.definition.rules {
-            by_rule
-                .entry(pack.canonical_rule_id(&rule.id))
-                .or_insert_with(|| reference.clone());
+            let (winner, _) = effective[&pack.canonical_rule_id(&rule.id)];
+            if packs[winner].digest != pack.digest {
+                *lost_to.entry(winner).or_insert(0) += 1;
+            }
+        }
+        for (winner, count) in lost_to {
+            warnings.push(format!(
+                "Warning: {} replaces {} rule(s) of {}. Both are {}@{}, and the last pack wins.",
+                refs[winner], count, refs[at], pack.definition.name, pack.definition.version
+            ));
         }
     }
-    by_rule
+    warnings
 }
 
 /// The command that explains the rule of a finding, or `None` when no command can be printed that
@@ -381,15 +410,19 @@ fn explain_built_in_rule(rule: &RuleDefinition) -> Result<i32> {
 /// [`ReportLines`] as well, and no control sequence in it reaches the terminal.
 fn explain_rule(packs: &[LoadedPack], rule_ref: &str) -> Result<i32> {
     let want_canonical = rule_ref.contains('@') && rule_ref.contains(':');
+    let effective = effective_rules(packs);
     let mut matches: Vec<(
         &LoadedPack,
         &assay_evidence::lint::packs::schema::PackRule,
         String,
     )> = Vec::new();
 
-    for p in packs {
-        for r in &p.definition.rules {
+    for (pack_at, p) in packs.iter().enumerate() {
+        for (rule_at, r) in p.definition.rules.iter().enumerate() {
             let canonical = p.canonical_rule_id(&r.id);
+            if effective[&canonical] != (pack_at, rule_at) {
+                continue;
+            }
             let ok = if want_canonical {
                 canonical == rule_ref
             } else {

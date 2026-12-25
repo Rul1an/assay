@@ -238,39 +238,109 @@ fn a_hint_names_the_file_a_pack_was_loaded_from() {
     );
 }
 
-/// Two packs can hold the same rule. The engine runs the first one, so the hint explains that one.
-#[test]
-fn a_hint_explains_the_definition_that_ran() {
-    let dir = workspace();
-    write_pack(dir.path(), "first.yaml", "OWN-1");
-    let first = std::fs::read_to_string(dir.path().join("first.yaml")).expect("read pack");
+/// Write `first.yaml` and `second.yaml`: one pack name and version, one rule id, two definitions.
+fn write_two_definitions(dir: &Path) {
+    write_pack(dir, "first.yaml", "OWN-1");
+    let first = std::fs::read_to_string(dir.join("first.yaml")).expect("read pack");
     let second = first
         .replace("the rule of the pack", "the second definition")
         .replace("\"warning\"", "\"error\"");
-    std::fs::write(dir.path().join("second.yaml"), second).expect("write pack");
+    std::fs::write(dir.join("second.yaml"), second).expect("write pack");
+}
 
-    let both = Some("first.yaml,second.yaml");
-    let rules = finding_rules(dir.path(), both);
-    let own: Vec<usize> = (0..rules.len())
-        .filter(|&i| rules[i] == "own-pack@1.0.0:OWN-1")
-        .collect();
-    assert_eq!(own.len(), 1, "one definition runs: {rules:?}");
-    // `error` would mean that the second definition ran.
-    let report = stderr(&lint(
-        dir.path(),
-        &[BUNDLE, "--pack", "first.yaml,second.yaml"],
-    ));
-    assert!(
-        report.contains("[warn] own-pack@1.0.0:OWN-1 "),
-        "the first definition did not run: {report}"
-    );
-
-    let hint = hints(dir.path(), both)[own[0]].clone().expect("a hint");
-    for out in follow(dir.path(), &hint) {
-        let text = stdout(&out);
+/// Two packs can hold the same rule. The engine runs the last one, so the hint explains that one.
+#[test]
+fn a_hint_explains_the_definition_that_ran() {
+    let dir = workspace();
+    write_two_definitions(dir.path());
+    for (both, severity, description) in [
+        ("first.yaml,second.yaml", "error", "the second definition"),
+        ("second.yaml,first.yaml", "warn", "the rule of the pack"),
+    ] {
+        let rules = finding_rules(dir.path(), Some(both));
+        let own: Vec<usize> = (0..rules.len())
+            .filter(|&i| rules[i] == "own-pack@1.0.0:OWN-1")
+            .collect();
+        assert_eq!(own.len(), 1, "one definition runs: {rules:?}");
+        let report = stderr(&lint(dir.path(), &[BUNDLE, "--pack", both]));
         assert!(
-            text.lines().any(|line| line == "the rule of the pack"),
-            "`{hint}` explained the other definition: {text}"
+            report.contains(&format!("[{severity}] own-pack@1.0.0:OWN-1 ")),
+            "{both}: the last definition did not run: {report}"
+        );
+
+        let hint = hints(dir.path(), Some(both))[own[0]]
+            .clone()
+            .expect("a hint");
+        // The same packs with `--explain`, by the full id and by the short one.
+        let by_hand = ["own-pack@1.0.0:OWN-1", "OWN-1"]
+            .map(|id| lint(dir.path(), &["--pack", both, "--explain", id]));
+        for out in follow(dir.path(), &hint).into_iter().chain(by_hand) {
+            let text = stdout(&out);
+            assert!(
+                text.lines().any(|line| line == description),
+                "{both}: `{hint}` explained the other definition: {text}{}",
+                stderr(&out)
+            );
+        }
+    }
+}
+
+/// The pack order decides which definition counts, so lint says when it does. On stderr, because
+/// stdout holds the JSON or SARIF document.
+#[test]
+fn lint_says_that_a_later_pack_replaced_a_rule() {
+    let dir = workspace();
+    write_two_definitions(dir.path());
+    write_pack(dir.path(), "other.yaml", "OWN-2");
+    let warnings = |packs: &str, format: &str| -> Vec<String> {
+        let args = [
+            BUNDLE,
+            "--fail-on",
+            "none",
+            "--format",
+            format,
+            "--pack",
+            packs,
+        ];
+        let out = lint(dir.path(), &args);
+        assert_eq!(out.status.code(), Some(0), "{packs}: {}", stderr(&out));
+        if format != "text" {
+            serde_json::from_slice::<Value>(&out.stdout).expect("a JSON document");
+        }
+        let lines = stderr(&out);
+        let lines = lines.lines().filter(|line| line.starts_with("Warning: "));
+        lines.map(str::to_owned).collect()
+    };
+    let replaced = |by: &str, from: &str| {
+        format!(
+            "Warning: {by} replaces 1 rule(s) of {from}. Both are own-pack@1.0.0, and the last \
+             pack wins."
+        )
+    };
+
+    for format in ["text", "json", "sarif"] {
+        assert_eq!(
+            warnings("first.yaml,second.yaml", format),
+            [replaced("second.yaml", "first.yaml")],
+            "{format}"
+        );
+    }
+    // The last pack is the first one again, so only the pack in between loses its rule.
+    assert_eq!(
+        warnings("first.yaml,second.yaml,./first.yaml", "text"),
+        [replaced("./first.yaml", "second.yaml")]
+    );
+    for nothing_replaced in [
+        "first.yaml",
+        "first.yaml,first.yaml",
+        "first.yaml,other.yaml",
+        "cicd-starter,first.yaml",
+    ] {
+        let none: [&str; 0] = [];
+        assert_eq!(
+            warnings(nothing_replaced, "text"),
+            none,
+            "{nothing_replaced}"
         );
     }
 }
@@ -394,9 +464,12 @@ fn the_explanation_of_a_pack_rule_holds_no_terminal_control() {
 
     let explained = lint(dir.path(), &["--pack", "own.yaml", "--explain", &id]);
     assert_eq!(explained.status.code(), Some(0), "{}", stderr(&explained));
+    let own = std::fs::read_to_string(dir.path().join("own.yaml")).expect("read pack");
+    let other = own.replace("own-pack", "other-pack");
+    std::fs::write(dir.path().join("other.yaml"), other).expect("write pack");
     let ambiguous = lint(
         dir.path(),
-        &["--pack", "own.yaml,own.yaml", "--explain", &id],
+        &["--pack", "own.yaml,other.yaml", "--explain", &id],
     );
     assert_eq!(ambiguous.status.code(), Some(1), "{}", stdout(&ambiguous));
     let unknown = lint(dir.path(), &["--explain", &id]);

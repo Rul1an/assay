@@ -54,6 +54,13 @@ All notable changes to this project will be documented in this file.
 - `assay evidence lint --explain` no longer sends control characters from a pack to the terminal. The
   id, the description, the reference and the help of a rule are the pack author's text, and they were
   printed as they came. A tab in that text is now printed as four spaces.
+- When two packs with the same name and version hold the same rule, `assay evidence lint` now runs the
+  definition of the last one, as the pack engine specification says. Before, the first one ran while
+  SARIF described the last one. So a changed copy after the original, as in
+  `--pack cicd-starter,./my-cicd-starter.yaml`, had no effect. Lint now also prints a warning on
+  stderr when this happens. A compliance pack in such a pair is still refused. If you load two such
+  packs, the severity of a finding, and with it the exit code, can change. The same order applies to
+  `assay trust-basis` and `assay trust-card` with `--pack`; these print no warning.
 - The bundle that `assay sandbox --bundle` writes no longer claims that files and programs were
   watched. Nothing in Assay records which files a sandboxed command reads or writes, and only the
   program that the sandbox starts is known. Yet the coding-agent evidence pack said

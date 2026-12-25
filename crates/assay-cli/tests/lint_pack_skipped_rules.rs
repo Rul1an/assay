@@ -577,7 +577,7 @@ fn a_zero_cap_drops_findings_but_not_the_rules_that_did_not_run() {
     assert_text_block(&err, &text(&out));
 }
 
-/// Two packs with one name and version define the same canonical rule ID. The first in `--pack`
+/// Two packs with one name and version define the same canonical rule ID. The last in `--pack`
 /// order is the one that runs, and only the definition that ran can be reported as skipped.
 #[test]
 fn only_the_definition_that_runs_can_be_reported_as_skipped() {
@@ -586,7 +586,7 @@ fn only_the_definition_that_runs_can_be_reported_as_skipped() {
     let runs = write_pack(dir, "dup-runs.yaml", DUP_PACK, "quality", &[DUP_RUNS]);
     let unknown = write_pack(dir, "dup-unknown.yaml", DUP_PACK, "quality", &[DUP_UNKNOWN]);
 
-    let out = lint(&f.bundle, &[&runs, &unknown], "json", "none", &[]);
+    let out = lint(&f.bundle, &[&unknown, &runs], "json", "none", &[]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     let report = doc(&out);
     assert_eq!(
@@ -595,7 +595,7 @@ fn only_the_definition_that_runs_can_be_reported_as_skipped() {
             .filter(|rule| **rule == dup_id())
             .count(),
         1,
-        "the first definition runs and finds nothing in scope\n{}",
+        "the last definition runs and finds nothing in scope\n{}",
         text(&out)
     );
     assert_eq!(
@@ -605,12 +605,12 @@ fn only_the_definition_that_runs_can_be_reported_as_skipped() {
         text(&out)
     );
 
-    let out = lint(&f.bundle, &[&unknown, &runs], "json", "none", &[]);
+    let out = lint(&f.bundle, &[&runs, &unknown], "json", "none", &[]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     let report = doc(&out);
     assert!(
         !finding_ids(&report).contains(&dup_id()),
-        "the first definition is the one that does not run\n{}",
+        "the last definition is the one that does not run\n{}",
         text(&out)
     );
     let got = skipped(&report)
