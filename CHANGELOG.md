@@ -43,6 +43,17 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- The bundle that `assay sandbox --bundle` writes no longer claims that files and programs were
+  watched. Nothing in Assay records which files a sandboxed command reads or writes, and only the
+  program that the sandbox starts is known. Yet the coding-agent evidence pack said
+  `coverage.files: observed` next to an empty `files_changed`, so a run that wrote files could
+  support the claim that no file changed. It now says `absent` for files and `partial` for commands,
+  and the claim gate refuses such a claim. This affects every bundle that `assay sandbox` wrote with
+  4.0.0 to 9.1.0: do not read an empty `files_changed` in them as "no file changed".
+- `assay sandbox --dry-run` now says on stderr that it does not report what the policy would block.
+  It never did, although the guide promised exit code 4: a write outside the policy gave exit code 0
+  without a message. The exit code is unchanged. The coding-agent guide, the CLI page and
+  `assay sandbox --help` no longer promise a record of what the command did.
 - Verifying an evidence bundle, and reading a replay bundle or a Runner archive, now checks the
   POSIX tar header checksum in Assay itself. `tar` 0.4.47 also accepts the sum some old writers
   made over signed bytes, so one archive could verify in one build and be refused by another. Such

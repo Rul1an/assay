@@ -37,7 +37,7 @@ This is the recommended way to run untrusted MCP servers in CI/CD or development
 | `--allow-audit-fallback` | With `--enforce`, keep the old degrade-and-record behaviour instead of refusing. Conflicts with `--fail-closed`. |
 | `--enforce-net` | Enforce an explicit TCP destination-port allowlist; requires `--enforce` |
 | `--enforcement-health <path>` | Write `assay.enforcement_health.v1` (Landlock TCP-connect) to this path; requires `--enforce-net` |
-| `--dry-run` | Audit without active blocking; conflicts with `--enforce` |
+| `--dry-run` | Run without blocking; conflicts with `--enforce`. File access is not recorded, so exit code 0 does not mean that the run stayed inside the policy |
 
 ### Environment Control
 
@@ -78,6 +78,13 @@ When you use `--profile`, Assay now writes three related artifacts:
 That evidence profile sidecar is the canonical input for `assay evidence export`
 when you want bundle evidence from a sandboxed run, including
 `assay.sandbox.degraded` for supported weaker-than-requested fallback paths.
+
+None of these files, nor the bundle that `--bundle` writes, holds what the command did after it
+started. `assay sandbox` does not see which files it reads or writes, which programs it starts in
+turn, or which connections it makes. So the suggested policy has an empty `fs.allow`, and the
+coverage in the bundle is `absent` for files and `partial` for commands. An empty list means that
+nobody looked, not that nothing happened. See
+[what the bundle says](../../guides/coding-agent-governance.md#canonical-evidence-bundle).
 
 ---
 
