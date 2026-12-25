@@ -27,6 +27,13 @@ impl<W: Write> ReportLines<W> {
         )
     }
 
+    /// Write a text of more than one line, such as the help of a rule. Its lines stay lines, and a
+    /// tab, which is an indent there, becomes four spaces.
+    pub(super) fn text(&mut self, text: &str) -> io::Result<()> {
+        text.split('\n')
+            .try_for_each(|line| self.line(line.replace('\t', "    ")))
+    }
+
     /// Write an empty line.
     pub(super) fn blank(&mut self) -> io::Result<()> {
         writeln!(self.out)

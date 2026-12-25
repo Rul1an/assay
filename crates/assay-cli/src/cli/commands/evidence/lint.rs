@@ -1,10 +1,14 @@
 use anyhow::{Context, Result};
 use assay_evidence::lint::engine::{lint_bundle_with_options, LintOptions};
 use assay_evidence::lint::packs::{load_packs, LoadedPack};
+use assay_evidence::lint::rules::{RuleDefinition, RULES};
 use assay_evidence::lint::sarif::{to_sarif_with_options, SarifOptions};
 use assay_evidence::lint::Severity;
+use assay_evidence::sanitize::sanitize_terminal_line;
 use assay_evidence::VerifyLimits;
 use clap::{Args, ValueEnum};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fs::File;
 
 use super::report_lines::ReportLines;
@@ -51,7 +55,7 @@ pub struct LintArgs {
     #[arg(long, value_delimiter = ',')]
     pub pack: Option<Vec<String>>,
 
-    /// Explain a rule (print help_markdown and exit). Use short id (e.g. CICD-003) or canonical (e.g. cicd-starter@1.0.0:CICD-003)
+    /// Explain a rule and exit. Use the id of a built-in rule (e.g. ASSAY-W001), or the short id (e.g. CICD-003) or canonical id (e.g. cicd-starter@1.0.0:CICD-003) of a rule in a selected pack
     #[arg(long, value_name = "RULE_ID")]
     pub explain: Option<String>,
 
@@ -63,7 +67,14 @@ pub struct LintArgs {
 pub fn cmd_lint(args: LintArgs) -> Result<i32> {
     // --explain: show rule help and exit (no bundle needed)
     if let Some(rule_ref) = &args.explain {
-        let packs = match load_packs_for_lint(&args.pack) {
+        // The hint of a built-in rule names no pack, so nothing that is loaded in its place may
+        // answer to that id: a file with the name of the default pack goes before that pack.
+        if args.pack.is_none() {
+            if let Some(rule) = built_in_rule(rule_ref) {
+                return explain_built_in_rule(rule);
+            }
+        }
+        let packs = match load_packs(&pack_refs(&args.pack)) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("Pack loading failed: {}", e);
@@ -100,6 +111,8 @@ pub fn cmd_lint(args: LintArgs) -> Result<i32> {
             }
         }
     };
+
+    let pack_of_rule = pack_of_rule(&pack_refs(&args.pack), &packs);
 
     // Build lint options
     let options = LintOptions {
@@ -191,11 +204,7 @@ pub fn cmd_lint(args: LintArgs) -> Result<i32> {
                 if let Some(disclaimer) = &meta.disclaimer {
                     out.blank()?;
                     out.line("⚠️  COMPLIANCE DISCLAIMER")?;
-                    // `split`, not `lines`: a pack's disclaimer ends with a newline, and the
-                    // report has always printed the empty line that follows it.
-                    for line in disclaimer.split('\n') {
-                        out.line(line)?;
-                    }
+                    out.text(disclaimer)?;
                 }
 
                 if meta.truncated {
@@ -246,10 +255,9 @@ pub fn cmd_lint(args: LintArgs) -> Result<i32> {
                             finding.severity, finding.rule_id, loc_str, finding.message
                         ))?;
                     }
-                    out.line(format!(
-                        "  Hint: run `assay evidence lint --explain {}`",
-                        finding.rule_id
-                    ))?;
+                    if let Some(command) = explain_command(&finding.rule_id, &pack_of_rule) {
+                        out.line(format!("  Hint: run `{}`", command))?;
+                    }
                 }
                 out.blank()?;
                 out.line(format!(
@@ -293,17 +301,84 @@ fn gate_threshold(fail_on: FailOn) -> Option<Severity> {
     }
 }
 
-/// Load packs for lint (default or explicit).
-fn load_packs_for_lint(
-    pack_refs: &Option<Vec<String>>,
-) -> Result<Vec<LoadedPack>, assay_evidence::lint::packs::PackError> {
-    let refs: Vec<String> = pack_refs
-        .clone()
-        .unwrap_or_else(|| vec![DEFAULT_PACK.to_string()]);
-    load_packs(&refs)
+/// The packs to load: the ones `--pack` names, or the default one.
+fn pack_refs(pack: &Option<Vec<String>>) -> Vec<String> {
+    pack.clone()
+        .unwrap_or_else(|| vec![DEFAULT_PACK.to_string()])
+}
+
+/// The `--pack` value that each pack rule was loaded with, by canonical id. `load_packs` returns
+/// one pack per value, in order. When two packs hold the same id, the engine runs the first one.
+fn pack_of_rule(refs: &[String], packs: &[LoadedPack]) -> HashMap<String, String> {
+    let mut by_rule = HashMap::new();
+    for (reference, pack) in refs.iter().zip(packs) {
+        for rule in &pack.definition.rules {
+            by_rule
+                .entry(pack.canonical_rule_id(&rule.id))
+                .or_insert_with(|| reference.clone());
+        }
+    }
+    by_rule
+}
+
+/// The command that explains the rule of a finding, or `None` when no command can be printed that
+/// works as it is printed. It names the pack when `--explain` would not load that pack by itself.
+fn explain_command(rule_id: &str, pack_of_rule: &HashMap<String, String>) -> Option<String> {
+    let mut command = String::from("assay evidence lint");
+    if let Some(reference) = pack_of_rule.get(rule_id).filter(|r| *r != DEFAULT_PACK) {
+        command.push_str(" --pack ");
+        command.push_str(&shell_word(reference)?);
+    }
+    command.push_str(" --explain ");
+    command.push_str(&shell_word(rule_id)?);
+    // The report takes out what a terminal must not get, and an escape sequence can take a closing
+    // quote with it. What is left is another command, so it is not printed.
+    (sanitize_terminal_line(&command, usize::MAX) == command).then_some(command)
+}
+
+/// `word` as a shell reads it back. A pack chooses its rule ids, so an id can hold a space or a
+/// command, and a user who pastes the hint must run neither. `None` for a word that starts with `-`,
+/// which `assay` would read as an option, and on Windows for a word that starts with `@`, which
+/// PowerShell reads as a variable, or that needs quotes: `cmd` and PowerShell do not agree on what a
+/// quote is.
+fn shell_word(word: &str) -> Option<Cow<'_, str>> {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric() || "@:./_-+".contains(c) || (cfg!(windows) && c == '\\')
+    };
+    if word.starts_with('-') || (cfg!(windows) && word.starts_with('@')) {
+        None
+    } else if !word.is_empty() && word.chars().all(plain) {
+        Some(Cow::Borrowed(word))
+    } else if cfg!(windows) {
+        None
+    } else {
+        Some(Cow::Owned(format!("'{}'", word.replace('\'', r"'\''"))))
+    }
+}
+
+fn built_in_rule(id: &str) -> Option<&'static RuleDefinition> {
+    RULES.iter().find(|rule| rule.id == id)
+}
+
+/// Print the help of a built-in rule. Its id is all there is to name it by: it belongs to no pack.
+fn explain_built_in_rule(rule: &RuleDefinition) -> Result<i32> {
+    let mut out = ReportLines::new(std::io::stdout().lock());
+    out.line(rule.id)?;
+    out.line("Built-in rule, checked with every pack")?;
+    out.line(format!("Severity: {:?}", rule.default_severity))?;
+    out.blank()?;
+    out.text(rule.description)?;
+    if let Some(help) = rule.help_uri {
+        out.blank()?;
+        out.line(format!("What it means and how to fix it: {}", help))?;
+    }
+    Ok(0)
 }
 
 /// Print rule help and exit. Returns Ok(0) on success, Ok(1) if not found or ambiguous.
+///
+/// The text is the pack author's, and the report sends its reader here. So it goes through
+/// [`ReportLines`] as well, and no control sequence in it reaches the terminal.
 fn explain_rule(packs: &[LoadedPack], rule_ref: &str) -> Result<i32> {
     let want_canonical = rule_ref.contains('@') && rule_ref.contains(':');
     let mut matches: Vec<(
@@ -326,40 +401,55 @@ fn explain_rule(packs: &[LoadedPack], rule_ref: &str) -> Result<i32> {
         }
     }
 
+    let mut err = ReportLines::new(std::io::stderr().lock());
     if matches.is_empty() {
-        eprintln!("Rule '{}' not found in selected packs.", rule_ref);
+        if let Some(rule) = built_in_rule(rule_ref) {
+            return explain_built_in_rule(rule);
+        }
+        let selected: Vec<&str> = packs.iter().map(|p| p.definition.name.as_str()).collect();
+        err.line(format!(
+            "Rule '{}' not found in selected packs ({}) or built-in rules. Select another pack with --pack.",
+            rule_ref,
+            selected.join(", ")
+        ))?;
         return Ok(1);
     }
 
     if matches.len() > 1 && !want_canonical {
-        eprintln!("Rule '{}' is ambiguous. Specify canonical form:", rule_ref);
+        err.line(format!(
+            "Rule '{}' is ambiguous. Specify canonical form:",
+            rule_ref
+        ))?;
         for (_, _, canonical) in &matches {
-            eprintln!("  --explain {}", canonical);
+            err.line(format!("  --explain {}", canonical))?;
         }
         return Ok(1);
     }
 
     let (p, r, canonical) = &matches[0];
 
-    println!("{}", canonical);
-    println!("Pack: {}@{}", p.definition.name, p.definition.version);
-    println!("Severity: {:?}", r.severity);
-    println!();
-    println!("{}", r.description);
+    let mut out = ReportLines::new(std::io::stdout().lock());
+    out.line(canonical)?;
+    out.line(format!(
+        "Pack: {}@{}",
+        p.definition.name, p.definition.version
+    ))?;
+    out.line(format!("Severity: {:?}", r.severity))?;
+    out.blank()?;
+    out.text(&r.description)?;
 
     if let Some(article) = &r.article_ref {
-        println!();
-        println!("Reference: {}", article);
+        out.blank()?;
+        out.line(format!("Reference: {}", article))?;
     }
 
+    out.blank()?;
     if let Some(help) = &r.help_markdown {
-        println!();
-        println!("---");
-        println!("{}", help.trim());
-        println!();
+        out.line("---")?;
+        out.text(help.trim())?;
+        out.blank()?;
     } else {
-        println!();
-        println!("(No additional help text provided.)");
+        out.line("(No additional help text provided.)")?;
     }
 
     Ok(0)

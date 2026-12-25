@@ -12,7 +12,37 @@ assay evidence lint bundle.tar.gz --format sarif
 command exits 2 and no rules run, so a lint finding always describes a bundle whose integrity
 already held.
 
-**Exit codes.** `0` no findings above the threshold, `1` findings, `2` verification failure.
+**Exit codes.** `0` no findings at or above the threshold, `1` findings, `2` verification failure,
+`3` a pack could not be loaded.
+
+## Explaining a rule
+
+The text report prints a command under a finding. Run it to have the rule explained:
+
+```bash
+assay evidence lint --explain ASSAY-W001
+assay evidence lint --pack eu-ai-act-baseline --explain eu-ai-act-baseline@1.0.0:EU12-002
+```
+
+No bundle is needed. For a built-in rule the command prints its severity, its description and a link
+to its section below. A rule from a pack is found when its pack is selected, and only `cicd-starter`
+is selected without `--pack`. A rule id can be short (`EU12-002`) or complete
+(`eu-ai-act-baseline@1.0.0:EU12-002`). When a pack that you name with `--pack` has a rule with the
+id of a built-in rule, the short id names the rule of the pack. The command exits `0` when it
+explains the rule, `1` when it does not find the rule or finds more than one, and `3` when a pack
+could not be loaded.
+
+A path or a rule id with a character that a shell reads in another way is printed in quotes. The
+report prints no command when it cannot show one that works: when the path or the rule id holds a
+control character, when the path starts with `-`, and on Windows when the path starts with `@` or
+when quotes are needed, because `cmd` and PowerShell read those in different ways.
+
+The command loads the pack again. Run it from the directory where you ran the lint. If a pack file
+has changed since then, the command explains the rule as it is now.
+
+Up to 9.1.0 the command did not know the built-in rules, and the hint left `--pack` out. If a hint
+from one of those versions ends in "not found in selected packs", add the pack yourself. For a
+built-in rule, read its section on this page.
 
 ## Reading a clean run
 
@@ -204,9 +234,8 @@ This shape follows the cross-emitter envelope agreed in
 [`aliksir/claude-code-skill-security-check#24`](https://github.com/aliksir/claude-code-skill-security-check/issues/24),
 where the split between run-level configuration and run-specific event was settled.
 
-## Known gap
+## Where `helpUri` points
 
-The `helpUri` values point at this page as published from the default branch, not at the release
-that emitted the report. A consumer reading an old SARIF file gets the current text, which may
-describe a rule that has since changed. Release-tagged pointers would fix it and are not
-implemented.
+Since 5.2.0 a `helpUri` points at this page in the release tag of the version that wrote the report.
+A consumer that reads an old SARIF file gets the text of that release. Reports from earlier versions
+point at a docs site, which does not keep the text of a release.
