@@ -72,12 +72,14 @@ pub async fn run(args: SandboxArgs) -> anyhow::Result<i32> {
     // If --enforce is set, refuse when the backend cannot enforce unless
     // --allow-audit-fallback is also set. --fail-closed is implied by --enforce.
     let backend = probed_backend;
-    let mut active_enforcement = matches!(backend, BackendType::Landlock) && !args.dry_run;
+    let active_enforcement = matches!(backend, BackendType::Landlock) && !args.dry_run;
 
-    if args.dry_run {
-        active_enforcement = false;
-        // Forced to NoopAudit for dry-run if we want to trace without blocking
-        // (Assuming NoopAudit provides enough tracing for exit 4)
+    if args.dry_run && !args.quiet {
+        // Nothing records file access or connections, so exit 0 must not read as "stayed inside the
+        // policy". A dry run only gives `WOULD_BLOCK` for the injected events of `profile-test-hook`.
+        eprintln!(
+            "DRY-RUN: nothing is blocked, and this run does not report what the policy would block."
+        );
     }
 
     if args.enforce && !matches!(backend, BackendType::Landlock) {

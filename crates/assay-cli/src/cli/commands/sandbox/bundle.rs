@@ -65,12 +65,15 @@ pub(super) fn emit_bundle(
         &producer,
     );
 
-    // Filesystem observations (deterministic order: agg.fs is collected in order).
+    // Filesystem observations (deterministic order: agg.fs is collected in order). Only a build with
+    // the `profile-test-hook` feature has any. Each entry is one operation. An incident package counts
+    // an entry without `hits` as a failed examination.
     for (op, path, backend) in &agg.fs {
         let payload = serde_json::json!({
             "op": op.as_str(),
             "path": path,
             "backend": backend.as_str(),
+            "hits": 1,
         });
         push_event(
             &mut events,
@@ -112,9 +115,9 @@ pub(super) fn emit_bundle(
         );
     }
 
-    // The coding-agent evidence pack (ADR-035's convergence slice). The sandbox is the producer:
-    // Landlock observes at a boundary the agent does not control, so `boundary_observed` is the
-    // honest source class — but only for the surfaces it actually watches.
+    // The coding-agent evidence pack (ADR-035's convergence slice). The sandbox is the producer. It
+    // starts the program itself, at a boundary the agent does not control, so the source class is
+    // `boundary_observed`. That says where it sat, not what it watched: see `coverage`.
     let pack = coding_agent_pack(report, command);
     push_event(
         &mut events,
@@ -218,17 +221,29 @@ mod tests {
             events.iter().map(|e| e.type_.as_str()).collect::<Vec<_>>()
         );
 
+        // All four fields that an incident package asks of a filesystem entry.
+        let entry = events
+            .iter()
+            .find(|e| e.type_ == "assay.sandbox.fs")
+            .expect("the filesystem entry");
+        assert_eq!(
+            entry.payload,
+            serde_json::json!({
+                "op": "write", "path": "/tmp/out.txt", "backend": "landlock", "hits": 1,
+            })
+        );
+
         // No explicit cleanup: `dir` removes the tree on drop.
     }
 }
 
 /// Build the coding-agent evidence pack from what the sandbox actually observed.
 ///
-/// The load-bearing part is the coverage, not the effects. A Landlock filesystem sandbox watches
-/// file operations and execs; it does **not** watch network egress or MCP tool calls. Emitting an
-/// empty `network_attempts` with `coverage.network = absent` says "nobody looked", which the claim
-/// gate reads as unsupportable — where an empty list with `observed` would have claimed the agent
-/// made no network attempt. Those are different facts and the pack must not conflate them.
+/// The load-bearing part is the coverage, not the effects. Landlock restricts access and does not
+/// report it, so the sandbox sees no file operation, no network egress and no MCP tool call. Of the
+/// programs it knows the one it starts. An empty `files_changed` with `coverage.files = absent` says
+/// "nobody looked", which the claim gate reads as unsupportable. With `observed` the same empty list
+/// would claim that the agent changed no file.
 fn coding_agent_pack(report: &ProfileReport, command: &[String]) -> CodingAgentEvidencePayload {
     let agg = &report.agg;
 
@@ -243,10 +258,10 @@ fn coding_agent_pack(report: &ProfileReport, command: &[String]) -> CodingAgentE
 
     let commands_executed: Vec<String> = agg.execs.keys().cloned().collect();
 
-    // A degradation is containment that weakened while execution continued, so what the sandbox saw
-    // after it is not a complete account of the surfaces it governs.
-    let watched = if agg.sandbox_degradations.is_empty() {
-        CodingAgentCoverageState::Observed
+    // An entry shows that this one operation was seen. No observer here says that it saw them all,
+    // so entries never make the coverage more than partial.
+    let files = if agg.fs.is_empty() {
+        CodingAgentCoverageState::Absent
     } else {
         CodingAgentCoverageState::Partial
     };
@@ -268,14 +283,16 @@ fn coding_agent_pack(report: &ProfileReport, command: &[String]) -> CodingAgentE
         CodingAgentObservedEffects {
             files_changed,
             commands_executed,
-            // Empty because unobserved, never because none occurred — see `coverage` below.
+            // Empty because unobserved, never because none occurred: see `coverage` below. The same
+            // goes for `files_changed`.
             network_attempts: Vec::new(),
             mcp_tool_calls: Vec::new(),
             test_observed: false,
         },
         CodingAgentCoverage {
-            files: watched,
-            commands: watched,
+            files,
+            // The program that the sandbox starts, without the programs that it starts in turn.
+            commands: CodingAgentCoverageState::Partial,
             network: CodingAgentCoverageState::Absent,
             mcp_tools: CodingAgentCoverageState::Absent,
             test: CodingAgentCoverageState::Absent,
@@ -293,9 +310,7 @@ mod coding_agent_pack_tests {
         PayloadSandboxDegraded, SandboxDegradationComponent, SandboxDegradationMode,
         SandboxDegradationReasonCode,
     };
-    use assay_evidence::{
-        coding_agent_claim_decision, CodingAgentClaimKind, CodingAgentGateDecision,
-    };
+    use assay_evidence::{CodingAgentClaimKind, CodingAgentGateDecision};
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
@@ -354,13 +369,17 @@ mod coding_agent_pack_tests {
         );
         assert_eq!(pack.observed_effects.files_changed, ["/repo/src/lib.rs"]);
         assert_eq!(pack.observed_effects.commands_executed, ["/usr/bin/git"]);
+        // Two entries were seen. That is not a complete account.
+        assert_eq!(pack.coverage.files, CodingAgentCoverageState::Partial);
     }
 
     #[test]
     fn unwatched_surfaces_are_absent_not_empty_observations() {
-        // The defect this guards: an empty `network_attempts` with coverage `observed` would claim
-        // the agent made no network attempt. A Landlock filesystem sandbox never looked.
+        // The defect this guards: an empty list with coverage `observed` would claim that the agent
+        // changed no file or made no network attempt. The sandbox never looked.
         let pack = coding_agent_pack(&report(Vec::new(), false), &["git".to_string()]);
+        assert!(pack.observed_effects.files_changed.is_empty());
+        assert_eq!(pack.coverage.files, CodingAgentCoverageState::Absent);
         assert!(pack.observed_effects.network_attempts.is_empty());
         assert_eq!(pack.coverage.network, CodingAgentCoverageState::Absent);
         assert_eq!(pack.coverage.mcp_tools, CodingAgentCoverageState::Absent);
@@ -368,50 +387,44 @@ mod coding_agent_pack_tests {
     }
 
     #[test]
-    fn an_absence_claim_about_the_network_is_blocked_by_the_gate() {
-        // The end-to-end point of the pack: the claim gate must refuse to conclude "no egress"
-        // from a run that never watched egress, however strong the source class is.
-        let pack = coding_agent_pack(&report(Vec::new(), false), &["git".to_string()]);
-        let decision = coding_agent_claim_decision(
-            pack.source_class,
-            pack.coverage.network,
-            CodingAgentClaimKind::BoundedNegative,
+    fn no_run_supports_an_absence_claim_about_any_surface() {
+        // The end-to-end point of the pack: the claim gate must refuse to conclude "no file changed"
+        // or "no egress" from a run that never watched, however strong the source class is. Entries
+        // and a containment degradation do not change that.
+        let entry = (
+            FsOp::Write,
+            "/repo/src/lib.rs".to_string(),
+            BackendHint::Injected,
         );
-        assert_eq!(decision.decision, CodingAgentGateDecision::Blocked);
+        for fs in [Vec::new(), vec![entry]] {
+            for degraded in [false, true] {
+                let pack = coding_agent_pack(&report(fs.clone(), degraded), &["git".to_string()]);
+                let absence = pack.coverage_report(CodingAgentClaimKind::BoundedNegative);
+                for (surface, claim) in [
+                    ("files", absence.files),
+                    ("commands", absence.commands),
+                    ("network", absence.network),
+                    ("mcp_tools", absence.mcp_tools),
+                ] {
+                    assert_eq!(
+                        claim.decision,
+                        CodingAgentGateDecision::Blocked,
+                        "{surface}, {} entries, degraded: {degraded}",
+                        fs.len()
+                    );
+                }
 
-        // ...while the surfaces it did watch still support an absence claim.
-        let files = coding_agent_claim_decision(
-            pack.source_class,
-            pack.coverage.files,
-            CodingAgentClaimKind::BoundedNegative,
-        );
-        assert_eq!(files.decision, CodingAgentGateDecision::Allowed);
-    }
-
-    #[test]
-    fn a_containment_degradation_downgrades_the_watched_surfaces() {
-        let pack = coding_agent_pack(&report(Vec::new(), true), &["git".to_string()]);
-        assert_eq!(pack.coverage.files, CodingAgentCoverageState::Partial);
-
-        // Partial still supports saying what was seen, and stops supporting absence.
-        assert_eq!(
-            coding_agent_claim_decision(
-                pack.source_class,
-                pack.coverage.files,
-                CodingAgentClaimKind::PositiveExistence,
-            )
-            .decision,
-            CodingAgentGateDecision::Allowed
-        );
-        assert_eq!(
-            coding_agent_claim_decision(
-                pack.source_class,
-                pack.coverage.files,
-                CodingAgentClaimKind::BoundedNegative,
-            )
-            .decision,
-            CodingAgentGateDecision::Blocked
-        );
+                // What was seen can still be said, and only that.
+                let seen = pack.coverage_report(CodingAgentClaimKind::PositiveExistence);
+                assert_eq!(seen.commands.decision, CodingAgentGateDecision::Allowed);
+                let files = if fs.is_empty() {
+                    CodingAgentGateDecision::Blocked
+                } else {
+                    CodingAgentGateDecision::Allowed
+                };
+                assert_eq!(seen.files.decision, files);
+            }
+        }
     }
 
     #[test]

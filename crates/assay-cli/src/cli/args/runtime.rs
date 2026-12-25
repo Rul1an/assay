@@ -182,7 +182,7 @@ pub struct SandboxArgs {
     #[arg(long)]
     pub enforce: bool,
 
-    /// Dry-run mode: allow and log unauthorized actions (exit 4 if they occur)
+    /// Run without blocking; does not report what the policy would block
     #[arg(long, conflicts_with = "enforce")]
     pub dry_run: bool,
 
@@ -266,7 +266,7 @@ pub struct SandboxArgs {
     #[arg(long = "env-safe-path")]
     pub env_safe_path: bool,
 
-    /// Profile execution and generate policy suggestion at this path
+    /// Write a suggested policy at this path. File access is not recorded, so its `fs.allow` is empty
     #[arg(long)]
     pub profile: Option<PathBuf>,
 
@@ -278,13 +278,13 @@ pub struct SandboxArgs {
     #[arg(long)]
     pub profile_report: Option<PathBuf>,
 
-    /// Emit observed effects as a canonical evidence bundle (.tar.gz) at this path.
-    /// Requires --profile (the bundle is built from the profiled observations).
+    /// Emit a canonical evidence bundle (.tar.gz) at this path: the started program, containment
+    /// degradations, and per surface whether anyone watched. Requires --profile.
     #[arg(long, requires = "profile")]
     pub bundle: Option<PathBuf>,
 
-    /// Emit observed tool effects as OTel GenAI execute_tool spans (semconv JSONL)
-    /// at this path, each carrying the claim-class outcome. Requires --profile.
+    /// Emit the started program and containment degradations as OTel GenAI execute_tool spans
+    /// (semconv JSONL) at this path, each carrying the claim-class outcome. Requires --profile.
     #[arg(long = "otel-jsonl", requires = "profile")]
     pub otel_jsonl: Option<PathBuf>,
 

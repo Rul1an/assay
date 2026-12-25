@@ -229,14 +229,88 @@ string is there only when the program got arguments, and always reads
 `args_digest` is `sha256:` followed by the SHA-256 of the RFC 8785 JCS form of the array
 of arguments after the program, in order. Without arguments that is the digest of `[]`.
 The field is optional. Assay 9.1.0 and earlier never wrote it and later versions always do,
-so it tells the two forms of `command` apart. When it is missing, the producer did not
-state it; that does not mean that there were no arguments. The digest has no key and does
+so it tells the two forms of `command` apart: in an event without `args_digest`, `command`
+itself holds the arguments, if there were any. The digest has no key and does
 not hide an argument that is easy to guess. `assay mcp inventory` gives the same digest under the same name. The
 `args_digest` of a tool decision record is another value: a keyed HMAC, which starts with
 `hmac-sha256:`.
 
 `counters` maps names to integers and `notes` is an array of strings. The three counts are
-the number of filesystem entries, programs and degradations that the bundle holds.
+the number of filesystem entries, programs and degradations that the bundle holds. A count of
+0 does not say that nothing happened: see `coverage` in the
+[coding-agent evidence pack](#payload-assay-coding-agent-evidence-pack).
+
+<a id="payload-assay-sandbox-exec"></a>
+#### Program that the sandbox started: `assay.sandbox.exec`
+Records the program that one `assay sandbox --bundle` run started. The programs that it
+started in turn are not recorded.
+```json
+{
+  "argv0": "/usr/bin/git",
+  "hits": 1
+}
+```
+
+`argv0` is a string: the path of the program, generalized, without its arguments. It is also
+the envelope `subject`. `hits` is a non-negative integer. Both are required.
+
+<a id="payload-assay-sandbox-fs"></a>
+#### Filesystem entry of a test build: `assay.sandbox.fs`
+Records one injected filesystem operation. Only a build with the `profile-test-hook` feature
+writes this type, because nothing in a released build records file access.
+```json
+{
+  "op": "read|write|exec",
+  "path": "/repo/src/lib.rs",
+  "backend": "injected",
+  "hits": 1
+}
+```
+
+All four fields are required. `path` is also the envelope `subject`. `backend` names what saw
+the operation. `hits` is a non-negative integer.
+
+<a id="payload-assay-coding-agent-evidence-pack"></a>
+#### Coding-agent evidence pack: `assay.coding_agent.evidence_pack.v0`
+Says per surface what one run did and whether anyone watched. It holds no verdict.
+```json
+{
+  "declared_scope": {
+    "allowed_files": [],
+    "allowed_commands": ["git"],
+    "network": "allowed",
+    "allowed_mcp_tools": [],
+    "authorized": false
+  },
+  "observed_effects": {
+    "files_changed": [],
+    "commands_executed": ["/usr/bin/git"],
+    "network_attempts": [],
+    "mcp_tool_calls": [],
+    "test_observed": false
+  },
+  "coverage": {
+    "files": "absent",
+    "commands": "partial",
+    "network": "absent",
+    "mcp_tools": "absent",
+    "test": "absent"
+  },
+  "source_class": "boundary_observed",
+  "non_claims": ["does_not_prove_code_correctness"]
+}
+```
+
+`coverage` decides how to read `observed_effects`. `absent` means that nobody looked, so an empty
+list says nothing. `partial` means that what is listed was seen and that more can have happened.
+Only `observed` lets an empty list mean that nothing happened. The other two values are
+`unavailable` and `self_reported`. `source_class` says where the observer sat, not whether it
+looked. `declared_scope` can also hold the optional string `expected_test_command`.
+
+`assay sandbox --bundle` writes `absent` for `files`, `network`, `mcp_tools` and `test`, and
+`partial` for `commands`. Assay 4.0.0 to 9.1.0 wrote `observed` for `files` and `commands`, or
+`partial` after a containment degradation, although nothing watched files and only the started
+program was known. Read those two values in such a bundle as `absent` and `partial`.
 
 <a id="payload-assay-fs-access"></a>
 #### D. `assay.fs.access` (Activity Log)
