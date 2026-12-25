@@ -208,7 +208,10 @@ assay watch --config eval.yaml --trace-file traces/dev.jsonl --strict
 | 1 | Test failure (one or more tests failed) |
 | 2 | Configuration error |
 | 3 | Infrastructure/judge error |
-| 4 | Would block (sandbox/policy) |
+| 4 | Enforcement that was asked for cannot be applied: the network policy of `assay sandbox --enforce-net`, or the kernel rules of `assay monitor` |
+
+`assay sandbox` passes on the exit code of the command that it runs. See
+[its exit codes](sandbox.md#exit-codes).
 
 ---
 
