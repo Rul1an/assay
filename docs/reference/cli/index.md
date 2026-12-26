@@ -11,7 +11,7 @@ selective noun-verb grouping direction and migration contract.
 
 ```bash
 # Rust
-cargo install assay-cli --version 9.1.0 --locked
+cargo install assay-cli --version 9.2.0 --locked
 # Or via installer scripts (see Home)
 ```
 
@@ -19,7 +19,7 @@ Verify installation:
 
 ```bash
 assay --version
-# assay 9.1.0
+# assay 9.2.0
 ```
 
 ---
