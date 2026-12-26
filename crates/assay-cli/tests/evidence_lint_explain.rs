@@ -361,6 +361,7 @@ fn lint_says_that_a_later_pack_replaced_a_rule() {
     for nothing_replaced in [
         "first.yaml",
         "first.yaml,first.yaml",
+        "future-a.yaml,./future-a.yaml",
         "first.yaml,other.yaml",
         "cicd-starter,first.yaml",
     ] {
@@ -437,6 +438,51 @@ fn a_compliance_pack_that_is_named_twice_is_one_pack() {
     }
     let known = run(&["--pack", once, "--explain", "EU12-001"]);
     assert_eq!(known.0, Some(0), "{known:?}");
+}
+
+/// Two paths can lead to one file. That matters for a pack with a check that this version does not
+/// know: only the file tells whether it is the same pack, because the check loads without its content.
+#[test]
+fn a_file_is_one_pack_whatever_the_path_to_it_is() {
+    let dir = workspace();
+    write_pack_with(
+        dir.path(),
+        "future.yaml",
+        "OWN-1",
+        json!({ "check": { "type": "future_check" } }),
+    );
+    let file = dir.path().join("future.yaml");
+    let yaml = std::fs::read_to_string(&file).expect("read pack");
+    let mut pack: Value = serde_json::from_str(&yaml).expect("the pack is JSON");
+    pack["kind"] = json!("compliance");
+    pack["disclaimer"] = json!("not legal advice");
+    std::fs::write(&file, pack.to_string()).expect("write pack");
+    std::fs::copy(&file, dir.path().join("copy.yaml")).expect("copy pack");
+
+    let run = |packs: &str| {
+        let out = lint(dir.path(), &[BUNDLE, "--pack", packs]);
+        (out.status.code(), stdout(&out), stderr(&out))
+    };
+    let once = run("future.yaml");
+    assert!(once.2.contains("own-pack@1.0.0:OWN-1"), "{once:?}");
+    assert_eq!(run("future.yaml,./future.yaml"), once);
+    let absolute = file.to_str().expect("a UTF-8 path");
+    assert_eq!(run(&format!("future.yaml,{absolute},future.yaml")), once);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&file, dir.path().join("link.yaml")).expect("symlink");
+        assert_eq!(run("future.yaml,link.yaml"), once);
+    }
+
+    // Control: a copy is another file, and nothing shows that it holds the same check.
+    for two in [
+        "future.yaml,copy.yaml",
+        "future.yaml,./future.yaml,copy.yaml",
+    ] {
+        let refused = run(two);
+        assert_eq!(refused.0, Some(2), "{refused:?}");
+        assert!(refused.2.contains("Rule collision"), "{refused:?}");
+    }
 }
 
 /// The path is the user's and the rule id is the pack author's. Neither may end a word early or

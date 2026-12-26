@@ -424,9 +424,10 @@ pack still wins. Up to Assay 9.2.0 a compliance pack that was named twice was re
 and the warnings named any pack as often as `--pack` did.
 
 An equal digest is not enough. The digest writes some different numbers in one way, such as `1` and
-`1.0`, and a check tells them apart. A check that the engine does not know loads without its type and its payload, so two
-files with such a check are two packs, even when nothing else tells them apart. Up to Assay 9.2.0 the
-first of two security or quality packs with one digest ran, without a warning.
+`1.0`, and a check tells them apart. A check that the engine does not know loads without its type and
+its payload, so two files with such a check are two packs, even when nothing else tells them apart.
+Two paths to one file are one file. Up to Assay 9.2.0 the first of two security or quality packs with
+one digest ran, without a warning.
 
 ### Hard Fail Example
 
