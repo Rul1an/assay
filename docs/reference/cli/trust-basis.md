@@ -38,8 +38,7 @@ the bundle or establish whether the external evaluation result is correct.
 
 ### Generate with an inputs record
 
-**Unreleased:** `--output-dir` is available on `main` after v6.9.0. It is not
-an option in the published v6.9.0 release; use `--out` with that release.
+`--output-dir` is available from v6.10.0. With an older release, use `--out`.
 
 ```bash
 assay trust-basis generate evidence.tar.gz --output-dir run-42/
@@ -78,8 +77,7 @@ parent directory.
 
 ## Verify inputs
 
-**Unreleased:** `verify-inputs` is available on `main` after v6.9.0. The
-published v6.9.0 release does not include this subcommand.
+`verify-inputs` is available from v6.10.0.
 
 Check that a directory's report matches its inputs record:
 
