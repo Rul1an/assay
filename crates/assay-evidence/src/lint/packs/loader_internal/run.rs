@@ -48,13 +48,27 @@ pub(crate) fn load_pack_impl(reference: &str) -> Result<LoadedPack, PackError> {
     })
 }
 
-/// Load multiple packs from references.
+/// Load multiple packs from references. Two paths can lead to one file. The packs from such a file get
+/// one source, the path that is named first, so that they do not look like packs from two files.
 pub(crate) fn load_packs_impl(references: &[String]) -> Result<Vec<LoadedPack>, PackError> {
-    let mut packs = Vec::with_capacity(references.len());
+    let mut packs: Vec<LoadedPack> = Vec::with_capacity(references.len());
     for reference in references {
-        packs.push(load_pack_impl(reference)?);
+        let mut pack = load_pack_impl(reference)?;
+        let mut sources = packs.iter().map(|earlier| &earlier.source);
+        if let Some(first) = sources.find(|earlier| is_same_file(earlier, &pack.source)) {
+            pack.source = first.clone();
+        }
+        packs.push(pack);
     }
     Ok(packs)
+}
+
+/// Whether both packs come from one file, whatever the paths to it are.
+fn is_same_file(one: &PackSource, other: &PackSource) -> bool {
+    let (PackSource::File(one), PackSource::File(other)) = (one, other) else {
+        return false;
+    };
+    matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
 }
 
 /// Load a pack from a file path.
