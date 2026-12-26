@@ -325,14 +325,43 @@ fn lint_says_that_a_later_pack_replaced_a_rule() {
             "{format}"
         );
     }
+    // A pack that is named twice loses its rule once.
+    assert_eq!(
+        warnings("first.yaml,./first.yaml,second.yaml", "text"),
+        [replaced("second.yaml", "first.yaml")]
+    );
     // The last pack is the first one again, so only the pack in between loses its rule.
     assert_eq!(
         warnings("first.yaml,second.yaml,./first.yaml", "text"),
         [replaced("./first.yaml", "second.yaml")]
     );
+    // Two files can have one digest: it writes 1 and 1.0 in one way, and leaves out a check that this
+    // version does not know. They are still two packs, and the last one is named.
+    let equals = |value: Value| json!({ "type": "json_path_exists", "paths": ["/data/n"], "value_equals": value });
+    for (file, check) in [
+        ("int.yaml", equals(json!(1))),
+        ("float.yaml", equals(json!(1.0))),
+        ("future-a.yaml", json!({ "type": "future_a" })),
+        ("future-b.yaml", json!({ "type": "future_b" })),
+    ] {
+        write_pack_with(dir.path(), file, "OWN-1", json!({ "check": check }));
+    }
+    for (one, two) in [
+        ("int.yaml", "float.yaml"),
+        ("future-a.yaml", "future-b.yaml"),
+    ] {
+        for (packs, by, from) in [
+            (format!("{one},{two}"), two, one),
+            (format!("{two},{one}"), one, two),
+            (format!("{one},{two},{one}"), one, two),
+        ] {
+            assert_eq!(warnings(&packs, "text"), [replaced(by, from)], "{packs}");
+        }
+    }
     for nothing_replaced in [
         "first.yaml",
         "first.yaml,first.yaml",
+        "future-a.yaml,./future-a.yaml",
         "first.yaml,other.yaml",
         "cicd-starter,first.yaml",
     ] {
@@ -380,6 +409,79 @@ fn explain_refuses_the_packs_that_lint_refuses() {
             );
             assert!(!refusal.contains('\u{1b}'), "{refusal:?}");
         }
+    }
+}
+
+/// A compliance pack refuses a second definition of its rule. The same pack twice holds one, so lint
+/// and `--explain` read it as one pack.
+#[test]
+fn a_compliance_pack_that_is_named_twice_is_one_pack() {
+    let dir = workspace();
+    let once = "eu-ai-act-baseline";
+    let twice = "eu-ai-act-baseline,eu-ai-act-baseline";
+    let run = |args: &[&str]| {
+        let out = lint(dir.path(), args);
+        (out.status.code(), stdout(&out), stderr(&out))
+    };
+
+    let report = run(&[BUNDLE, "--pack", once]);
+    assert!(
+        report.2.contains("Packs: eu-ai-act-baseline@"),
+        "{report:?}"
+    );
+    assert!(report.2.contains("COMPLIANCE DISCLAIMER"), "{report:?}");
+    assert_eq!(run(&[BUNDLE, "--pack", twice]), report);
+
+    for rule in ["EU12-001", "NOT-A-RULE"] {
+        let explained = run(&["--pack", once, "--explain", rule]);
+        assert_eq!(run(&["--pack", twice, "--explain", rule]), explained);
+    }
+    let known = run(&["--pack", once, "--explain", "EU12-001"]);
+    assert_eq!(known.0, Some(0), "{known:?}");
+}
+
+/// Two paths can lead to one file. That matters for a pack with a check that this version does not
+/// know: only the file tells whether it is the same pack, because the check loads without its content.
+#[test]
+fn a_file_is_one_pack_whatever_the_path_to_it_is() {
+    let dir = workspace();
+    write_pack_with(
+        dir.path(),
+        "future.yaml",
+        "OWN-1",
+        json!({ "check": { "type": "future_check" } }),
+    );
+    let file = dir.path().join("future.yaml");
+    let yaml = std::fs::read_to_string(&file).expect("read pack");
+    let mut pack: Value = serde_json::from_str(&yaml).expect("the pack is JSON");
+    pack["kind"] = json!("compliance");
+    pack["disclaimer"] = json!("not legal advice");
+    std::fs::write(&file, pack.to_string()).expect("write pack");
+    std::fs::copy(&file, dir.path().join("copy.yaml")).expect("copy pack");
+
+    let run = |packs: &str| {
+        let out = lint(dir.path(), &[BUNDLE, "--pack", packs]);
+        (out.status.code(), stdout(&out), stderr(&out))
+    };
+    let once = run("future.yaml");
+    assert!(once.2.contains("own-pack@1.0.0:OWN-1"), "{once:?}");
+    assert_eq!(run("future.yaml,./future.yaml"), once);
+    let absolute = file.to_str().expect("a UTF-8 path");
+    assert_eq!(run(&format!("future.yaml,{absolute},future.yaml")), once);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&file, dir.path().join("link.yaml")).expect("symlink");
+        assert_eq!(run("future.yaml,link.yaml"), once);
+    }
+
+    // Control: a copy is another file, and nothing shows that it holds the same check.
+    for two in [
+        "future.yaml,copy.yaml",
+        "future.yaml,./future.yaml,copy.yaml",
+    ] {
+        let refused = run(two);
+        assert_eq!(refused.0, Some(2), "{refused:?}");
+        assert!(refused.2.contains("Rule collision"), "{refused:?}");
     }
 }
 

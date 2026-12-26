@@ -5,31 +5,48 @@
 
 use super::checks::{run_check, CheckContext};
 use super::loader::{LoadedPack, PackError};
-use super::schema::{PackKind, PackRule};
+use super::schema::{CheckDefinition, PackKind, PackRule};
 use crate::bundle::writer::Manifest;
 use crate::lint::{LintFinding, SkippedRule};
 use crate::types::EvidenceEvent;
 use std::collections::HashMap;
 
+/// Each pack in `packs` once, with the place where it is named first. A later pack with an equal
+/// definition is that pack, named again.
+///
+/// An equal digest is not enough: it writes some different numbers in one way, such as `1` and `1.0`,
+/// and a check tells them apart. A check that this version does not know loads without its type and its payload, so a pack with
+/// such a check must have the same source too.
+pub fn distinct_packs(packs: &[LoadedPack]) -> impl Iterator<Item = (usize, &LoadedPack)> {
+    let places = packs.iter().enumerate();
+    places.filter(|&(at, _)| first_place(packs, at) == at)
+}
+
+/// The place where the pack at place `at` is named first.
+fn first_place(packs: &[LoadedPack], at: usize) -> usize {
+    let pack = &packs[at];
+    let mut checks = pack.definition.rules.iter().map(|rule| &rule.check);
+    let all_known = !checks.any(|check| matches!(check, CheckDefinition::Unsupported));
+    let same = |earlier: &LoadedPack| {
+        earlier.definition == pack.definition && (all_known || earlier.source == pack.source)
+    };
+    packs[..at].iter().position(same).unwrap_or(at)
+}
+
 /// The definition that counts for each canonical rule ID, as its place in `packs` and its place in
-/// the rules of that pack. When packs hold the same rule, the last one wins (SPEC-Pack-Engine-v1,
-/// "Collision Policy"). A pack that is named again with the same digest replaces nothing, so it keeps
-/// its first place.
+/// the rules of that pack. When packs hold the same rule, the one that is named last wins
+/// (SPEC-Pack-Engine-v1, "Collision Policy"). A pack that is named twice is one pack, so its place is
+/// the first one, also when it wins because it is named last. See [`distinct_packs`].
 ///
 /// This is the one answer to that question: what runs, what describes a finding and what a user is
 /// told about it must be the same definition. It does not refuse a collision with a compliance pack;
 /// [`PackExecutor::new`] does.
 pub fn effective_rules(packs: &[LoadedPack]) -> HashMap<String, (usize, usize)> {
     let mut effective: HashMap<String, (usize, usize)> = HashMap::new();
-    for (pack_at, pack) in packs.iter().enumerate() {
+    for (at, pack) in packs.iter().enumerate() {
+        let place = first_place(packs, at);
         for (rule_at, rule) in pack.definition.rules.iter().enumerate() {
-            let canonical_id = pack.canonical_rule_id(&rule.id);
-            let named_again = effective
-                .get(&canonical_id)
-                .is_some_and(|&(earlier, _)| packs[earlier].digest == pack.digest);
-            if !named_again {
-                effective.insert(canonical_id, (pack_at, rule_at));
-            }
+            effective.insert(pack.canonical_rule_id(&rule.id), (place, rule_at));
         }
     }
     effective
@@ -37,7 +54,7 @@ pub fn effective_rules(packs: &[LoadedPack]) -> HashMap<String, (usize, usize)> 
 
 /// Pack executor that runs checks from multiple packs.
 pub struct PackExecutor {
-    /// Loaded packs.
+    /// The packs as they were named, so one that was named twice is in here twice.
     packs: Vec<LoadedPack>,
     /// What [`effective_rules`] says about `packs`.
     effective: HashMap<String, (usize, usize)>,
@@ -48,7 +65,7 @@ impl PackExecutor {
     pub fn new(packs: Vec<LoadedPack>) -> Result<Self, PackError> {
         let mut canonical_to_pack: HashMap<String, (&str, PackKind)> = HashMap::new();
 
-        for pack in &packs {
+        for (_, pack) in distinct_packs(&packs) {
             for rule in &pack.definition.rules {
                 let canonical_id = pack.canonical_rule_id(&rule.id);
 
@@ -65,12 +82,12 @@ impl PackExecutor {
                         });
                     }
 
-                    // For non-compliance packs, warn and use last definition
+                    // For non-compliance packs, warn. `effective_rules` picks the definition.
                     tracing::warn!(
                         rule_id = %canonical_id,
                         existing_pack = %existing_pack,
                         new_pack = %pack.definition.name,
-                        "Rule collision: using definition from new pack"
+                        "Rule collision: using the definition of the pack that is named last"
                     );
                 }
 
@@ -106,7 +123,7 @@ impl PackExecutor {
         self.effective.len()
     }
 
-    /// Get all loaded packs.
+    /// Get all loaded packs, as they were named. See [`distinct_packs`] for each pack once.
     pub fn packs(&self) -> &[LoadedPack] {
         &self.packs
     }
@@ -120,9 +137,8 @@ impl PackExecutor {
 
     /// Get combined disclaimer for all compliance packs.
     pub fn combined_disclaimer(&self) -> Option<String> {
-        let disclaimers: Vec<&str> = self
-            .packs
-            .iter()
+        let disclaimers: Vec<&str> = distinct_packs(&self.packs)
+            .map(|(_, p)| p)
             .filter(|p| p.definition.kind == PackKind::Compliance)
             .filter_map(|p| p.definition.disclaimer.as_deref())
             .collect();
@@ -222,7 +238,7 @@ impl PackExecutor {
 /// Metadata about pack execution for SARIF output.
 #[derive(Debug, Clone)]
 pub struct PackExecutionMeta {
-    /// Packs that were executed.
+    /// Packs that were executed, each one once.
     pub packs: Vec<PackInfo>,
     /// Combined disclaimer (if any compliance packs).
     pub disclaimer: Option<String>,
@@ -286,7 +302,9 @@ impl PackExecutor {
         truncated: bool,
         truncated_count: usize,
     ) -> PackExecutionMeta {
-        let packs: Vec<PackInfo> = self.packs.iter().map(PackInfo::from).collect();
+        let packs: Vec<PackInfo> = distinct_packs(&self.packs)
+            .map(|(_, pack)| PackInfo::from(pack))
+            .collect();
         let disclaimer = self.combined_disclaimer();
 
         // Collect the metadata of the rules that run
@@ -421,11 +439,12 @@ mod tests {
             PackKind::Compliance,
             vec![make_test_rule("RULE-001")],
         );
-        let pack_b = make_test_pack(
+        let mut pack_b = make_test_pack(
             "pack-a", // Same name = same canonical ID
             PackKind::Compliance,
             vec![make_test_rule("RULE-001")],
         );
+        pack_b.definition.rules[0].severity = Severity::Info; // Not the same pack twice
 
         let result = PackExecutor::new(vec![pack_a, pack_b]);
         assert!(result.is_err());
@@ -438,11 +457,12 @@ mod tests {
             PackKind::Security,
             vec![make_test_rule("RULE-001")],
         );
-        let pack_b = make_test_pack(
+        let mut pack_b = make_test_pack(
             "pack-a", // Same name
             PackKind::Security,
             vec![make_test_rule("RULE-001")],
         );
+        pack_b.definition.rules[0].severity = Severity::Info; // Not the same pack twice
 
         let result = PackExecutor::new(vec![pack_a, pack_b]);
         assert!(result.is_ok()); // Should succeed with warning
@@ -461,7 +481,10 @@ mod tests {
             vec![make_test_rule("RULE-001")],
         );
 
-        let result = PackExecutor::new(vec![pack_a, pack_b]);
-        assert!(result.is_ok());
+        let mut pack_c = pack_a.clone(); // The same name, another version
+        pack_c.definition.version = "2.0.0".to_string();
+        let executor = PackExecutor::new(vec![pack_a, pack_b, pack_c]).expect("three packs");
+        assert_eq!(executor.rule_count(), 3);
+        assert_eq!(distinct_packs(executor.packs()).count(), 3);
     }
 }
