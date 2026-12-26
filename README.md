@@ -8,6 +8,7 @@
     <a href="https://crates.io/crates/assay-cli"><img src="https://img.shields.io/crates/v/assay-cli.svg" alt="Crates.io"></a>
     <a href="https://github.com/Rul1an/assay/actions/workflows/ci.yml"><img src="https://github.com/Rul1an/assay/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="https://github.com/Rul1an/assay/blob/main/LICENSE"><img src="https://img.shields.io/crates/l/assay-core.svg" alt="License"></a>
+    <a href="https://www.tensorblock.co/mcp/servers/github-rul1an-assay-c358eda1"><img src="https://mcp-index.tensorblock.co/v1/servers/github-rul1an-assay-c358eda1/badge.svg" alt="Indexed on TensorBlock MCP Index" /></a>
   </p>
   <p align="center">
     <a href="#quickstart">Quickstart</a> ·
