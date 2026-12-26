@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use assay_evidence::lint::engine::{lint_bundle_with_options, LintOptions};
-use assay_evidence::lint::packs::executor::{effective_rules, PackExecutor};
+use assay_evidence::lint::packs::executor::{distinct_packs, effective_rules, PackExecutor};
 use assay_evidence::lint::packs::{load_packs, LoadedPack};
 use assay_evidence::lint::rules::{RuleDefinition, RULES};
 use assay_evidence::lint::sarif::{to_sarif_with_options, SarifOptions};
@@ -334,22 +334,30 @@ fn pack_of_rule(refs: &[String], packs: &[LoadedPack]) -> HashMap<String, String
 }
 
 /// A warning for each pack that lost rules to a later pack with the same name and version: the order
-/// of `--pack` then decides what is checked. The same pack twice loses nothing.
+/// of `--pack` then decides what is checked. A pack that is named twice is one pack here too.
 fn replaced_rules(refs: &[String], packs: &[LoadedPack]) -> Vec<String> {
     let effective = effective_rules(packs);
     let mut warnings = Vec::new();
-    for (at, pack) in packs.iter().enumerate() {
+    for (at, pack) in distinct_packs(packs) {
         let mut lost_to = BTreeMap::new();
         for rule in &pack.definition.rules {
             let (winner, _) = effective[&pack.canonical_rule_id(&rule.id)];
-            if packs[winner].digest != pack.digest {
+            if winner != at {
                 *lost_to.entry(winner).or_insert(0) += 1;
             }
         }
         for (winner, count) in lost_to {
+            // The winner by the value that made it win: the last one that names it.
+            let named_last = packs
+                .iter()
+                .rposition(|p| p.definition == packs[winner].definition);
             warnings.push(format!(
                 "Warning: {} replaces {} rule(s) of {}. Both are {}@{}, and the last pack wins.",
-                refs[winner], count, refs[at], pack.definition.name, pack.definition.version
+                refs[named_last.unwrap_or(winner)],
+                count,
+                refs[at],
+                pack.definition.name,
+                pack.definition.version
             ));
         }
     }
@@ -445,7 +453,9 @@ fn explain_rule(packs: &[LoadedPack], rule_ref: &str) -> Result<i32> {
         if let Some(rule) = built_in_rule(rule_ref) {
             return explain_built_in_rule(rule);
         }
-        let selected: Vec<&str> = packs.iter().map(|p| p.definition.name.as_str()).collect();
+        let selected: Vec<&str> = distinct_packs(packs)
+            .map(|(_, p)| p.definition.name.as_str())
+            .collect();
         err.line(format!(
             "Rule '{}' not found in selected packs ({}) or built-in rules. Select another pack with --pack.",
             rule_ref,

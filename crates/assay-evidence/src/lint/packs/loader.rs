@@ -14,7 +14,7 @@ use thiserror::Error;
 mod loader_internal;
 
 /// Source of a loaded pack.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackSource {
     /// Built-in pack (embedded at compile time).
     BuiltIn(&'static str),
