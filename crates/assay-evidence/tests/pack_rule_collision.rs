@@ -176,11 +176,65 @@ fn a_compliance_pack_still_refuses_a_second_definition() {
         ("security", "compliance"),
         ("compliance", "compliance"),
     ] {
-        let packs = vec![
-            pack("first", first, &[("R-1", "warning")]),
-            pack("second", second, &[("R-1", "error")]),
-        ];
-        let refusal = lint(packs).expect_err("a collision with a compliance pack");
-        assert!(refusal.to_string().contains("demo@1.0.0:R-1"), "{refusal}");
+        let first = || pack("first", first, &[("R-1", "warning")]);
+        let second = || pack("second", second, &[("R-1", "error")]);
+        for packs in [
+            vec![first(), second()],
+            vec![first(), first(), second()],
+            vec![first(), second(), first()],
+        ] {
+            let refusal = lint(packs).expect_err("a collision with a compliance pack");
+            assert!(refusal.to_string().contains("demo@1.0.0:R-1"), "{refusal}");
+        }
     }
+}
+
+/// A pack that is named twice is one pack, also for the rule that a compliance pack refuses a second
+/// definition: there is only one. The report names the pack and its disclaimer once.
+#[test]
+fn a_pack_that_is_named_twice_is_one_pack() {
+    for kind in ["compliance", "security"] {
+        let demo = || pack("demo", kind, &[("R-1", "error")]);
+        let once = lint(vec![demo()]).expect("lint");
+        let twice = lint(vec![demo(), demo()]).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        let said = |result: &LintReportWithPacks| {
+            let meta = result.pack_meta.clone().expect("pack metadata");
+            let packs: Vec<_> = meta.packs.into_iter().map(|p| p.digest).collect();
+            (packs, meta.disclaimer, result.report.findings.len())
+        };
+        assert_eq!(said(&twice), said(&once), "{kind}");
+        assert_eq!(said(&once).0.len(), 1, "{kind}");
+        assert_eq!(findings(vec![demo(), demo()]), findings(vec![demo()]));
+    }
+}
+
+/// With another definition in between, the pack that is named last wins, and it is still one pack: its
+/// rules stay together at the place where it was named first.
+#[test]
+fn a_pack_that_is_named_again_after_another_wins_at_its_first_place() {
+    let strict = || pack("strict", "security", &[("R-1", "error"), ("R-2", "error")]);
+    let lenient = || {
+        pack(
+            "lenient",
+            "security",
+            &[("R-1", "warning"), ("R-3", "warning")],
+        )
+    };
+    // Control: the pack in between replaces the rule when it is the last one.
+    assert_eq!(
+        findings(vec![strict(), lenient()]),
+        [
+            found("R-2", Severity::Error, "strict"),
+            found("R-1", Severity::Warn, "lenient"),
+            found("R-3", Severity::Warn, "lenient"),
+        ]
+    );
+    assert_eq!(
+        findings(vec![strict(), lenient(), strict()]),
+        [
+            found("R-1", Severity::Error, "strict"),
+            found("R-2", Severity::Error, "strict"),
+            found("R-3", Severity::Warn, "lenient"),
+        ]
+    );
 }

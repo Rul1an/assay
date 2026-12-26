@@ -325,6 +325,11 @@ fn lint_says_that_a_later_pack_replaced_a_rule() {
             "{format}"
         );
     }
+    // A pack that is named twice loses its rule once.
+    assert_eq!(
+        warnings("first.yaml,./first.yaml,second.yaml", "text"),
+        [replaced("second.yaml", "first.yaml")]
+    );
     // The last pack is the first one again, so only the pack in between loses its rule.
     assert_eq!(
         warnings("first.yaml,second.yaml,./first.yaml", "text"),
@@ -381,6 +386,34 @@ fn explain_refuses_the_packs_that_lint_refuses() {
             assert!(!refusal.contains('\u{1b}'), "{refusal:?}");
         }
     }
+}
+
+/// A compliance pack refuses a second definition of its rule. The same pack twice holds one, so lint
+/// and `--explain` read it as one pack.
+#[test]
+fn a_compliance_pack_that_is_named_twice_is_one_pack() {
+    let dir = workspace();
+    let once = "eu-ai-act-baseline";
+    let twice = "eu-ai-act-baseline,eu-ai-act-baseline";
+    let run = |args: &[&str]| {
+        let out = lint(dir.path(), args);
+        (out.status.code(), stdout(&out), stderr(&out))
+    };
+
+    let report = run(&[BUNDLE, "--pack", once]);
+    assert!(
+        report.2.contains("Packs: eu-ai-act-baseline@"),
+        "{report:?}"
+    );
+    assert!(report.2.contains("COMPLIANCE DISCLAIMER"), "{report:?}");
+    assert_eq!(run(&[BUNDLE, "--pack", twice]), report);
+
+    for rule in ["EU12-001", "NOT-A-RULE"] {
+        let explained = run(&["--pack", once, "--explain", rule]);
+        assert_eq!(run(&["--pack", twice, "--explain", rule]), explained);
+    }
+    let known = run(&["--pack", once, "--explain", "EU12-001"]);
+    assert_eq!(known.0, Some(0), "{known:?}");
 }
 
 /// The path is the user's and the rule id is the pack author's. Neither may end a word early or

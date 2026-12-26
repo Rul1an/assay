@@ -413,11 +413,15 @@ schema-field error; it follows the pack-kind behavior for unsupported checks. Th
 **Rationale**: Compliance tooling must not silently change behavior based on pack order.
 
 "Last wins" covers everything that is said about the rule: the check that runs, its severity, the
-SARIF description and `--explain`. A rule that only an earlier pack holds still runs. A pack that is
-named twice with the same content is one pack: it replaces nothing and keeps its first place. The
-exception is a pack with another definition of the same rule between the two: then the last one still
-wins. `assay evidence lint` prints the warning on stderr. Up to Assay 9.1.0 the first definition ran, SARIF described the last
-one, and the CLI printed no warning.
+SARIF description and `--explain`. A rule that only an earlier pack holds still runs.
+`assay evidence lint` prints the warning on stderr. Up to Assay 9.1.0 the first definition ran, SARIF
+described the last one, and the CLI printed no warning.
+
+A pack that is named twice, with the same name, version and digest, is one pack. This holds for a
+compliance pack too. The report names it once, and its rules run once, at the place where it is named
+first. When a pack with another definition of the same rule is named between the two, the last pack
+still wins. Up to Assay 9.2.0 a compliance pack that was named twice was refused, and the report and
+the warnings named any pack as often as `--pack` did.
 
 ### Hard Fail Example
 

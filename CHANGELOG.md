@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `assay evidence lint` now reads a pack that `--pack` names twice as one pack, as the pack engine
+  specification says. A compliance pack that was named twice, as in
+  `--pack eu-ai-act-baseline,eu-ai-act-baseline`, was refused as a collision with itself, also by
+  `--explain` and by `assay trust-basis` and `assay trust-card`. The report, SARIF and the warnings
+  now name such a pack once. Which definition of a rule runs did not change. The order of the findings
+  changes in one case: when a pack is named again after another pack that holds the same rule, its
+  rules stay together at its first place.
+
 ## [9.2.0] - 2026-12-26
 
 ### Added
