@@ -860,7 +860,7 @@ human-approval or completeness claim is derived. Older verifiers refuse this new
 Existing record ceilings can refuse large escaped records even if wrap retained them.
 The wrap audit log is not admitted.
 
-**Attestations (Unreleased).** A `dsse-attestation` input is bound to the selection's only
+**Attestations.** From v6.22.2, a `dsse-attestation` input is bound to the selection's only
 `assay-bundle-v1` input and only `ed25519-public-key-pem` input; an `attestation-report` input
 is bound to those and to the only `dsse-attestation` input. Any other selection with either
 format is refused with `input_shape` before anything is written, and stderr states the rule.
