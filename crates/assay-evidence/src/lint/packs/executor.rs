@@ -11,9 +11,12 @@ use crate::lint::{LintFinding, SkippedRule};
 use crate::types::EvidenceEvent;
 use std::collections::HashMap;
 
-/// Each pack in `packs` once, with the place where it is named first. A later pack with the same name,
-/// version and digest is that pack, named again. The digest leaves out the type and the payload of a
-/// check that this version does not know, so a pack with such a check must have the same source too.
+/// Each pack in `packs` once, with the place where it is named first. A later pack with an equal
+/// definition is that pack, named again.
+///
+/// An equal digest is not enough: it writes some different numbers in one way, such as `1` and `1.0`,
+/// and a check tells them apart. A check that this version does not know loads without its type and its payload, so a pack with
+/// such a check must have the same source too.
 pub fn distinct_packs(packs: &[LoadedPack]) -> impl Iterator<Item = (usize, &LoadedPack)> {
     let places = packs.iter().enumerate();
     places.filter(|&(at, _)| first_place(packs, at) == at)
@@ -23,12 +26,9 @@ pub fn distinct_packs(packs: &[LoadedPack]) -> impl Iterator<Item = (usize, &Loa
 fn first_place(packs: &[LoadedPack], at: usize) -> usize {
     let pack = &packs[at];
     let mut checks = pack.definition.rules.iter().map(|rule| &rule.check);
-    let digest_covers_all = !checks.any(|check| matches!(check, CheckDefinition::Unsupported));
+    let all_known = !checks.any(|check| matches!(check, CheckDefinition::Unsupported));
     let same = |earlier: &LoadedPack| {
-        earlier.digest == pack.digest
-            && earlier.definition.name == pack.definition.name
-            && earlier.definition.version == pack.definition.version
-            && (digest_covers_all || earlier.source == pack.source)
+        earlier.definition == pack.definition && (all_known || earlier.source == pack.source)
     };
     packs[..at].iter().position(same).unwrap_or(at)
 }
@@ -444,7 +444,7 @@ mod tests {
             PackKind::Compliance,
             vec![make_test_rule("RULE-001")],
         );
-        pack_b.digest = "sha256:other".to_string(); // Another pack, not the same one twice
+        pack_b.definition.rules[0].severity = Severity::Info; // Not the same pack twice
 
         let result = PackExecutor::new(vec![pack_a, pack_b]);
         assert!(result.is_err());
@@ -462,7 +462,7 @@ mod tests {
             PackKind::Security,
             vec![make_test_rule("RULE-001")],
         );
-        pack_b.digest = "sha256:other".to_string(); // Another pack, not the same one twice
+        pack_b.definition.rules[0].severity = Severity::Info; // Not the same pack twice
 
         let result = PackExecutor::new(vec![pack_a, pack_b]);
         assert!(result.is_ok()); // Should succeed with warning
@@ -481,9 +481,6 @@ mod tests {
             vec![make_test_rule("RULE-001")],
         );
 
-        // One digest for both, which only a caller that fills it in by hand can make. The names still
-        // tell the packs apart, so neither is taken for the other one named again.
-        assert_eq!(pack_a.digest, pack_b.digest);
         let mut pack_c = pack_a.clone(); // The same name, another version
         pack_c.definition.version = "2.0.0".to_string();
         let executor = PackExecutor::new(vec![pack_a, pack_b, pack_c]).expect("three packs");

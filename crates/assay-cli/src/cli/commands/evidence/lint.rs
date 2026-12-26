@@ -348,7 +348,9 @@ fn replaced_rules(refs: &[String], packs: &[LoadedPack]) -> Vec<String> {
         }
         for (winner, count) in lost_to {
             // The winner by the value that made it win: the last one that names it.
-            let named_last = packs.iter().rposition(|p| p.digest == packs[winner].digest);
+            let named_last = packs
+                .iter()
+                .rposition(|p| p.definition == packs[winner].definition);
             warnings.push(format!(
                 "Warning: {} replaces {} rule(s) of {}. Both are {}@{}, and the last pack wins.",
                 refs[named_last.unwrap_or(winner)],

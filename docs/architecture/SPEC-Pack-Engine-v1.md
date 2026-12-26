@@ -417,14 +417,16 @@ SARIF description and `--explain`. A rule that only an earlier pack holds still 
 `assay evidence lint` prints the warning on stderr. Up to Assay 9.1.0 the first definition ran, SARIF
 described the last one, and the CLI printed no warning.
 
-A pack that is named twice, with the same name, version and digest, is one pack. This holds for a
-compliance pack too. The report names it once, and its rules run once, at the place where it is named
-first. When a pack with another definition of the same rule is named between the two, the last pack
-still wins. Up to Assay 9.2.0 a compliance pack that was named twice was refused, and the report and
-the warnings named any pack as often as `--pack` did.
+A pack that is named twice is one pack. This holds for a compliance pack too, and for a copy that loads
+as the same definition. The report names it once, and its rules run once, at the place where it is
+named first. When a pack with another definition of the same rule is named between the two, the last
+pack still wins. Up to Assay 9.2.0 a compliance pack that was named twice was refused, and the report
+and the warnings named any pack as often as `--pack` did.
 
-The digest leaves out the type and the payload of a check that the engine does not know. So two files
-with such a check are two packs, also when their digests are equal.
+An equal digest is not enough. The digest writes some different numbers in one way, such as `1` and
+`1.0`, and a check tells them apart. A check that the engine does not know loads without its type and its payload, so two
+files with such a check are two packs, even when nothing else tells them apart. Up to Assay 9.2.0 the
+first of two security or quality packs with one digest ran, without a warning.
 
 ### Hard Fail Example
 

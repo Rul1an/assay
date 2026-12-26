@@ -255,39 +255,82 @@ fn a_pack_that_is_named_again_after_another_wins_at_its_first_place() {
     );
 }
 
-/// The digest leaves out the type and the payload of a check that this version does not know. So two
-/// files with such a check can differ although their digests do not. A compliance pack refuses them:
-/// nothing shows that they hold one definition. The same file twice is one pack.
+/// `R-1` of `demo@1.0.0`, with this check, from a file of its own.
+fn demo_that_checks(check: &Value, kind: &str) -> LoadedPack {
+    pack_that_checks(check.clone(), "demo", "demo", kind, &[("R-1", "warning")])
+}
+
+fn equals(value: Value) -> Value {
+    json!({ "type": "json_path_exists", "paths": ["/data/n"], "value_equals": value })
+}
+
+/// Two files can have one digest and still hold two definitions: the digest writes some different
+/// numbers in one way, and it leaves out the type and the payload of a check that this version does not
+/// know. A compliance pack refuses such a pair. The same file twice is one pack.
 #[test]
-fn an_equal_digest_does_not_hide_a_check_that_is_not_known() {
-    let future = |check: &str, kind: &str| {
-        let check = json!({ "type": check, "payload": check });
-        pack_that_checks(check, "demo", "future", kind, &[("R-1", "warning")])
+fn an_equal_digest_is_not_yet_the_same_pack() {
+    let condition = |value: Value| {
+        json!({
+            "type": "conditional",
+            "condition": { "all": [{ "path": "/data/n", "equals": value }] },
+            "then": { "type": "json_path_exists", "paths": ["/data/m"] }
+        })
     };
-    for other in ["future_b", "future_a"] {
-        let (one, two) = (
-            future("future_a", "compliance"),
-            future(other, "compliance"),
+    let future = |name: &str| json!({ "type": name, "payload": name });
+    for (one, two) in [
+        (equals(json!(1)), equals(json!(1.0))),
+        (condition(json!(1)), condition(json!(1.0))),
+        // Two integers that are one number as a double.
+        (
+            equals(json!(9_007_199_254_740_992_u64)),
+            equals(json!(9_007_199_254_740_993_u64)),
+        ),
+        (future("future_a"), future("future_b")),
+    ] {
+        let (first, second) = (
+            demo_that_checks(&one, "compliance"),
+            demo_that_checks(&two, "compliance"),
         );
-        // Control: the digest tells nothing.
-        assert_eq!(one.digest, two.digest);
-        assert!(lint(vec![one.clone(), one.clone()]).is_ok());
+        // Control: the digest does not tell them apart.
+        assert_eq!(first.digest, second.digest, "{one}");
+        assert!(lint(vec![first.clone(), first.clone()]).is_ok(), "{one}");
         for packs in [
-            vec![one.clone(), two.clone()],
-            vec![one.clone(), one.clone(), two.clone()],
-            vec![two, one],
+            vec![first.clone(), second.clone()],
+            vec![second.clone(), first.clone()],
+            vec![first.clone(), first.clone(), second.clone()],
+            vec![first.clone(), second.clone(), first.clone()],
         ] {
-            let refusal = lint(packs).expect_err("two files, and no way to tell them apart");
+            let refusal = lint(packs).expect_err("two definitions in a compliance pack");
             assert!(refusal.to_string().contains("demo@1.0.0:R-1"), "{refusal}");
         }
     }
+}
 
-    // A security pack cannot run the rule of either file, and the report says so once.
-    let packs = vec![
-        future("future_a", "security"),
-        future("future_b", "security"),
-    ];
-    let report = lint(packs).expect("lint").report;
-    let skipped: Vec<_> = report.skipped_rules.iter().map(|s| &s.rule_id).collect();
+/// For the other kinds the last of such a pair runs, as for any two packs.
+#[test]
+fn the_last_definition_runs_also_when_the_digests_are_equal() {
+    let one = demo_that_checks(&equals(json!(1)), "security");
+    let float = demo_that_checks(&equals(json!(1.0)), "security");
+    let ran = |packs| {
+        let report = lint(packs).expect("lint").report;
+        let findings = report.findings.into_iter();
+        let mut messages = findings
+            .filter(|finding| finding.rule_id == "demo@1.0.0:R-1")
+            .map(|finding| finding.message);
+        let message = messages.next().expect("a finding");
+        assert_eq!(messages.next(), None, "the rule runs once");
+        message
+    };
+    let (says_one, says_float) = (ran(vec![one.clone()]), ran(vec![float.clone()]));
+    assert_ne!(says_one, says_float);
+    assert_eq!(ran(vec![one.clone(), float.clone()]), says_float);
+    assert_eq!(ran(vec![float.clone(), one.clone()]), says_one);
+    assert_eq!(ran(vec![one.clone(), float, one]), says_one);
+
+    // Neither file has a rule that can run, and the report says so once.
+    let future = |name: &str| demo_that_checks(&json!({ "type": name }), "security");
+    let report = lint(vec![future("future_a"), future("future_b")]).expect("lint");
+    let skipped = &report.report.skipped_rules;
+    let skipped: Vec<_> = skipped.iter().map(|rule| &rule.rule_id).collect();
     assert_eq!(skipped, ["demo@1.0.0:R-1"]);
 }

@@ -335,6 +335,29 @@ fn lint_says_that_a_later_pack_replaced_a_rule() {
         warnings("first.yaml,second.yaml,./first.yaml", "text"),
         [replaced("./first.yaml", "second.yaml")]
     );
+    // Two files can have one digest: it writes 1 and 1.0 in one way, and leaves out a check that this
+    // version does not know. They are still two packs, and the last one is named.
+    let equals = |value: Value| json!({ "type": "json_path_exists", "paths": ["/data/n"], "value_equals": value });
+    for (file, check) in [
+        ("int.yaml", equals(json!(1))),
+        ("float.yaml", equals(json!(1.0))),
+        ("future-a.yaml", json!({ "type": "future_a" })),
+        ("future-b.yaml", json!({ "type": "future_b" })),
+    ] {
+        write_pack_with(dir.path(), file, "OWN-1", json!({ "check": check }));
+    }
+    for (one, two) in [
+        ("int.yaml", "float.yaml"),
+        ("future-a.yaml", "future-b.yaml"),
+    ] {
+        for (packs, by, from) in [
+            (format!("{one},{two}"), two, one),
+            (format!("{two},{one}"), one, two),
+            (format!("{one},{two},{one}"), one, two),
+        ] {
+            assert_eq!(warnings(&packs, "text"), [replaced(by, from)], "{packs}");
+        }
+    }
     for nothing_replaced in [
         "first.yaml",
         "first.yaml,first.yaml",
