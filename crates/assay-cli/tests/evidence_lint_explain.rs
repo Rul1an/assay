@@ -445,18 +445,24 @@ fn a_compliance_pack_that_is_named_twice_is_one_pack() {
 #[test]
 fn a_file_is_one_pack_whatever_the_path_to_it_is() {
     let dir = workspace();
-    write_pack_with(
-        dir.path(),
-        "future.yaml",
-        "OWN-1",
-        json!({ "check": { "type": "future_check" } }),
-    );
+    let pack = json!({
+        "name": "own-pack",
+        "version": "1.0.0",
+        "kind": "compliance",
+        "description": "one rule that this version cannot run",
+        "author": "test",
+        "license": "Apache-2.0",
+        "disclaimer": "not legal advice",
+        "requires": { "assay_min_version": ">=3.3.0" },
+        "rules": [{
+            "id": "OWN-1",
+            "severity": "warning",
+            "description": "the rule of the pack",
+            "check": { "type": "future_check" }
+        }]
+    });
     let file = dir.path().join("future.yaml");
-    let yaml = std::fs::read_to_string(&file).expect("read pack");
-    let mut pack: Value = serde_json::from_str(&yaml).expect("the pack is JSON");
-    pack["kind"] = json!("compliance");
-    pack["disclaimer"] = json!("not legal advice");
-    std::fs::write(&file, pack.to_string()).expect("write pack");
+    std::fs::write(&file, pack.to_string()).expect("write pack"); // JSON is YAML.
     std::fs::copy(&file, dir.path().join("copy.yaml")).expect("copy pack");
 
     let run = |packs: &str| {
