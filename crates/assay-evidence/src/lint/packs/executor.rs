@@ -5,14 +5,15 @@
 
 use super::checks::{run_check, CheckContext};
 use super::loader::{LoadedPack, PackError};
-use super::schema::{PackKind, PackRule};
+use super::schema::{CheckDefinition, PackKind, PackRule};
 use crate::bundle::writer::Manifest;
 use crate::lint::{LintFinding, SkippedRule};
 use crate::types::EvidenceEvent;
 use std::collections::HashMap;
 
 /// Each pack in `packs` once, with the place where it is named first. A later pack with the same name,
-/// version and digest is that pack, named again.
+/// version and digest is that pack, named again. The digest leaves out the type and the payload of a
+/// check that this version does not know, so a pack with such a check must have the same source too.
 pub fn distinct_packs(packs: &[LoadedPack]) -> impl Iterator<Item = (usize, &LoadedPack)> {
     let places = packs.iter().enumerate();
     places.filter(|&(at, _)| first_place(packs, at) == at)
@@ -21,10 +22,13 @@ pub fn distinct_packs(packs: &[LoadedPack]) -> impl Iterator<Item = (usize, &Loa
 /// The place where the pack at place `at` is named first.
 fn first_place(packs: &[LoadedPack], at: usize) -> usize {
     let pack = &packs[at];
+    let mut checks = pack.definition.rules.iter().map(|rule| &rule.check);
+    let digest_covers_all = !checks.any(|check| matches!(check, CheckDefinition::Unsupported));
     let same = |earlier: &LoadedPack| {
         earlier.digest == pack.digest
             && earlier.definition.name == pack.definition.name
             && earlier.definition.version == pack.definition.version
+            && (digest_covers_all || earlier.source == pack.source)
     };
     packs[..at].iter().position(same).unwrap_or(at)
 }
@@ -480,8 +484,10 @@ mod tests {
         // One digest for both, which only a caller that fills it in by hand can make. The names still
         // tell the packs apart, so neither is taken for the other one named again.
         assert_eq!(pack_a.digest, pack_b.digest);
-        let executor = PackExecutor::new(vec![pack_a, pack_b]).expect("two packs");
-        assert_eq!(executor.rule_count(), 2);
-        assert_eq!(distinct_packs(executor.packs()).count(), 2);
+        let mut pack_c = pack_a.clone(); // The same name, another version
+        pack_c.definition.version = "2.0.0".to_string();
+        let executor = PackExecutor::new(vec![pack_a, pack_b, pack_c]).expect("three packs");
+        assert_eq!(executor.rule_count(), 3);
+        assert_eq!(distinct_packs(executor.packs()).count(), 3);
     }
 }

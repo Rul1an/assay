@@ -12,7 +12,9 @@ All notable changes to this project will be documented in this file.
   `--explain` and by `assay trust-basis` and `assay trust-card`. The report, SARIF and the warnings
   now name such a pack once. Which definition of a rule runs did not change. The order of the findings
   changes in one case: when a pack is named again after another pack that holds the same rule, its
-  rules stay together at its first place.
+  rules stay together at its first place. Two files with a check that this version does not know stay
+  two packs, because the digest of a pack does not cover such a check. For security and quality packs
+  lint now warns there too that the last one replaces the rules of the first.
 
 ## [9.2.0] - 2026-12-26
 

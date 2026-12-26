@@ -10,7 +10,7 @@ use assay_evidence::lint::packs::loader::{load_pack_from_file, LoadedPack};
 use assay_evidence::lint::sarif::{to_sarif_with_options, SarifOptions};
 use assay_evidence::lint::Severity;
 use assay_evidence::{BundleWriter, EvidenceEvent, VerifyLimits};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::io::Cursor;
 
 /// `demo@1.0.0` with a rule per `(id, severity)`, which this bundle breaks. `from` ends up in the
@@ -20,6 +20,22 @@ fn pack(from: &str, kind: &str, rules: &[(&str, &str)]) -> LoadedPack {
 }
 
 fn named_pack(name: &str, from: &str, kind: &str, rules: &[(&str, &str)]) -> LoadedPack {
+    pack_that_checks(
+        json!({ "type": "event_count", "min": 100 }),
+        name,
+        from,
+        kind,
+        rules,
+    )
+}
+
+fn pack_that_checks(
+    check: Value,
+    name: &str,
+    from: &str,
+    kind: &str,
+    rules: &[(&str, &str)],
+) -> LoadedPack {
     let rules: Vec<_> = rules
         .iter()
         .map(|(id, severity)| {
@@ -27,7 +43,7 @@ fn named_pack(name: &str, from: &str, kind: &str, rules: &[(&str, &str)]) -> Loa
                 "id": id,
                 "severity": severity,
                 "description": format!("{id} from {from}"),
-                "check": { "type": "event_count", "min": 100 }
+                "check": check
             })
         })
         .collect();
@@ -237,4 +253,41 @@ fn a_pack_that_is_named_again_after_another_wins_at_its_first_place() {
             found("R-3", Severity::Warn, "lenient"),
         ]
     );
+}
+
+/// The digest leaves out the type and the payload of a check that this version does not know. So two
+/// files with such a check can differ although their digests do not. A compliance pack refuses them:
+/// nothing shows that they hold one definition. The same file twice is one pack.
+#[test]
+fn an_equal_digest_does_not_hide_a_check_that_is_not_known() {
+    let future = |check: &str, kind: &str| {
+        let check = json!({ "type": check, "payload": check });
+        pack_that_checks(check, "demo", "future", kind, &[("R-1", "warning")])
+    };
+    for other in ["future_b", "future_a"] {
+        let (one, two) = (
+            future("future_a", "compliance"),
+            future(other, "compliance"),
+        );
+        // Control: the digest tells nothing.
+        assert_eq!(one.digest, two.digest);
+        assert!(lint(vec![one.clone(), one.clone()]).is_ok());
+        for packs in [
+            vec![one.clone(), two.clone()],
+            vec![one.clone(), one.clone(), two.clone()],
+            vec![two, one],
+        ] {
+            let refusal = lint(packs).expect_err("two files, and no way to tell them apart");
+            assert!(refusal.to_string().contains("demo@1.0.0:R-1"), "{refusal}");
+        }
+    }
+
+    // A security pack cannot run the rule of either file, and the report says so once.
+    let packs = vec![
+        future("future_a", "security"),
+        future("future_b", "security"),
+    ];
+    let report = lint(packs).expect("lint").report;
+    let skipped: Vec<_> = report.skipped_rules.iter().map(|s| &s.rule_id).collect();
+    assert_eq!(skipped, ["demo@1.0.0:R-1"]);
 }

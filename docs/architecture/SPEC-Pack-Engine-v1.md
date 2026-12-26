@@ -423,6 +423,9 @@ first. When a pack with another definition of the same rule is named between the
 still wins. Up to Assay 9.2.0 a compliance pack that was named twice was refused, and the report and
 the warnings named any pack as often as `--pack` did.
 
+The digest leaves out the type and the payload of a check that the engine does not know. So two files
+with such a check are two packs, also when their digests are equal.
+
 ### Hard Fail Example
 
 ```bash
