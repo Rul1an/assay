@@ -1866,19 +1866,32 @@ fn equivalent_calls_conclude_alike() {
 /// of each revision validates, which no assertion on our own bytes can stand in for.
 #[test]
 fn proxy_deny_validates_under_the_revision_it_answers() {
-    use crate::mcp::policy::{make_deny_response, make_typed_deny_response};
+    use crate::mcp::policy::{make_deny_response, make_wrap_deny_response};
     use serde_json::json;
 
     let result = |line: String| serde_json::from_str::<Value>(&line).unwrap()["result"].take();
     let contract = || json!({"status": "deny", "error_code": "E_TOOL_DENIED"});
-    let legacy = result(make_deny_response(json!(1), "blocked", contract()));
-    let typed = result(make_typed_deny_response(json!(1), "blocked", contract()));
+    let deny = |typed, schema| {
+        result(make_wrap_deny_response(
+            json!(1),
+            "blocked",
+            contract(),
+            typed,
+            schema,
+        ))
+    };
+    assert_eq!(
+        deny(false, false),
+        result(make_deny_response(json!(1), "blocked", contract()))
+    );
+    for has_output_schema in [false, true] {
+        let legacy = deny(false, has_output_schema);
+        let mut typed = deny(true, has_output_schema);
+        assert!(schema_accepts("2026-07-28", "CallToolResult", &typed));
+        assert!(!schema_accepts("2026-07-28", "CallToolResult", &legacy));
+        assert!(schema_accepts("2025-06-18", "CallToolResult", &legacy));
 
-    assert!(schema_accepts("2026-07-28", "CallToolResult", &typed));
-    assert!(!schema_accepts("2026-07-28", "CallToolResult", &legacy));
-    assert!(schema_accepts("2025-06-18", "CallToolResult", &legacy));
-
-    let mut stripped = typed.clone();
-    stripped.as_object_mut().unwrap().remove("resultType");
-    assert_eq!(stripped, legacy, "only resultType may differ");
+        typed.as_object_mut().unwrap().remove("resultType");
+        assert_eq!(typed, legacy, "only resultType may differ");
+    }
 }

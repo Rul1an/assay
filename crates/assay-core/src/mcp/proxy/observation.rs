@@ -22,10 +22,11 @@ struct ObservedDefinition {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum ObservedTool {
-    Definition(Box<ObservedDefinition>),
-    /// One name carried different definitions in what the client holds.
-    Conflicting,
+struct ObservedTool {
+    /// None once the same name carries different definitions.
+    definition: Option<Box<ObservedDefinition>>,
+    // Affects only the reply shape, never pin or digest equality.
+    has_output_schema: bool,
 }
 
 #[derive(Debug, Default)]
@@ -85,22 +86,31 @@ impl ToolObservations {
         }
         match self.tools.get(tool_name) {
             None => (ToolObservation::Absent, None),
-            Some(ObservedTool::Conflicting) => (ToolObservation::Conflicting, None),
-            Some(ObservedTool::Definition(definition)) => (
+            Some(ObservedTool {
+                definition: None, ..
+            }) => (ToolObservation::Conflicting, None),
+            Some(ObservedTool {
+                definition: Some(definition),
+                ..
+            }) => (
                 ToolObservation::Definition(definition.identity.clone()),
                 definition.binding.clone(),
             ),
         }
     }
 
+    pub(super) fn has_output_schema(&self, name: &str) -> bool {
+        self.tools
+            .get(name)
+            .is_some_and(|tool| tool.has_output_schema)
+    }
+
     pub(super) fn last_forwarded_digest(&self, name: &str) -> Option<&str> {
         if !self.historical_only {
             return None;
         }
-        match self.tools.get(name)? {
-            ObservedTool::Definition(definition) => Some(&definition.binding.as_ref()?.digest),
-            ObservedTool::Conflicting => None,
-        }
+        let definition = self.tools.get(name)?.definition.as_ref()?;
+        Some(&definition.binding.as_ref()?.digest)
     }
 
     /// Take in one server line and return the bytes the client gets, which change only for a
@@ -127,7 +137,8 @@ impl ToolObservations {
         if let Some(method) = frame.get("method") {
             if method == TOOLS_LIST_CHANGED {
                 // This relay reads the notification only after writing and flushing the
-                // preceding list response. Keep that bounded map solely as audit history.
+                // preceding list response. Keep the bounded map for audit history and
+                // denial formatting. It can no longer satisfy a pin check.
                 if self.pending_list.is_none() && self.next_cursor.is_none() {
                     self.historical_only = true;
                 } else {
@@ -167,10 +178,13 @@ impl ToolObservations {
             if let Some(observation) = observe_tool_definition(tool, server_id) {
                 self.record(
                     observation.name,
-                    ObservedTool::Definition(Box::new(ObservedDefinition {
-                        identity: observation.identity,
-                        binding: observation.binding,
-                    })),
+                    ObservedTool {
+                        definition: Some(Box::new(ObservedDefinition {
+                            identity: observation.identity,
+                            binding: observation.binding,
+                        })),
+                        has_output_schema: tool.get("outputSchema").is_some_and(Value::is_object),
+                    },
                 );
             }
         }
@@ -179,8 +193,12 @@ impl ToolObservations {
 
     fn record(&mut self, name: String, observed: ObservedTool) {
         match self.tools.get_mut(&name) {
-            Some(existing) if *existing != observed => *existing = ObservedTool::Conflicting,
-            Some(_) => {}
+            Some(existing) => {
+                existing.has_output_schema |= observed.has_output_schema;
+                if existing.definition != observed.definition {
+                    existing.definition = None;
+                }
+            }
             None => {
                 self.tools.insert(name, observed);
             }
@@ -464,6 +482,20 @@ mod tests {
             observations.lookup("deploy").0,
             ToolObservation::Definition(_)
         ));
+    }
+
+    #[test]
+    fn output_schema_changes_the_denial_shape_without_changing_the_pin() {
+        let mut observations = observed_with_next_page();
+        let mut tool = deploy();
+        tool["outputSchema"] = json!({"type": "object"});
+        observations.client_sent_list(&json!(2), &json!({"cursor": "p2"}));
+        observations.server_line(&list_reply(json!(2), json!([tool])), "s");
+        assert_eq!(observations.lookup("deploy"), observed().lookup("deploy"));
+        assert!(observations.has_output_schema("deploy"));
+        observations.client_sent_list(&json!(3), &json!({}));
+        observations.server_line(&list_reply(json!(3), json!([deploy()])), "s");
+        assert!(!observations.has_output_schema("deploy"));
     }
 
     /// Neither digest covers annotations, so this difference cannot be seen here. A limit of the

@@ -15,19 +15,24 @@ pub(in crate::mcp::policy) fn tool_drift_decision(
         return None;
     }
 
+    let (diagnostic, explanation) = if pinned.server_id != runtime.server_id {
+        let hint = "Server identity differs from the pin. Check --label against server_id before changing the pin";
+        (hint, hint)
+    } else {
+        (
+            "identity drifted from pinned version",
+            "Tool metadata or schema has changed without policy update",
+        )
+    };
     Some(PolicyDecision::Deny {
         tool: tool_name.to_string(),
         code: "E_TOOL_DRIFT".to_string(),
         reason: format!(
-            "Tool integrity failure: identity drifted from pinned version. (Runtime: {}, Pinned: {})",
+            "Tool integrity failure: {diagnostic}. (Runtime: {}, Pinned: {})",
             runtime.fingerprint(),
             pinned.fingerprint()
         ),
-        contract: format_deny_contract(
-            tool_name,
-            "E_TOOL_DRIFT",
-            "Tool metadata or schema has changed without policy update",
-        ),
+        contract: format_deny_contract(tool_name, "E_TOOL_DRIFT", explanation),
     })
 }
 

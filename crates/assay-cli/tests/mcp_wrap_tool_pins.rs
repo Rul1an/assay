@@ -89,6 +89,10 @@ for line in sys.stdin:
   if MODE in ('clean','changed_unreadable','large_result'): tools(i,[CLEAN])
   elif MODE=='changed': tools(i,[dict(CLEAN,name='browser_snapshot'),dict(OTHER,name='browser_tabs')])
   elif MODE=='poison': tools(i,[POISON])
+  elif MODE in ('output','modern_output'):
+   tool=dict(CLEAN,outputSchema={'type':'object','properties':{'time':{'type':'string'}},'required':['time']})
+   if MODE=='modern_output': tools(i,[tool],resultType='complete',ttlMs=0,cacheScope='private')
+   else: tools(i,[tool])
   elif MODE=='hidden': tools(i,[OTHER])
   elif MODE=='launder':
    tools(i,[POISON])
@@ -1068,4 +1072,59 @@ fn a_modern_list_that_is_not_complete_renews_nothing() {
     session.receive();
     assert_refused_as_error(&session.call_modern(2), 2);
     session.finish().assert_denied(UNOBSERVED);
+}
+
+#[test]
+fn denial_is_not_tool_output() {
+    for mode in ["output", "modern_output", "clean"] {
+        let modern = mode == "modern_output";
+        let mut session = start("version: '2.0'\ntools: {allow: []}\n", mode, &[]);
+        if modern {
+            session.list_modern(1);
+        } else {
+            session.list(1, None);
+        }
+        let listed = session.receive();
+        let reply = if modern {
+            session.call_modern(2)
+        } else {
+            session.call(2)
+        };
+        assert_refused_as_error(&reply, 2);
+        session.finish().assert_denied("P_TOOL_NOT_ALLOWED");
+        let body = &reply["result"];
+        assert_eq!(body.get("resultType").is_some(), modern);
+        let contract = if mode == "clean" {
+            &body["structuredContent"]
+        } else {
+            assert_eq!(
+                listed["result"]["tools"][0]["outputSchema"]["required"][0],
+                "time"
+            );
+            assert!(body.get("structuredContent").is_none(), "{body}");
+            &body["_meta"]["dev.assay/denial"]
+        };
+        assert_eq!(contract["error_code"], "E_TOOL_NOT_ALLOWED");
+    }
+}
+
+#[test]
+fn label_mismatch_is_distinct_from_changed_metadata() {
+    let policy = pinned_policy();
+    for (mode, extra, label_changed) in [
+        ("clean", &["--label", "different"][..], true),
+        ("poison", &[][..], false),
+    ] {
+        let mut session = start(&policy, mode, extra);
+        session.list(1, None);
+        session.receive();
+        let reply = session.call(2);
+        assert_refused_as_error(&reply, 2);
+        session.finish().assert_denied(DRIFT);
+        let contract = &reply["result"]["structuredContent"];
+        assert_eq!(contract["error_code"], "E_TOOL_DRIFT");
+        let reason = contract["reason"].as_str().unwrap();
+        assert_eq!(reason.contains("--label"), label_changed, "{reason}");
+        assert_eq!(reason.contains("metadata"), !label_changed, "{reason}");
+    }
 }

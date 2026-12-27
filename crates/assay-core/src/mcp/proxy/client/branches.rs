@@ -4,9 +4,7 @@ use crate::mcp::audit::{AuditEvent, AuditLog};
 use crate::mcp::decision::{reason_codes, Decision, DecisionEmitter, ObligationOutcome};
 use crate::mcp::era::RequestMetadata;
 use crate::mcp::jsonrpc::{CallToolParams, JsonRpcRequest};
-use crate::mcp::policy::{
-    make_deny_response, make_typed_deny_response, PolicyDecision, PolicyMatchMetadata,
-};
+use crate::mcp::policy::{make_wrap_deny_response, PolicyDecision, PolicyMatchMetadata};
 use crate::mcp::tool_definition::ToolDefinitionBinding;
 use std::{io, sync::Arc};
 
@@ -25,6 +23,7 @@ pub(super) struct PolicyBranchContext<'a> {
     pub(super) metadata: &'a PolicyMatchMetadata,
     pub(super) obligation_outcomes: &'a [ObligationOutcome],
     pub(super) tool_definition_binding: Option<&'a ToolDefinitionBinding>,
+    pub(super) has_output_schema: bool,
     pub(super) historical_digest: Option<&'a str>,
     pub(super) config: &'a ProxyConfig,
     pub(super) emitter: &'a Arc<dyn DecisionEmitter>,
@@ -177,11 +176,13 @@ where
     }
 
     let id = ctx.req.id.clone().unwrap_or(serde_json::Value::Null);
-    let response_json = if ctx.request_metadata.requires_result_type() {
-        make_typed_deny_response(id, "Content blocked by policy", contract)
-    } else {
-        make_deny_response(id, "Content blocked by policy", contract)
-    };
+    let response_json = make_wrap_deny_response(
+        id,
+        "Content blocked by policy",
+        contract,
+        ctx.request_metadata.requires_result_type(),
+        ctx.has_output_schema,
+    );
     write_deny_response(&response_json)?;
     Ok(BranchOutcome::Blocked)
 }
@@ -265,6 +266,7 @@ mod tests {
             metadata: &metadata,
             obligation_outcomes: &[],
             tool_definition_binding: None,
+            has_output_schema: false,
             historical_digest: None,
             config: &config,
             emitter: &emitter_dyn,
