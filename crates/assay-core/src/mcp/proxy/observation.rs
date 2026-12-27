@@ -137,7 +137,8 @@ impl ToolObservations {
         if let Some(method) = frame.get("method") {
             if method == TOOLS_LIST_CHANGED {
                 // This relay reads the notification only after writing and flushing the
-                // preceding list response. Keep that bounded map solely as audit history.
+                // preceding list response. Keep the bounded map for audit history and
+                // denial formatting. It can no longer satisfy a pin check.
                 if self.pending_list.is_none() && self.next_cursor.is_none() {
                     self.historical_only = true;
                 } else {
