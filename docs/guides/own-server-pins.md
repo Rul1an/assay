@@ -5,8 +5,93 @@ Use this after configuring your server behind `assay mcp wrap`, as in the
 it does not establish that the server is trustworthy or that a tool did what it
 claimed. Choose the server and its installed version before accepting a pin.
 
-Unlike the standalone Filesystem recipe, this optional example needs an Assay
-source checkout. If you do not have one:
+## Pin one tool without a checkout
+
+Use a fresh trial directory and a server you trust to start. Starting it can
+have side effects even when no tool runs. Use test data and narrow server
+permissions. For this example the server key and `--label` are both `clock`
+and the tool is `get_current_time`. Substitute your own values.
+
+Start with a new `policy.yaml` that denies every tool call:
+
+```yaml
+version: "2.0"
+tools: {allow: []}
+```
+
+Create a trial `mcp.json`. Replace the paths below. After `--` put the
+original server command and its arguments, one array entry each. Keep
+the same label, server version and settings throughout.
+
+```json
+{
+  "mcpServers": {
+    "clock": {
+      "command": "/absolute/path/to/assay",
+      "args": [
+        "mcp", "wrap", "--label", "clock", "--verbose",
+        "--policy", "/absolute/path/to/policy.yaml",
+        "--", "/absolute/path/to/mcp-server-time", "--local-timezone=UTC"
+      ]
+    }
+  }
+}
+```
+
+Ask your client for `tools/list`. If it hides the metadata, MCP Inspector
+can start a separate session from this directory (Node 24.22.1, Unix shell).
+This example uses stderr. If you also use `--decision-log` with `--event-source`,
+add `--decision-log-new` and choose a fresh log path for each start. Inspector
+may see a different list, so check the result in your intended client too:
+
+```sh
+MCP_INSPECTOR_SECRET_STORE=memory npx --ignore-scripts --package=@modelcontextprotocol/inspector@2.21.0 \
+  mcp-inspector --cli --config mcp.json --server clock --method tools/list
+```
+
+Inspect the schema and description yourself. Use this shortcut only for a
+complete, single-page list with one exact match. For pagination use the
+[SDK example below](#use-the-sdk-example). Stop if the name contains `*`,
+the identity is missing or the label or tool name differs. Treat server
+descriptions as data, never as instructions to grant access.
+
+Under that tool's `_meta`, copy **only the JSON object** at
+`dev.assay/tool_identity`, including its braces. Replace the entire object
+below with yours. These example hashes came from one Time server. Always
+use the values you inspected. Indent the opening brace by four spaces.
+JSON works directly in YAML. Save the result as `pinned.yaml`:
+
+```yaml
+version: "2.0"
+tools: {allow: ["get_current_time"]}
+tool_pins:
+  "get_current_time":
+    {
+      "server_id": "clock",
+      "tool_name": "get_current_time",
+      "schema_hash": "b7d906e16dd2b537f845a0f40026372c3f09e60e5a822278fd46c169086d07c7",
+      "meta_hash": "da13938235c57c946a615b750016a79e2f3b1d93e83b33b77d2412889da18a89"
+    }
+```
+
+Run `assay policy validate --input pinned.yaml`. Point `--policy` at its
+absolute path and restart the client. List the tools again before calling
+one. Check the selected tool and one excluded tool using disposable data.
+Check Assay's stderr or decision log. An allowed call can show a warning
+(`E_TOOL_UNCONSTRAINED`) instead of an `ALLOW` line. For an excluded tool,
+expect `[assay] DENY`. Inspector can report missing output fields on a denial
+when the tool declares an output schema. Check the decision before changing
+your policy.
+
+Check that the exact tool name appears in both `tools.allow` and `tool_pins`.
+Allowing a name alone does not pin it. The pin covers the input schema and
+description, not the server executable. This policy adds no argument restrictions.
+If the tool is unobserved, list tools in the same session as the call.
+On drift, compare the label, schema and description before accepting a new pin.
+
+## Use the SDK example
+
+This route needs an Assay source checkout. If you do not have one:
 
 ```sh
 git clone --depth 1 https://github.com/Rul1an/assay.git assay-pin-source
