@@ -176,30 +176,47 @@ fn an_unasserted_side_effect_cannot_be_verified() {
 }
 
 #[test]
-fn observed_confirmed_is_sequence_evidence_and_not_verified() {
-    let write = decision0(&fx("verified.json"))["action"].clone();
-    let read = json!({
-        "resource_type": "github_deploy_key",
-        "verb": "list",
-        "target": write["target"].clone(),
-    });
-
-    let se = promote_with_observed_read(SideEffect::asserted(true), &write, &read);
+fn existing_observed_confirmed_receipts_remain_readable_without_implying_verification() {
+    let decision = decision0(&fx("observed_confirmed.json"));
+    let se: SideEffect =
+        serde_json::from_value(decision["response"]["side_effect"].clone()).unwrap();
     assert_eq!(se.level, SideEffectLevel::ObservedConfirmed);
     assert_eq!(
         se.verification_source,
         Some(VerificationSource::ObservedReadFollowup)
     );
-    assert!(
-        !se.verified_flag(),
-        "observed_confirmed is in-run sequence evidence, never external verification"
-    );
+    assert!(!se.verified_flag());
+    let subject = subject_from_action(&decision["action"]).unwrap();
     assert_eq!(
-        se.verification_subject_digest.as_deref(),
-        decision0(&fx("observed_confirmed.json"))["response"]["side_effect"]
-            ["verification_subject_digest"]
-            .as_str(),
-        "must match the digest the observed_confirmed fixture commits"
+        se.verification_subject_digest.unwrap(),
+        binding_digest(&subject).unwrap()
+    );
+}
+
+#[test]
+fn matching_list_action_alone_cannot_confirm_a_write() {
+    let write = decision0(&fx("verified.json"))["action"].clone();
+    // An empty and a matching list have the same request. Neither the result
+    // nor its ordering relative to the write is present in these arguments.
+    let list = json!({
+        "resource_type": "github_deploy_key",
+        "verb": "list",
+        "target": write["target"],
+    });
+    let initial = SideEffect::asserted(true);
+    assert_eq!(
+        promote_with_observed_read(initial.clone(), &write, &list),
+        initial
+    );
+}
+
+#[test]
+fn repeating_the_write_is_not_a_read() {
+    let write = decision0(&fx("verified.json"))["action"].clone();
+    let initial = SideEffect::asserted(true);
+    assert_eq!(
+        promote_with_observed_read(initial.clone(), &write, &write),
+        initial
     );
 }
 
@@ -207,6 +224,7 @@ fn observed_confirmed_is_sequence_evidence_and_not_verified() {
 fn a_read_of_a_different_target_does_not_confirm() {
     let write = decision0(&fx("verified.json"))["action"].clone();
     let mut read = write.clone();
+    read["verb"] = json!("list");
     read["target"]["repo"] = json!("some-other-repo");
 
     let se = promote_with_observed_read(SideEffect::asserted(true), &write, &read);
