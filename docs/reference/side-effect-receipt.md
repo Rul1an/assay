@@ -1,7 +1,7 @@
 # Side-effect receipt
 
-Status: Ea (spec + fixtures). Defines the honesty ladder and the binding contract; the recompute
-verifier and the consumer rendering are later slices.
+The receipt records what evidence supports an asserted effect. The audit verifier checks an imported
+record. The current producer does not derive confirmation from read requests.
 
 The [tool-decision surface](tool-decision-surface.md) already records that a privileged tool returned
 success as the provider's *assertion*: `response.side_effect_asserted` may be true while
@@ -26,13 +26,23 @@ never a *query*.
 | level | meaning | cost / source |
 |-------|---------|---------------|
 | `asserted` | the tool returned success | free; the provider's claim, not proof |
-| `observed_confirmed` | a later observed read tool-call in the same run returned state consistent with the write | free; pure sequence reasoning over observed calls, no new credentials |
+| `observed_confirmed` | a later observed read tool-call in the same run returned state consistent with the write | retained wire level, no current readback producer |
 | `verified` | an imported, independently produced provider audit record binds to this call, and Assay recomputed the binding | needs the audit record; never a provider query |
 
 `asserted` never auto-promotes. A higher level is only reached by the evidence its row names, and the
 record always says which: `verification_source` is `null`, `observed_read_followup`, or
 `provider_audit_import`, and `verification_subject_digest` carries the recomputed binding for the top
 two rungs.
+
+## Readback evidence
+
+A confirming observation must bind a successful read to the same run and target, place it
+after the write, and show returned state consistent with the write. A list request is identical
+whether the result contains the new item or is empty. The action digest alone cannot distinguish
+those outcomes. Neither a repeated write nor a matching request establishes confirmation.
+
+The Rust helper `promote_with_observed_read` accepts only actions and leaves the supplied level
+unchanged. Existing receipts remain readable. Decoding a level does not validate its evidence.
 
 ## Shape
 
@@ -99,7 +109,7 @@ leaves the level at `asserted` and is reported, never silently promoted.
 `crates/assay-mcp-server/tests/fixtures/side_effect/`:
 
 - `asserted.json` — allowed success, `level: asserted`, no verification source
-- `observed_confirmed.json` — a later read tool-call confirmed the state, `level: observed_confirmed`
+- `observed_confirmed.json` — illustrates the wire shape only. It contains no read result
 - `verified.json` — a matching imported audit record, `level: verified`
 - `audit_record_github_deploy_key.json` — the imported `assay.provider_audit_record.v0` whose binding
   matches `verified.json`

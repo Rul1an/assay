@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
   still use `structuredContent`. If the server identity differs from a pin, the diagnostic
   now points to `--label` and `server_id`. The drift decision and codes stay the same.
 
+- `promote_with_observed_read` now returns the supplied side effect unchanged. Matching action
+  targets alone cannot establish a later read or its result. Existing receipt levels remain
+  readable and audit-record verification is unchanged.
+
 - `assay evidence lint` now reads a pack that `--pack` names twice as one pack, as the pack engine
   specification says. A compliance pack that was named twice, as in
   `--pack eu-ai-act-baseline,eu-ai-act-baseline`, was refused as a collision with itself, also by
