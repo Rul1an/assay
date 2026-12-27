@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [9.3.0] - 2026-12-27
+
+### Added
+
+- Rust callers can use `assay_evidence::lint::packs::executor::distinct_packs` to iterate
+  over each distinct pack and its first index in the input. Equal digests alone do not
+  establish that two definitions are the same.
+- The [guide to pinning your own MCP server](docs/guides/own-server-pins.md) shows how
+  to copy a pin from a matching tool listing and check both an allowed and a denied call.
+
 ### Fixed
 
 - When `assay mcp wrap` sees an `outputSchema` for a tool, a policy denial now carries its
@@ -28,6 +38,14 @@ All notable changes to this project will be documented in this file.
   first one and gave no warning. The last one now runs, with a warning, as for any other pair. The same
   order applies to `assay trust-basis` and `assay trust-card`. A compliance pack in such a pair is
   refused, as before.
+
+### Migration
+
+- Clients that read policy denials from `assay mcp wrap` should check
+  `result._meta["dev.assay/denial"]` first and fall back to `result.structuredContent`
+  for older versions and tools without an observed output schema. If the client omits
+  `_meta`, run the wrapper with `--verbose` to see the reason on stderr or check the
+  decision log if enabled.
 
 ## [9.2.0] - 2026-12-26
 
