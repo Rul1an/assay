@@ -132,7 +132,7 @@ use std::sync::Arc;
 pub use contracts::PolicyDecisionContract;
 pub(in crate::mcp::policy) use matcher::matches_tool_pattern;
 pub use response::make_deny_response;
-pub(crate) use response::make_typed_deny_response;
+pub(crate) use response::make_wrap_deny_response;
 pub use section::{PolicySection, PolicySource};
 
 /// What a session boundary knows about the definition this client holds for one tool.
