@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- When `assay mcp wrap` sees an `outputSchema` for a tool, a policy denial now carries its
+  details in `result._meta["dev.assay/denial"]`. This keeps clients such as MCP Inspector
+  from validating the denial as tool output. Tools without an observed output schema
+  still use `structuredContent`. If the server identity differs from a pin, the diagnostic
+  now points to `--label` and `server_id`. The drift decision and codes stay the same.
+
 - `promote_with_observed_read` now returns the supplied side effect unchanged. Matching action
   targets alone cannot establish a later read or its result. Existing receipt levels remain
   readable and audit-record verification is unchanged.
