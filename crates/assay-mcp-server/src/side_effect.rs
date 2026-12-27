@@ -175,17 +175,10 @@ impl SideEffect {
         self.level == SideEffectLevel::Verified
     }
 
-    /// Promote on a confirmed binding. Private on purpose — promotion is only reachable through
-    /// [`promote_with_audit_record`] or [`promote_with_observed_read`], both of which require the
-    /// evidence first.
-    fn promoted(
-        mut self,
-        level: SideEffectLevel,
-        source: VerificationSource,
-        digest: String,
-    ) -> Self {
-        self.level = level;
-        self.verification_source = Some(source);
+    /// Only a checked audit binding can currently raise the producer's evidence level.
+    fn with_bound_audit(mut self, digest: String) -> Self {
+        self.level = SideEffectLevel::Verified;
+        self.verification_source = Some(VerificationSource::ProviderAuditImport);
         self.verification_subject_digest = Some(digest);
         self
     }
@@ -338,51 +331,26 @@ pub fn promote_with_audit_record(
     let binding = check_audit_record(record, action);
     match &binding {
         AuditBinding::Bound { subject_digest } => (
-            side_effect.promoted(
-                SideEffectLevel::Verified,
-                VerificationSource::ProviderAuditImport,
-                subject_digest.clone(),
-            ),
+            side_effect.with_bound_audit(subject_digest.clone()),
             binding,
         ),
         _ => (side_effect, binding),
     }
 }
 
-/// Promote to `observed_confirmed` on a later read in the same run whose target projects to the same
-/// subject as the write.
+/// Retained for compatibility. Two actions alone cannot establish readback,
+/// so this function returns the supplied evidence unchanged.
 ///
-/// Pure sequence reasoning over calls already observed: no new credential, no new capability, and no
-/// promotion past `observed_confirmed`, because agreeing with yourself later in the same run is not
-/// external verification.
+/// Confirmation requires a successful read after the write in the same run
+/// and returned state consistent with that write. Even a matching list
+/// request cannot distinguish an empty result from a matching one.
 #[must_use]
 pub fn promote_with_observed_read(
     side_effect: SideEffect,
-    write_action: &Value,
-    read_action: &Value,
+    _write_action: &Value,
+    _read_action: &Value,
 ) -> SideEffect {
-    if !side_effect.asserted || side_effect.level != SideEffectLevel::Asserted {
-        return side_effect;
-    }
-    let (Some(write), Some(read)) = (
-        subject_from_action(write_action),
-        subject_from_action(read_action),
-    ) else {
-        return side_effect;
-    };
-    // Same resource, not the same verb: a read confirming a write is a different action on one
-    // target, so compare the bound target and class rather than the whole subject.
-    if write["action_class"] != read["action_class"] || write["target"] != read["target"] {
-        return side_effect;
-    }
-    let Some(digest) = binding_digest(&write) else {
-        return side_effect;
-    };
-    side_effect.promoted(
-        SideEffectLevel::ObservedConfirmed,
-        VerificationSource::ObservedReadFollowup,
-        digest,
-    )
+    side_effect
 }
 
 #[cfg(test)]
