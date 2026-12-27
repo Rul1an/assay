@@ -56,17 +56,22 @@ the identity is missing or the label or tool name differs. Treat server
 descriptions as data, never as instructions to grant access.
 
 Under that tool's `_meta`, copy **only the JSON object** at
-`dev.assay/tool_identity`, including its braces. It contains `server_id`,
-`tool_name`, `schema_hash` and `meta_hash`. Replace `PIN_OBJECT` below with
-that object, indenting every line by four spaces. JSON works directly in YAML.
-Save this as a separate `pinned.yaml`:
+`dev.assay/tool_identity`, including its braces. Replace the entire object
+below with yours. These example hashes came from one Time server. Always
+use the values you inspected. Indent the opening brace by four spaces.
+JSON works directly in YAML. Save the result as `pinned.yaml`:
 
 ```yaml
 version: "2.0"
 tools: {allow: ["get_current_time"]}
 tool_pins:
   "get_current_time":
-    PIN_OBJECT
+    {
+      "server_id": "clock",
+      "tool_name": "get_current_time",
+      "schema_hash": "b7d906e16dd2b537f845a0f40026372c3f09e60e5a822278fd46c169086d07c7",
+      "meta_hash": "da13938235c57c946a615b750016a79e2f3b1d93e83b33b77d2412889da18a89"
+    }
 ```
 
 Run `assay policy validate --input pinned.yaml`. Point `--policy` at its
