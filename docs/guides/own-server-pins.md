@@ -79,9 +79,11 @@ absolute path and restart the client. List the tools again before calling
 one. Check the selected tool and one excluded tool using disposable data.
 Check Assay's stderr or decision log. An allowed call can show a warning
 (`E_TOOL_UNCONSTRAINED`) instead of an `ALLOW` line. For an excluded tool,
-expect `[assay] DENY`. Inspector can report missing output fields on a denial
-when the tool declares an output schema. Check the decision before changing
-your policy.
+expect `[assay] DENY`. When Assay observes an output schema for the tool,
+look for the denial details in `result._meta["dev.assay/denial"]`. With
+Assay 9.2.0, Inspector can instead report missing output fields because
+that version puts the denial in `structuredContent`. Check the decision
+before changing your policy.
 
 Check that the exact tool name appears in both `tools.allow` and `tool_pins`.
 Allowing a name alone does not pin it. The pin covers the input schema and
