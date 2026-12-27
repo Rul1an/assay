@@ -56,11 +56,14 @@ asserted as truth:
 
 ```
 asserted            the tool response asserted success
-observed_confirmed  a later same-run read tool-call binds the same target
+observed_confirmed  a later successful read in the same run returned state consistent with the write on that target
 audit_record_bound  an imported provider audit record's binding recomputes from committed bytes
                     AND binds this call
 audit_record_verified   reserved: the imported record's signature/issuer is independently verified
 ```
+
+The current producer does not emit `observed_confirmed`. A matching request alone cannot
+establish [readback evidence](side-effect-receipt.md#readback-evidence).
 
 A consumer may require a minimum level for a privileged action. Ranking the evidence is not the same
 as proving the provider-side fact occurred.
