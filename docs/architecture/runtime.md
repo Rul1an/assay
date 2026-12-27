@@ -26,13 +26,17 @@ The engine returns one of:
 
 ## Deny response structure
 
-When a tool call is denied, the response includes a structured contract.
-Depending on MCP client expectations, this may appear as either:
+For a policy denial from `assay mcp wrap`, check `result.isError` first.
+Since Assay 9.3.0, if the wrapper has observed an `outputSchema` for the
+tool, it puts the denial contract in `result._meta["dev.assay/denial"]`.
+This keeps the client from validating a policy denial as tool output.
 
-- `structuredContent` (camelCase), or
-- `structured_content` (snake_case)
-
-Consumers should accept both during the transition period.
+If that key is absent, check `result.structuredContent` for the denial
+contract. This covers older releases and tools without an observed output
+schema. Some clients expose this field as `structured_content`. If your
+client drops `_meta`, run the wrapper with `--verbose` to see the reason
+on stderr or check the decision log if enabled. Missing details do not
+imply that the call was allowed.
 
 The contract contains:
 

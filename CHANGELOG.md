@@ -39,6 +39,14 @@ All notable changes to this project will be documented in this file.
   order applies to `assay trust-basis` and `assay trust-card`. A compliance pack in such a pair is
   refused, as before.
 
+### Migration
+
+- Clients that read policy denials from `assay mcp wrap` should check
+  `result._meta["dev.assay/denial"]` first and fall back to `result.structuredContent`
+  for older versions and tools without an observed output schema. If the client omits
+  `_meta`, run the wrapper with `--verbose` to see the reason on stderr or check the
+  decision log if enabled.
+
 ## [9.2.0] - 2026-12-26
 
 ### Added
