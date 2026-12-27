@@ -40,8 +40,9 @@ the same label, server version and settings throughout.
 
 Ask your client for `tools/list`. If it hides the metadata, MCP Inspector
 can start a separate session from this directory (Node 24.22.1, Unix shell).
-Use a fresh log path for each start with `--decision-log-new`. Inspector may
-see a different list, so check the result in your intended client too:
+This example uses stderr. If you also use `--decision-log` with `--event-source`,
+add `--decision-log-new` and choose a fresh log path for each start. Inspector
+may see a different list, so check the result in your intended client too:
 
 ```sh
 MCP_INSPECTOR_SECRET_STORE=memory npx --ignore-scripts --package=@modelcontextprotocol/inspector@2.21.0 \
