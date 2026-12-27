@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [9.3.0] - 2026-12-27
+
+### Added
+
+- Rust callers can use `assay_evidence::lint::packs::executor::distinct_packs` to iterate
+  over each distinct pack and its first index in the input. Equal digests alone do not
+  establish that two definitions are the same.
+- The [guide to pinning your own MCP server](docs/guides/own-server-pins.md) shows how
+  to copy a pin from a matching tool listing and check both an allowed and a denied call.
+
 ### Fixed
 
 - When `assay mcp wrap` sees an `outputSchema` for a tool, a policy denial now carries its
