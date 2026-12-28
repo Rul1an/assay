@@ -106,8 +106,9 @@ prepare option retains that whole file as context without new joins or completen
 ### 1. Wrap and keep the decision log
 
 `--decision-log` requires `--event-source`. `--decision-log-new` refuses an
-existing path so this run is not appended onto another session; mixed session
-`source` values refuse later as `input_shape`. The included mock writes
+existing path. Use a new log path for each session.
+Mixing different `source` values fails later as `input_shape`. A shared
+`source` alone cannot distinguish sessions. The included mock writes
 `.assay/quickstart/mock-invocation.json` relative to the working directory.
 
 ```bash

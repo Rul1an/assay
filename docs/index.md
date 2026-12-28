@@ -8,6 +8,10 @@
 
 <p class="subtitle">Check MCP tool calls against a policy and review the decisions offline.</p>
 
+[Try MCP policy enforcement](guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)
+on a local Filesystem server. List a folder, see a write blocked and inspect
+the decision log. You can run the demo without an AI account.
+
 Assay compiles **agent runtime signals** and selected external outcomes into
 **verifiable evidence** and bounded **Trust Basis claims**. MCP policy
 enforcement is the fast path: Assay can sit between an agent and its tools, make
