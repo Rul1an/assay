@@ -346,7 +346,7 @@ The call is denied, and recorded with reason code `P_TOOL_UNOBSERVED`, when:
 
 - the client has not listed the tool in this session, including a tool on a page it did not fetch or
   a tool missing from the list;
-- the session received different definitions under one name;
+- the current list contains conflicting definitions under one name;
 - `notifications/tools/list_changed` arrived and the client has not listed again;
 - a line left what the client holds unknown: anything on the server's stdout that is not one readable
   JSON object (a log line, a byte order mark, a batch, duplicate members, a bare carriage return, bytes
