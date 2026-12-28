@@ -1,10 +1,14 @@
 # Assay
 
-> Assay checks routed stdio MCP tool calls against a configured policy. It also verifies recorded evidence bundles offline.
+> Assay provides open-source MCP policy enforcement and verifiable evidence. It checks routed stdio MCP tool calls against a configured policy. It also verifies recorded evidence bundles offline.
 
 With an explicit tool allowlist, the enforcing wrapper rejects unlisted tools. Omitting the allowlist leaves tools permitted unless another rule denies the call. A decision to forward a call records what the wrapper allowed. Evidence of a server-side effect requires a separate observation.
 
 ## Docs
+
+- [Block MCP tool calls](https://docs.getassay.dev/guides/block-mcp-tool-calls/): Allow folder listings and block writes in Claude Code, Codex or Cursor using a local stdio wrapper.
+- [Detect tool definition changes](https://docs.getassay.dev/guides/detect-mcp-tool-drift/): Reproduce a pin mismatch and distinguish definition drift from missing observations.
+- [Verify MCP decisions offline](https://docs.getassay.dev/guides/verify-mcp-decisions-offline/): Verify an incident package and reject a truncated copy. A verified decision does not prove execution.
 
 - [README](https://github.com/Rul1an/assay/blob/main/README.md): overview, quickstart, enforce/prove/stay-honest model
 - [OWASP MCP Top 10 mapping](https://github.com/Rul1an/assay/blob/main/docs/security/OWASP-MCP-TOP10-MAPPING.md): per-risk mapping of the gate and the evidence layer

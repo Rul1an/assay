@@ -1,6 +1,6 @@
 # Guides
 
-Technical implementation guides and architectural patterns for Assay.
+[Block MCP tool calls](block-mcp-tool-calls.md) · [Detect tool definition changes](detect-mcp-tool-drift.md) · [Verify MCP decisions offline](verify-mcp-decisions-offline.md)
 
 ## Operational Patterns
 
