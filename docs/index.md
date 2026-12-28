@@ -1,3 +1,8 @@
+---
+title: Open-source MCP policy enforcement and verifiable evidence
+description: Check local MCP tool calls in Claude Code, Codex and Cursor. Try a blocked write, detect tool changes and verify recorded decisions offline.
+---
+
 <h1 align="center">
   <br>
   <img src="assets/logo.svg" alt="Assay Logo" width="200">
@@ -11,6 +16,8 @@
 [Try MCP policy enforcement](guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)
 on a local Filesystem server. List a folder, see a write blocked and inspect
 the decision log. You can run the demo without an AI account.
+
+[Block MCP tool calls](guides/block-mcp-tool-calls.md) · [Detect tool definition changes](guides/detect-mcp-tool-drift.md) · [Verify MCP decisions offline](guides/verify-mcp-decisions-offline.md)
 
 Assay compiles **agent runtime signals** and selected external outcomes into
 **verifiable evidence** and bounded **Trust Basis claims**. MCP policy
