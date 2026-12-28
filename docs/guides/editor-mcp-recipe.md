@@ -1,9 +1,18 @@
+---
+title: Check MCP tool calls in Claude Code, Codex and Cursor
+description: Run a local MCP server through Assay. Try a read, block a write, inspect the decision log and troubleshoot pinned tools.
+---
+
 # Editor MCP Recipe: policy-enforcing MCP in Claude Code, Cursor, Codex
 
 Coding agents are MCP clients. You can put Assay between the agent and the MCP
 servers it uses by wrapping each server with `assay mcp wrap`, so each routed
 `tools/call` request is checked against your policy. No bespoke plugin is needed; you only change the
 server command in the agent's standard MCP config.
+
+**First time here?** [Try the Filesystem demo](#try-the-filesystem-server-with-claude-code)
+without a model or plugin. Already have a server? Go to the [wrap command](#the-wrap-command)
+or [troubleshoot a blocked pinned tool](own-server-pins.md#when-a-pinned-tool-stops-working).
 
 ## Install the Claude Code plugin
 
@@ -122,7 +131,7 @@ Assay can enforce its tool calls at the protocol boundary.
 ## The wrap command
 
 ```bash
-assay mcp wrap --policy assay.yaml -- <real-mcp-server-command> [args...]
+assay mcp wrap --policy policy.yaml -- <real-mcp-server-command> [args...]
 ```
 
 Key options:
@@ -247,7 +256,7 @@ In your project MCP config, set the server's command to the wrapped form:
   "mcpServers": {
     "files": {
       "command": "assay",
-      "args": ["mcp", "wrap", "--policy", "assay.yaml", "--",
+      "args": ["mcp", "wrap", "--policy", "/absolute/path/to/policy.yaml", "--",
                "<real-mcp-server>", "<server-args>"]
     }
   }
@@ -263,7 +272,7 @@ In `.cursor/mcp.json`, same shape:
   "mcpServers": {
     "files": {
       "command": "assay",
-      "args": ["mcp", "wrap", "--policy", "assay.yaml", "--",
+      "args": ["mcp", "wrap", "--policy", "/absolute/path/to/policy.yaml", "--",
                "<real-mcp-server>", "<server-args>"]
     }
   }
@@ -272,9 +281,19 @@ In `.cursor/mcp.json`, same shape:
 
 ## Codex
 
-In your `AGENTS.md` / Codex MCP config, register the same wrapped command as the
-server entry. Codex uses project `.codex/config.toml` or user
-`~/.codex/config.toml`; `assay mcp config-path` does not discover Codex config.
+In a trusted project's `.codex/config.toml` or your `~/.codex/config.toml`,
+replace the server's original entry. Substitute the absolute paths below.
+Keep the original server command and its arguments after `--`.
+`assay mcp config-path` does not discover Codex config.
+
+```toml
+[mcp_servers.files]
+command = "assay"
+args = ["mcp", "wrap", "--policy", "/absolute/path/to/policy.yaml", "--",
+        "/absolute/path/to/server", "server-argument"]
+```
+
+If a pinned tool works once and then stops, [check the decision code](own-server-pins.md#when-a-pinned-tool-stops-working).
 
 ## Remote servers
 
