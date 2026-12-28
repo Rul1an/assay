@@ -48,9 +48,15 @@ The wrapper checks the tool, while the server enforces its directory boundary.
 
 ## Route your editor through the same gate
 
-Replace the existing server entry in your client. Set the command to `assay`
-and put `mcp wrap --policy /absolute/path/to/policy.yaml --` before the
-original command and arguments. Use a policy reviewed for that server.
+For the Filesystem demo, copy the command and arguments from the generated
+`files-mcp.json` into your client's server entry. Keep `--label filesystem-demo`
+before `--` so it matches the pin's `server_id`. Without it, the demo rejects
+even `list_directory` with `P_TOOL_DRIFT`.
+
+For another server, set the command to `assay` and put
+`mcp wrap --policy /absolute/path/to/policy.yaml --` before the original
+command and arguments. Use a policy reviewed for that server. If it pins
+tools, insert `--label` and the matching `server_id` before `--`.
 
 | Client | Configuration example |
 | --- | --- |
