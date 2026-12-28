@@ -82,12 +82,14 @@ pub fn format_text(report: &DiagnosticReport) -> String {
         }
     }
 
-    s.push_str("\nStatus: ");
+    s.push_str("\nSandbox status: ");
     match report.status {
         SystemStatus::Ready => s.push_str("✓ READY\n"),
         SystemStatus::Degraded => s.push_str("⚠ DEGRADED\n"),
         SystemStatus::Unsupported => s.push_str("✗ UNSUPPORTED\n"),
     }
+
+    s.push_str("To check assay-mcp-server startup separately, run assay mcp preflight.\n");
 
     if !report.suggestions.is_empty() {
         s.push_str("\nActions:\n");

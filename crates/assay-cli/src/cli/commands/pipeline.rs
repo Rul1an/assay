@@ -202,9 +202,11 @@ pub(crate) async fn execute_pipeline(
     }
 
     if cfg.model == "trace" && input.trace_file.is_none() {
-        return Err(PipelineError::invalid_args(
-            "config uses model: trace, so --trace-file <PATH> is required",
-        ));
+        let starter = input.replay_members.is_none()
+            && input.config == std::path::Path::new("eval.yaml")
+            && cfg.suite == "hello_smoke"
+            && std::path::Path::new("traces/hello.jsonl").is_file();
+        return Err(PipelineError::missing_trace_argument(starter));
     }
 
     let store = match assay_core::storage::Store::open(&input.db) {

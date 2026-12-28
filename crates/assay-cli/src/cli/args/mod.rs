@@ -44,6 +44,10 @@ pub use trust_card::*;
 #[command(
     name = "assay",
     version,
+    before_help = "Start here
+  assay demo                            Create and check files in assay-demo/
+  assay init --preset dev --hello-trace  Write a starter config and trace here
+  assay mcp wrap --help                 Learn how to wrap an MCP server",
     about = "Check MCP tool calls against a policy and review the decisions offline"
 )]
 pub struct Cli {
@@ -158,7 +162,7 @@ pub enum Command {
     ProjectEnforcementHealth(ProjectEnforcementHealthArgs),
     /// Explain a test result or trace decision
     Explain(super::commands::explain::ExplainArgs),
-    /// Generate and run the local demo project
+    /// Create and validate a local demo without replacing existing files
     Demo(DemoArgs),
     /// Generate CI workflow scaffolding
     InitCi(InitCiArgs),
