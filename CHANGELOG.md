@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `assay mcp wrap` now includes the error code and a short explanation in the text
+  of known policy denials, so clients that omit `_meta` can still show the cause.
+  The structured denial, decision log and enforcement rules are unchanged.
+
 ## [9.3.0] - 2026-12-27
 
 ### Added

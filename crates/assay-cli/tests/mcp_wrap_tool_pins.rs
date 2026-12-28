@@ -411,7 +411,12 @@ fn drifted_definition_the_client_listed_is_denied() {
 #[test]
 fn pinned_tool_is_denied_when_the_client_never_listed() {
     let mut session = start(&pinned_policy(), "poison", &[]);
-    assert_refused_as_error(&session.call(2), 2);
+    let reply = session.call(2);
+    assert_refused_as_error(&reply, 2);
+    assert_eq!(
+        reply["result"]["content"][0]["text"],
+        "Content blocked by policy: E_TOOL_UNOBSERVED. No unambiguous current definition. List tools in this session."
+    );
     let finished = session.finish();
     finished.assert_denied(UNOBSERVED);
     // Same class as drift: the integrity of a pinned tool could not be shown.
@@ -1105,6 +1110,10 @@ fn denial_is_not_tool_output() {
             &body["_meta"]["dev.assay/denial"]
         };
         assert_eq!(contract["error_code"], "E_TOOL_NOT_ALLOWED");
+        assert_eq!(
+            body["content"][0]["text"],
+            "Content blocked by policy: E_TOOL_NOT_ALLOWED. Tool is not in the allowlist."
+        );
     }
 }
 
@@ -1113,6 +1122,7 @@ fn label_mismatch_is_distinct_from_changed_metadata() {
     let policy = pinned_policy();
     for (mode, extra, label_changed) in [
         ("clean", &["--label", "different"][..], true),
+        ("output", &["--label", "different"][..], true),
         ("poison", &[][..], false),
     ] {
         let mut session = start(&policy, mode, extra);
@@ -1121,8 +1131,19 @@ fn label_mismatch_is_distinct_from_changed_metadata() {
         let reply = session.call(2);
         assert_refused_as_error(&reply, 2);
         session.finish().assert_denied(DRIFT);
-        let contract = &reply["result"]["structuredContent"];
+        let body = &reply["result"];
+        let contract = if mode == "output" {
+            &body["_meta"]["dev.assay/denial"]
+        } else {
+            &body["structuredContent"]
+        };
         assert_eq!(contract["error_code"], "E_TOOL_DRIFT");
+        let expected = if label_changed {
+            "Content blocked by policy: E_TOOL_DRIFT. Server identity differs from the pin. Check --label against server_id."
+        } else {
+            "Content blocked by policy: E_TOOL_DRIFT. Tool metadata or schema differs from the pin."
+        };
+        assert_eq!(body["content"][0]["text"], expected);
         let reason = contract["reason"].as_str().unwrap();
         assert_eq!(reason.contains("--label"), label_changed, "{reason}");
         assert_eq!(reason.contains("metadata"), !label_changed, "{reason}");

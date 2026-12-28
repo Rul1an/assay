@@ -86,7 +86,7 @@ fn later_dated_revision_keeps_the_requirement() {
 /// The expected bytes are spelled out: comparing against a second run would pass if both changed.
 #[test]
 fn earlier_absent_and_malformed_declarations_keep_the_exact_legacy_bytes() {
-    const LEGACY: &str = "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Content blocked by policy\"}],\"isError\":true,\"structuredContent\":";
+    const LEGACY: &str = "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Content blocked by policy: E_TOOL_DENIED. Tool is explicitly denied.\"}],\"isError\":true,\"structuredContent\":";
     for (meta, state, version) in [
         (String::new(), "absent", Value::Null),
         (
