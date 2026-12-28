@@ -358,14 +358,18 @@ The call is denied, and recorded with reason code `P_TOOL_UNOBSERVED`, when:
 MCP allows only MCP messages on a server's stdout. A server that logs there between a list and a call
 gets its pinned tools refused until the client lists again.
 
-A definition that differs from the pin is denied with `P_TOOL_DRIFT`. A client has to wait for its
-first list reply before calling a pinned tool, and one that reuses a list cached from an earlier
-session has to list once. A call sent while a later list is unanswered is compared with the list before
-it. A list reply already in flight when `list_changed` arrives does not count, so a client
-that ignores the notification stays refused until it lists again. Listing again
-replaces what was observed, so this compares against the latest list, not every list in the session.
-A definition counts as soon as its page arrives, before the list is complete. A client that overlaps
-lists and pages can be refused until it lists again. Pages are told apart by cursor, so a server that
+A pinned tool needs a **complete tool list in this session**. Starting a new
+`tools/list` replaces the previous observation immediately. While a reply is
+pending or a page has a `nextCursor`, even a tool on the first page is
+unavailable. The client must follow every cursor until the server omits
+`nextCursor`.
+
+After `notifications/tools/list_changed`, the client must start a fresh list.
+An earlier request still in flight cannot restore the pin. Once the list is
+complete, a definition that differs from the pin is denied with `P_TOOL_DRIFT`.
+See [how to recover a blocked pinned tool](../../guides/own-server-pins.md#when-a-pinned-tool-stops-working).
+
+Pages are told apart by cursor, so a server that
 gives two lists the same cursor string can have a page of the older list counted toward the newer one.
 
 A pin covers `name`, `inputSchema` (or `input_schema` from a server that sends only that) and

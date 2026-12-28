@@ -1,3 +1,7 @@
+---
+description: Pin an MCP tool in Assay and troubleshoot P_TOOL_UNOBSERVED or P_TOOL_DRIFT after a tool list change without disabling the pin.
+---
+
 # Obtain a pin for your own stdio MCP server
 
 Use this after configuring your server behind `assay mcp wrap`, as in the
@@ -88,8 +92,34 @@ before changing your policy.
 Check that the exact tool name appears in both `tools.allow` and `tool_pins`.
 Allowing a name alone does not pin it. The pin covers the input schema and
 description, not the server executable. This policy adds no argument restrictions.
-If the tool is unobserved, list tools in the same session as the call.
-On drift, compare the label, schema and description before accepting a new pin.
+
+## When a pinned tool stops working
+
+Check the tool response or, if enabled, the Assay decision log. Keep the pin in place.
+Assay 9.3.0 can show only “Content blocked by policy” in a text-only client.
+The [Filesystem demo](editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)
+shows how to record and read the decision code.
+
+- **`P_TOOL_UNOBSERVED`** (`E_TOOL_UNOBSERVED` in the response): Assay has
+  no unambiguous current definition. Have your MCP client refresh the tool
+  list **in the same session** and wait for every page. Check that the tool
+  appears with one consistent definition. Repeating the call alone cannot
+  refresh the list.
+- **`P_TOOL_DRIFT`** (`E_TOOL_DRIFT`): stop and compare the server label,
+  tool name, input schema and description with the version you reviewed.
+  Refreshing the list cannot approve a changed definition.
+
+If your client cannot refresh after `notifications/tools/list_changed`,
+start a fresh session with the same policy and label. Keep the old log.
+With `--decision-log-new`, choose a **new log path** before restarting.
+A restart alone may only help until the next change.
+
+For example, if a second Playwright snapshot is blocked in Codex CLI 0.180.0,
+try starting the next session with `codex --enable mcp_tool_list_changed`.
+This experimental client option requests a fresh list after a change
+notification. It does not change Assay's [pin checks](../reference/config/policies.md#tool-pins).
+If the tool is still unavailable, check the client's MCP connection and
+the server's list response before retrying.
 
 ## Use the SDK example
 
