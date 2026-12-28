@@ -80,8 +80,8 @@ assay mcp wrap [OPTIONS] -- <command> [args...]
 # Enforcing mode
 assay mcp wrap --policy assay.yaml -- <real-mcp-command> [args...]
 
-# Dry-run mode (log decisions, do not block)
-assay mcp wrap --policy assay.yaml --dry-run -- <real-mcp-command> [args...]
+# Observation only. Use a disposable server and test data.
+assay mcp wrap --policy assay.yaml --dry-run -- <test-mcp-command> [args...]
 ```
 
 ### Key Options
@@ -89,7 +89,7 @@ assay mcp wrap --policy assay.yaml --dry-run -- <real-mcp-command> [args...]
 | Option | Description |
 |--------|-------------|
 | `--policy <PATH>` | Policy file (default: `assay.yaml`) |
-| `--dry-run` | Log decisions but do not block |
+| `--dry-run` | Calls the policy would deny can still reach the server and change files. |
 | `--verbose` | Print decisions to stderr |
 | `--label <LABEL>` | Logical server label for identity tracking |
 | `--audit-log <PATH>` | Tool-call policy decision summaries in legacy NDJSON (requires `--event-source`) |

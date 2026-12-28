@@ -1,4 +1,4 @@
-use super::super::args::{ManifestSub, McpArgs, McpSub, McpWrapArgs};
+use super::super::args::{ManifestSub, McpArgs, McpSub, McpWrapArgs, WRAP_DRY_RUN_WARNING};
 use super::coverage;
 use super::session_state_window;
 use anyhow::Context;
@@ -121,8 +121,16 @@ async fn cmd_wrap(args: McpWrapArgs) -> anyhow::Result<i32> {
         }
         policy
     } else {
+        let hint = if args.policy == Path::new("assay.yaml")
+            && matches!(args.policy.try_exists(), Ok(false))
+            && Path::new("policy.yaml").is_file()
+        {
+            " If policy.yaml is your intended policy, add --policy policy.yaml before --."
+        } else {
+            ""
+        };
         anyhow::bail!(
-            "Policy file not found at {}. Aborting instead of using insecure default (allow-all) policy.",
+            "Policy file not found at {}. Aborting instead of using insecure default (allow-all) policy.{hint}",
             args.policy.display()
         );
     };
@@ -210,7 +218,7 @@ async fn cmd_wrap(args: McpWrapArgs) -> anyhow::Result<i32> {
     let state_window_server_id = config.server_id.clone();
 
     if config.dry_run {
-        eprintln!("[assay] DRY RUN MODE: No actions will be blocked.");
+        eprintln!("[assay] DRY RUN MODE: {WRAP_DRY_RUN_WARNING}");
     }
 
     // An MCP client can keep this stream in a log file.

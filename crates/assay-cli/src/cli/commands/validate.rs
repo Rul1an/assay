@@ -37,6 +37,13 @@ pub async fn run(args: ValidateArgs, legacy_mode: bool) -> anyhow::Result<i32> {
 
             let exit_code = exit_codes::CONFIG_ERROR;
             print_report(&report, &args, exit_code)?;
+            if args.format == ValidateOutputFormat::Text
+                && config_path == std::path::Path::new("assay.yaml")
+                && matches!(config_path.try_exists(), Ok(false))
+                && std::path::Path::new("eval.yaml").is_file()
+            {
+                eprintln!("Found eval.yaml. To check that configuration alone, run: assay validate --config eval.yaml");
+            }
             return Ok(exit_code);
         }
     };

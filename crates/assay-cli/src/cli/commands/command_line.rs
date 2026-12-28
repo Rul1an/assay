@@ -1,6 +1,28 @@
 //! What Assay shows of a command line. Arguments can hold a token, and output is often kept, for
 //! example in a client's log or in an inventory file. So Assay names the program and nothing else.
 
+use std::borrow::Cow;
+
+/// `word` as a shell reads it back. A pack chooses its rule ids, so an id can hold a space or a
+/// command, and a user who pastes the hint must run neither. `None` for a word that starts with `-`,
+/// which `assay` would read as an option, and on Windows for a word that starts with `@`, which
+/// PowerShell reads as a variable, or that needs quotes: `cmd` and PowerShell do not agree on what a
+/// quote is.
+pub(crate) fn shell_word(word: &str) -> Option<Cow<'_, str>> {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric() || "@:./_-+".contains(c) || (cfg!(windows) && c == '\\')
+    };
+    if word.starts_with('-') || (cfg!(windows) && word.starts_with('@')) {
+        None
+    } else if !word.is_empty() && word.chars().all(plain) {
+        Some(Cow::Borrowed(word))
+    } else if cfg!(windows) {
+        None
+    } else {
+        Some(Cow::Owned(format!("'{}'", word.replace('\'', r"'\''"))))
+    }
+}
+
 /// Stands where arguments were left out.
 pub(crate) const ARGUMENTS_NOT_SHOWN: &str = "(arguments not shown)";
 

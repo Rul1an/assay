@@ -319,3 +319,100 @@ fn generated_trace_covers_the_demo_config_in_trace_verify() {
             .expect("demo writes typed events");
     }
 }
+
+#[test]
+fn existing_demo_targets_are_never_replaced_or_partially_populated() {
+    for existing in [&DEMO_FILES[1..], &DEMO_FILES[..1], &DEMO_FILES[..]] {
+        let dir = tempdir().unwrap();
+        for name in existing {
+            fs::write(dir.path().join(name), b"my edits").unwrap();
+        }
+        let output = Command::cargo_bin("assay")
+            .unwrap()
+            .current_dir(dir.path())
+            .args(["--non-interactive", "demo", "--out", "."])
+            .output()
+            .unwrap();
+        for name in DEMO_FILES {
+            let path = dir.path().join(name);
+            if existing.contains(&name) {
+                assert_eq!(fs::read(path).unwrap(), b"my edits");
+            } else {
+                assert!(!path.exists());
+            }
+        }
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("Created demo"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("assay demo --out"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn demo_refuses_links_including_dangling_targets() {
+    for kind in ["hard", "symbolic", "dangling"] {
+        let dir = tempdir().unwrap();
+        let other = dir.path().join("other");
+        let target = dir.path().join("traces.jsonl");
+        if kind != "dangling" {
+            fs::write(&other, "mine").unwrap();
+        }
+        if kind == "hard" {
+            fs::hard_link(&other, &target).unwrap();
+        } else {
+            std::os::unix::fs::symlink(&other, &target).unwrap();
+        }
+        assert_ne!(run_demo(dir.path()).0, 0);
+        assert!(!dir.path().join("assay.yaml").exists());
+        if kind == "dangling" {
+            assert!(!other.exists());
+        } else {
+            assert_eq!(fs::read(other).unwrap(), b"mine");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn printed_validation_runs_with_spaces_and_quotes() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("Roel's demo");
+    fs::create_dir(&out).unwrap();
+    let (code, stdout, _) = run_demo(&out);
+    assert_eq!(code, 0);
+    let command = stdout
+        .lines()
+        .find_map(|s| s.split_once("assay validate "))
+        .unwrap()
+        .1;
+    let result = std::process::Command::new("sh")
+        .current_dir(dir.path())
+        .args([
+            "-c",
+            &format!("exec \"$1\" validate {command}"),
+            "sh",
+            env!("CARGO_BIN_EXE_assay"),
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
+fn repeat_demo_offers_a_free_directory_without_using_it() {
+    let dir = tempdir().unwrap();
+    let demo = || {
+        Command::cargo_bin("assay")
+            .unwrap()
+            .current_dir(dir.path())
+            .arg("demo")
+            .output()
+            .unwrap()
+    };
+    assert!(demo().status.success());
+    fs::create_dir(dir.path().join("assay-demo-2")).unwrap();
+    let repeat = demo();
+    assert!(!repeat.status.success());
+    assert!(String::from_utf8_lossy(&repeat.stderr).contains("assay demo --out assay-demo-3"));
+    assert!(!dir.path().join("assay-demo-3").exists());
+}

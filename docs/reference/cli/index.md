@@ -174,8 +174,8 @@ assay validate --config eval.yaml --trace-file traces/golden.jsonl
 # Enforcing mode
 assay mcp wrap --policy assay.yaml -- <real-mcp-command> [args...]
 
-# Dry-run mode
-assay mcp wrap --policy assay.yaml --dry-run -- <real-mcp-command> [args...]
+# Observe only. The server can still change files. Use disposable test data.
+assay mcp wrap --policy assay.yaml --dry-run -- <test-mcp-command> [args...]
 
 # Discover local MCP servers (arguments are not shown)
 assay mcp discover --format json

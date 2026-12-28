@@ -1,3 +1,4 @@
+use crate::cli::commands::command_line::shell_word;
 use anyhow::{Context, Result};
 use assay_evidence::lint::engine::{lint_bundle_with_options, LintOptions};
 use assay_evidence::lint::packs::executor::{distinct_packs, effective_rules, PackExecutor};
@@ -8,7 +9,6 @@ use assay_evidence::lint::Severity;
 use assay_evidence::sanitize::sanitize_terminal_line;
 use assay_evidence::VerifyLimits;
 use clap::{Args, ValueEnum};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 
@@ -377,26 +377,6 @@ fn explain_command(rule_id: &str, pack_of_rule: &HashMap<String, String>) -> Opt
     // The report takes out what a terminal must not get, and an escape sequence can take a closing
     // quote with it. What is left is another command, so it is not printed.
     (sanitize_terminal_line(&command, usize::MAX) == command).then_some(command)
-}
-
-/// `word` as a shell reads it back. A pack chooses its rule ids, so an id can hold a space or a
-/// command, and a user who pastes the hint must run neither. `None` for a word that starts with `-`,
-/// which `assay` would read as an option, and on Windows for a word that starts with `@`, which
-/// PowerShell reads as a variable, or that needs quotes: `cmd` and PowerShell do not agree on what a
-/// quote is.
-fn shell_word(word: &str) -> Option<Cow<'_, str>> {
-    let plain = |c: char| {
-        c.is_ascii_alphanumeric() || "@:./_-+".contains(c) || (cfg!(windows) && c == '\\')
-    };
-    if word.starts_with('-') || (cfg!(windows) && word.starts_with('@')) {
-        None
-    } else if !word.is_empty() && word.chars().all(plain) {
-        Some(Cow::Borrowed(word))
-    } else if cfg!(windows) {
-        None
-    } else {
-        Some(Cow::Owned(format!("'{}'", word.replace('\'', r"'\''"))))
-    }
 }
 
 fn built_in_rule(id: &str) -> Option<&'static RuleDefinition> {
