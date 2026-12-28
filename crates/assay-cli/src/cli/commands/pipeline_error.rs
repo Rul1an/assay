@@ -185,6 +185,22 @@ impl PipelineError {
         }
     }
 
+    pub(crate) fn missing_trace_argument(starter: bool) -> Self {
+        let message = "config uses model: trace, so --trace-file <PATH> is required";
+        let hint = if starter {
+            "For the starter example, add --trace-file traces/hello.jsonl"
+        } else {
+            "Use a trace for this evaluation. To create a separate example, run assay init --preset dev --hello-trace in an empty directory."
+        };
+        let diagnostic =
+            Diagnostic::new(ReasonCode::EInvalidArgs.as_str(), message).with_fix_step(hint);
+        Self::Classified {
+            run_error: RunError::invalid_args(message),
+            upstream: Some(Box::new(diagnostic)),
+            reason: None,
+        }
+    }
+
     pub(crate) fn from_run_error(run_error: RunError) -> Self {
         Self::Classified {
             run_error,
@@ -240,6 +256,14 @@ impl PipelineError {
                     .or_else(|| reason_code_from_run_error(&run_error))
                     .unwrap_or(ReasonCode::ECfgParse);
                 let reported = match upstream {
+                    // A specific usage hint replaces generic --help on stderr only.
+                    Some(up)
+                        if reason == ReasonCode::EInvalidArgs && up.code == reason.as_str() =>
+                    {
+                        let mut diagnostic = diagnostic_for(&run_error, reason);
+                        diagnostic.fix_steps = up.fix_steps;
+                        diagnostic
+                    }
                     Some(up) => fold_upstream(diagnostic_for(&run_error, reason), *up),
                     None => diagnostic_for(&run_error, reason),
                 };

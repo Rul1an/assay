@@ -346,6 +346,18 @@ fn dry_run_forwards_unchanged_and_does_not_claim_a_redaction() {
 }
 
 #[test]
+fn dry_run_help_warns_before_starting_a_server() {
+    let output = Command::new(env!("CARGO_BIN_EXE_assay"))
+        .args(["mcp", "wrap", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("forward") && words.contains("change files"));
+}
+
+#[test]
 fn dry_run_forwards_what_it_would_refuse() {
     let line = call_line(&json!({"resource": "/etc/passwd"}));
     let run = wrap(
@@ -356,6 +368,8 @@ fn dry_run_forwards_what_it_would_refuse() {
     assert_eq!(run.seen, line);
     assert_eq!(run.decision()["decision"], "allow");
     assert_eq!(run.decision()["reason_code"], "P_APPROVAL_REQUIRED");
+    assert!(String::from_utf8_lossy(&run.output.stderr).contains("change files"));
+    assert!(!run.stdout().contains("change files"));
 }
 
 #[test]

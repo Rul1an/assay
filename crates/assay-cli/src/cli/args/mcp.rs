@@ -121,14 +121,16 @@ pub struct SetupArgs {
     pub non_interactive: bool,
 }
 
+pub(crate) const WRAP_DRY_RUN_WARNING: &str =
+    "Policy enforcement is off. Calls the policy would deny can still be forwarded to the real server and change files.";
+
 #[derive(Parser, Clone, Debug)]
 pub struct McpWrapArgs {
     /// Policy file (default: assay.yaml)
     #[arg(long, default_value = "assay.yaml")]
     pub policy: PathBuf,
 
-    /// Log decisions but do not block
-    #[arg(long)]
+    #[arg(long, help = WRAP_DRY_RUN_WARNING)]
     pub dry_run: bool,
 
     /// Print decisions to stderr
