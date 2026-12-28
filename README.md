@@ -21,7 +21,9 @@
 
 ---
 
-For developers whose agent (Claude Code, Cursor, Codex or their own) calls tools on a local stdio MCP server, and who want each call checked against a policy before it is forwarded.
+**Open-source MCP policy enforcement and verifiable evidence** for Claude Code, Codex, Cursor and other local stdio clients.
+
+[Block MCP tool calls](docs/guides/block-mcp-tool-calls.md) · [Detect tool definition changes](docs/guides/detect-mcp-tool-drift.md) · [Verify MCP decisions offline](docs/guides/verify-mcp-decisions-offline.md)
 
 ```text
 [assay] ALLOW get_time
