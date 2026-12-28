@@ -73,7 +73,7 @@ Current structural blockers, in priority order:
    itself can consume the Runner candidate as an external dependency
    even while both still live in the same workspace, which is the
    target of Slice 6 per
-   [`extraction-roadmap.md` § Slice 6](extraction-roadmap.md#slice-6--assay-consumes-runner-as-external-landed)
+   [`extraction-roadmap.md` § Slice 6](extraction-roadmap.md#slice-6-assay-consumes-runner-as-external-landed)
    and
    [`assay-consumes-runner-external.md`](assay-consumes-runner-external.md).
    The capability-diff projection helper remains an internal

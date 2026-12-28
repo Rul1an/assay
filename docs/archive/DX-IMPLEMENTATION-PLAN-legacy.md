@@ -2,7 +2,7 @@
 
 **Status:** Living plan (updated after Wave A merge)
 **Date:** 2026-02-08
-**Source:** Critical DX review of [DX-REVIEW-MATERIALS.md](DX-REVIEW-MATERIALS.md); aligns with [ADR-019 PR Gate 2026 SOTA](architecture/ADR-019-PR-Gate-2026-SOTA.md) and [ROADMAP](ROADMAP.md). Aangepast na SOTA/DX reality check: technische correcties (GitHub Actions ref, SARIF limits, exit-codes compat), P0 Go/No-Go checklist, scope trims (E6a/E6b, cost guardrails, scrubbing deny-by-default). Score na aanpassingen: 9.7/10.
+**Source:** Critical DX review of [DX-REVIEW-MATERIALS.md](../DX-REVIEW-MATERIALS.md); aligns with [ADR-019 PR Gate 2026 SOTA](../architecture/ADR-019-PR-Gate-2026-SOTA.md) and [ROADMAP](../ROADMAP.md). Aangepast na SOTA/DX reality check: technische correcties (GitHub Actions ref, SARIF limits, exit-codes compat), P0 Go/No-Go checklist, scope trims (E6a/E6b, cost guardrails, scrubbing deny-by-default). Score na aanpassingen: 9.7/10.
 
 This document turns the DX review into a concrete backlog with **per-file patchlist** and test cases. Work is ordered P0 (must-have before default gate) then P1 (SOTA).
 
@@ -11,7 +11,7 @@ This document turns the DX review into a concrete backlog with **per-file patchl
 ## RFC-001 Execution Track
 
 Canonical RFC for debt-ranked execution:
-- [RFC-001: DX/UX & Governance](architecture/RFC-001-dx-ux-governance.md)
+- [RFC-001: DX/UX & Governance](../architecture/RFC-001-dx-ux-governance.md)
 
 PR order for the new track:
 1. PR-A1: typed error boundary + centralized reason-code mapping (Wave A start).
@@ -1341,8 +1341,8 @@ DX Mini-PRs (parallel):
 ## 9. References
 
 - **§0 Epics Overview** — epics E1–E9 met stories, acceptance criteria en effort
-- [DX-REVIEW-MATERIALS.md](DX-REVIEW-MATERIALS.md) — current DX review materials
-- [ADR-019 PR Gate 2026 SOTA](architecture/ADR-019-PR-Gate-2026-SOTA.md) — performance, DX, security, judge, observability
-- [ROADMAP](ROADMAP.md) — strategic roadmap
-- [reference/cli/run.md](reference/cli/run.md) — run exit codes and outputs
-- [guides/troubleshooting.md](guides/troubleshooting.md) — troubleshooting guide
+- [DX-REVIEW-MATERIALS.md](../DX-REVIEW-MATERIALS.md) — current DX review materials
+- [ADR-019 PR Gate 2026 SOTA](../architecture/ADR-019-PR-Gate-2026-SOTA.md) — performance, DX, security, judge, observability
+- [ROADMAP](../ROADMAP.md) — strategic roadmap
+- [reference/cli/run.md](../reference/cli/run.md) — run exit codes and outputs
+- [guides/troubleshooting.md](../guides/troubleshooting.md) — troubleshooting guide

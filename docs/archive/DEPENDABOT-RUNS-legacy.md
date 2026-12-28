@@ -4,10 +4,10 @@ Overview of Dependabot configuration and which workflows run on Dependabot PRs.
 
 ## Configuration
 
-- **File:** [`.github/dependabot.yml`](../.github/dependabot.yml)
+- **File:** [`.github/dependabot.yml`](../../.github/dependabot.yml)
 - **Schedule:** weekly on Monday for all ecosystems
 - **Ecosystems:**
-  - **github-actions** (directory `/`): SHA bumps for workflow actions. See [PINNED-ACTIONS.md](PINNED-ACTIONS.md).
+  - **github-actions** (directory `/`): SHA bumps for workflow actions. See [PINNED-ACTIONS.md](../PINNED-ACTIONS.md).
   - **cargo** (directory `/`): dependency updates; patch updates ignored; see ignore rules below.
   - **pip** (directory `/assay-python-sdk`): Python SDK dependencies
 - **Limits:** max 5 open PRs (actions, pip), max 10 (cargo)
@@ -17,7 +17,7 @@ Overview of Dependabot configuration and which workflows run on Dependabot PRs.
 | Dependency   | Update type   | Reason |
 |-------------|---------------|--------|
 | `*`         | semver-patch  | Less noise; patch updates manually if needed |
-| `rand`      | semver-major  | See [ADR-020](architecture/ADR-020-Dependency-Governance.md); issue [#84](https://github.com/Rul1an/assay/issues/84) |
+| `rand`      | semver-major  | See [ADR-020](../architecture/ADR-020-Dependency-Governance.md); issue [#84](https://github.com/Rul1an/assay/issues/84) |
 | `rand_core` | semver-major  | Same (rand 0.9 ecosystem) |
 | `nix`       | semver-major  | Clippy ICE on 0.31; revisit when Clippy/nix updates |
 | `aya-ebpf`     | all        | Must stay in sync with aya-log-ebpf; bump both manually |
@@ -70,6 +70,6 @@ done
 
 ### Notes
 
-- For SHA updates of actions: see [PINNED-ACTIONS.md](PINNED-ACTIONS.md) (verify new SHA is correct).
+- For SHA updates of actions: see [PINNED-ACTIONS.md](../PINNED-ACTIONS.md) (verify new SHA is correct).
 - For Cargo: after merge, `cargo update` locally or in a follow-up PR if desired.
 - **aya (assay-ebpf):** both `aya-ebpf` and `aya-log-ebpf` must have the same git tag; Dependabot no longer opens PRs for aya-log-ebpf alone.

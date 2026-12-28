@@ -838,6 +838,11 @@ class McpQuickstartDocContract(unittest.TestCase):
             "assay init --hello-trace",
             "assay validate --config eval.yaml --trace-file traces/hello.jsonl",
         ])
+        home = (ROOT / "docs/index.md").read_text(encoding="utf-8")
+        quick_start = home.split("## Quick Start\n", 1)[1]
+        first = re.search(r"^```(?:bash|sh)\n(.*?)^```", quick_start, re.M | re.S)
+        self.assertIsNotNone(first)
+        self.assertEqual(first.group(1).splitlines(), blocks[1].splitlines())
         self.assertNotIn("examples/mcp-quickstart/policy.yaml", doc)
         self.assertIn("(../guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)", doc)
 

@@ -2,6 +2,9 @@
 
 {% block extrahead %}
   {{ super() }}
+  {% if page and page.meta.historical %}
+    <meta name="robots" content="noindex,follow">
+  {% endif %}
   {% if page and page.meta and page.meta.description %}
     <meta property="og:type" content="article">
     <meta property="og:title" content="{{ (page.meta.title or page.title) | e }} - {{ config.site_name | e }}">
@@ -11,4 +14,16 @@
     <meta name="twitter:title" content="{{ (page.meta.title or page.title) | e }} - {{ config.site_name | e }}">
     <meta name="twitter:description" content="{{ page.meta.description | e }}">
   {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% if page and page.meta.historical %}
+    <aside class="admonition info">
+      <p class="admonition-title">Historical document</p>
+      <p>Commands and plans here may have changed.
+      See <a href="{{ 'getting-started/quickstart/' | url }}">Quick Start</a>
+      and <a href="{{ 'reference/product-support/' | url }}">current product support</a>.</p>
+    </aside>
+  {% endif %}
+  {{ super() }}
 {% endblock %}

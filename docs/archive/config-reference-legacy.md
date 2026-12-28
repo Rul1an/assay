@@ -292,7 +292,7 @@ This will:
 3. Add `configVersion: 1`
 4. Update syntax to current format
 
-See [Migration Guide](./MIGRATION.md) for details.
+See [Migration Guide](../guides/migration.md) for details.
 
 ---
 
@@ -312,4 +312,4 @@ fatal: ConfigError: test 'my_test' has duplicate id
 fatal: ConfigError: unknown policy type 'custom_check'
 ```
 
-See [Troubleshooting](./TROUBLESHOOTING.md) for fixes.
+See [Troubleshooting](../guides/troubleshooting.md) for fixes.
