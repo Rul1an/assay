@@ -94,7 +94,7 @@ This slice inherits from `capability-diff-v0`:
    binding id, explicitly allowed under the fixture-v0 accepted-instance
    rules); Gemini uses a provider-generated `FunctionCall.id` that meets
    the level-3 rule from
-   [`second-runtime-candidate-selection.md`](second-runtime-candidate-selection.md#stable-identity--level-3-checklist)
+   [`second-runtime-candidate-selection.md`](second-runtime-candidate-selection.md#stable-identity-level-3-checklist)
    (runtime-generated, binding-intended, run-window unique). Cross-runtime
    v0 must explicitly decide how to compare these different identity
    sources — that is part of the central open question recorded below, not

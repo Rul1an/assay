@@ -305,7 +305,7 @@ Plaats: `crates/assay-core/benches/` (store) en evt. `crates/assay-cli/benches/`
 
 ## Resultaten (voorbeeld run)
 
-**Status:** File-backed WAL-run, concurrency-matrix, store_metrics, phases, wal_checkpoint en BEGIN IMMEDIATE zijn geïmplementeerd en in run.json beschikbaar. Wat er **nu nog écht open** staat, staat in de sectie [Wat is nú écht open](#wat-is-nú-écht-open) onderaan dit document.
+**Status:** File-backed WAL-run, concurrency-matrix, store_metrics, phases, wal_checkpoint en BEGIN IMMEDIATE zijn geïmplementeerd en in run.json beschikbaar. Wat er **nu nog écht open** staat, staat in de sectie [Wat is nú écht open](#wat-is-nu-echt-open) onderaan dit document.
 
 Uitgevoerd met `./scripts/perf_assess.sh` (van repo root, na `cargo build`). Het script bevat nu:
 

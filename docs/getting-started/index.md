@@ -9,7 +9,7 @@ For the reproducible release contract, use the [release-pinned agent golden path
 This guide covers:
 
 1. [**Installation**](installation.md) — Install the Assay CLI
-2. [**Quick Start**](quickstart.md) — Import a trace and run your first test
+2. [**Quick Start**](quickstart.md) — Validate a built-in sample, then try a real MCP server
 3. [**Your First Test**](first-test.md) — Write a custom policy from scratch
 4. [**CI Integration**](ci-integration.md) — Add Assay to GitHub Actions / GitLab CI
 5. [**Operator Proof Flow**](../guides/operator-proof-flow.md) — See trace ingest, shipped control-evidence linting, and proof-kit verification as one flow
@@ -18,13 +18,10 @@ This guide covers:
 
 ## Prerequisites
 
-- **Rust 1.98** for repository development. For Cargo installs, see the
-  [Rust requirements for your release](../reference/rust-support.md).
-- CPython 3.12, 3.13, and 3.14 on macOS x86_64/arm64 and Linux x86_64; other interpreters and platforms are not claimed.
-- For the import example below: an Inspector session saved as `session.json` and an `eval.yaml` configured for that trace
-- For a self-contained local mock exercise, use [Your First Test](first-test.md); it does not need an Inspector export
-
----
+- For the [sample trace](quickstart.md), install the CLI and use an empty writable directory.
+- For a Cargo build, check the [Rust requirements](../reference/rust-support.md).
+- Python is needed for the [Python SDK](python-quickstart.md) and the model-free Filesystem replay. The latter also needs Node.js 24 and npm.
+- For the import below, supply an Inspector session saved as `session.json` and an `eval.yaml` configured for that trace.
 
 ## Import an Existing Session
 

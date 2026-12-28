@@ -30,7 +30,9 @@ jobs:
       - uses: Rul1an/assay-action@v3
 ```
 
-Copy, paste, done. The action auto-discovers evidence bundles and reports findings to the Security tab.
+The example expects bundles in the checkout. By default an empty search can pass
+without verifying anything. To require a bundle, use the step below. SARIF
+upload requires code scanning and permission to write security events.
 
 ---
 
@@ -38,13 +40,15 @@ Copy, paste, done. The action auto-discovers evidence bundles and reports findin
 
 ```yaml
 - uses: Rul1an/assay-action@v3
+  with:
+    evidence_mode: required
 ```
 
-Zero config. Discovers evidence bundles, verifies integrity, uploads SARIF.
+Use this after checkout and bundle creation or download.
 
 ## What It Does
 
-1. **Discovers** evidence bundles in your repo (`.assay/evidence/*.tar.gz`)
+1. **Discovers** bundles recursively under `.assay/evidence/` and `evidence/` by default
 2. **Verifies** bundle integrity (content-addressed IDs)
 3. **Lints** for security issues with optional compliance packs
 4. **Reports** to GitHub Security tab + PR comments
@@ -87,10 +91,11 @@ jobs:
 
 ## Inputs
 
-### Core Inputs (v2.0)
+### Core inputs
 
 | Input | Default | Description |
 |-------|---------|-------------|
+| `evidence_mode` | `optional` | Set to `required` to fail when no bundle is found. |
 | `bundles` | Auto-detect | Glob pattern for evidence bundles. Omit for recursive default discovery (`find` under the evidence roots). An explicit value uses Bash `compgen -G` without `globstar`, so `**` is not arbitrary recursion (typically one intermediate directory level; top-level bundles can be missed). |
 | `fail_on` | `error` | Fail threshold: `error`, `warn`, `info`, `none` |
 | `sarif` | `true` | Upload to GitHub Security tab. Action v3.5.0 and later upload the findings of every reviewed bundle as one analysis under the `category` input (default `assay-<workflow>-<job>-<os>`), and the findings of `pack` rules as a second analysis under `<category>/pack`, also when `fail_on` fails the job. Earlier versions uploaded the first bundle only, under a category that changed with every run |
