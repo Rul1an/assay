@@ -1,4 +1,5 @@
 use super::super::super::identity::ToolIdentity;
+use super::super::response::{PIN_DEFINITION_MISMATCH, PIN_LABEL_MISMATCH};
 use super::super::{McpPolicy, PolicyDecision, PolicyState, ToolObservation, UnconstrainedMode};
 use super::diagnostics::format_deny_contract;
 use serde_json::{json, Value};
@@ -16,12 +17,11 @@ pub(in crate::mcp::policy) fn tool_drift_decision(
     }
 
     let (diagnostic, explanation) = if pinned.server_id != runtime.server_id {
-        let hint = "Server identity differs from the pin. Check --label against server_id before changing the pin";
-        (hint, hint)
+        (PIN_LABEL_MISMATCH, PIN_LABEL_MISMATCH)
     } else {
         (
             "identity drifted from pinned version",
-            "Tool metadata or schema has changed without policy update",
+            PIN_DEFINITION_MISMATCH,
         )
     };
     Some(PolicyDecision::Deny {
