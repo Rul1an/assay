@@ -126,7 +126,7 @@ SDK's published constraints.
 ## Expected SDK Event Shape
 
 The fixture must emit normalized SDK events conforming to
-[`assay.runner.sdk_event.v0`](artifacts-v0.md#sdk-events) and to the
+`assay.runner.sdk_event.v0` and to the
 [SDK Fixture Contract in `fixtures-v0.md`](fixtures-v0.md#sdk-fixture-contract).
 
 Mapping from Gemini's function-calling flow to v0 SDK events:

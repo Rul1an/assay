@@ -14,15 +14,14 @@
 
 ```bash
 # First-time setup
-assay init                    # Generate eval.yaml + policy.yaml
-assay init --ci               # Also generate GitHub workflow
+assay init --hello-trace      # In an empty directory, create a sample trace and config
 
-# Validate traces
-assay validate --config eval.yaml --trace-file traces.jsonl
-assay run --config eval.yaml --trace-file traces.jsonl
+# Validate the sample trace
+assay validate --config eval.yaml --trace-file traces/hello.jsonl
+assay run --config eval.yaml --trace-file traces/hello.jsonl
 
 # CI gate (strict mode)
-assay ci --config eval.yaml --trace-file traces.jsonl
+assay ci --strict --config eval.yaml --trace-file traces/hello.jsonl
 
 # Trust compiler artifacts
 assay evidence verify bundle.tar.gz
@@ -52,7 +51,7 @@ exit zero with unavailable capabilities; MCP request errors are not process exit
 | 1 | TEST_FAILURE | `E_TEST_FAILED`, `E_POLICY_VIOLATION`, `E_JUDGE_UNCERTAIN` | Test or policy failure; judge abstain → E_JUDGE_UNCERTAIN |
 | 2 | CONFIG_ERROR | `E_CFG_PARSE`, `E_TRACE_NOT_FOUND`, `E_MISSING_CONFIG` | Config or input error |
 | 3 | INFRA_ERROR | `E_JUDGE_UNAVAILABLE`, `E_RATE_LIMIT`, `E_TIMEOUT` | Infrastructure issue |
-| 4 | WOULD_BLOCK | (sandbox/policy) | Execution would be blocked |
+| 4 | Enforcement unavailable | See [exit codes](../reference/cli/index.md#exit-codes) | Requested sandbox network or monitor kernel enforcement could not be applied |
 
 **Migration note**: Use `--exit-codes=v2` (default) or `--exit-codes=v1` for legacy behavior.
 
@@ -175,10 +174,8 @@ blocklist:
 
 ## Trace Format
 
-```jsonl
-{"tool": "filesystem_read", "args": {"path": "/tmp/file.txt"}, "result": "contents..."}
-{"tool": "http_request", "args": {"url": "https://api.example.com"}, "result": {"status": 200}}
-```
+Use the [complete episode example](../concepts/traces.md#trace-format) for
+CLI replay. The compact tool dictionaries below are inputs to SDK methods.
 
 ## Python SDK Quick Start
 
@@ -211,16 +208,10 @@ print(f"Coverage: {report['overall_coverage_pct']}%")
 
 ## MCP Server Quick Start
 
-```bash
-# Start MCP proxy with policy enforcement
-assay mcp wrap \
-  --policy policy.yaml \
-  --decision-log decisions.jsonl \
-  --event-source "assay://myapp"
-
-# Dry-run mode (log but don't block)
-assay mcp wrap --policy policy.yaml --dry-run
-```
+`assay mcp wrap` requires a server command after `--`. Follow the
+[Filesystem recipe](../guides/editor-mcp-recipe.md#try-the-filesystem-server-with-claude-code)
+for a working command, policy and decision log. Keep enforcement enabled
+when testing a denied write. A dry run can forward the call.
 
 ## Evidence Commands
 

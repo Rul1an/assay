@@ -67,6 +67,9 @@ theme:
   icon:
     repo: fontawesome/brands/github
 
+hooks:
+  - docs/.hooks/publication.py
+
 plugins:
   - search:
       separator: '[\s\-,:!=\[\]()"/]+|(?!\b)(?=[A-Z][a-z])|\.(?!\d)|&[lg]t;'
@@ -117,12 +120,10 @@ markdown_extensions:
 
 validation:
   links:
-    # Many architecture/archive notes intentionally link to repo-root source,
-    # scripts, fixtures, and historical files outside the generated docs site.
-    # The dedicated docs link-check workflow validates changed Markdown links
-    # against the repository filesystem; this setting lets the public site build
-    # run in strict mode without treating those repo-crosslinks as site pages.
-    not_found: ignore
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
 
 extra:
   social:

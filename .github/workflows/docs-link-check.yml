@@ -30,6 +30,9 @@ jobs:
       - name: Build docs strictly
         run: mkdocs build --strict
 
+      - name: Check published URLs and historical pages
+        run: python3 docs/.hooks/check_publication.py
+
   local-links:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -45,9 +48,9 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             base="${{ github.event.pull_request.base.sha }}"
             head="${{ github.sha }}"
-            files=$(git diff --name-only "$base" "$head" -- 'docs/**/*.md' || true)
+            files=$(git diff --name-only "$base" "$head" -- 'docs/*.md')
           else
-            files=$(git diff --name-only HEAD~1 HEAD -- 'docs/**/*.md' || true)
+            files=$(git diff --name-only HEAD~1 HEAD -- 'docs/*.md')
           fi
 
           if [ -z "$files" ]; then

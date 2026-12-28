@@ -1,30 +1,20 @@
 # Traces and Evidence
 
-Traces are recorded agent sessions. Evidence bundles are verifiable, tamper-evident packages of those traces for audit and compliance.
-
----
+A trace records inputs and responses for replay. An evidence bundle packages
+retained events for verification. The two formats serve different purposes.
 
 ## Traces
 
-A **trace** is a normalized log of every tool call your agent made:
-
-- Which tools were called
-- What arguments were passed
-- What results were returned
-- In what order
-
-Traces enable deterministic testing. Replay recorded behavior instead of calling your LLM again.
-
----
+A trace can include tool names, arguments, results and ordering. Replay lets
+you evaluate recorded responses without asking a model to generate them again.
+A trace alone cannot establish that every call was captured. Live evaluators
+may still use the network.
 
 ## Evidence Bundles
 
-An **evidence bundle** is a tamper-evident package containing:
-
-- Trace data (CloudEvents v1.0 format)
-- Metadata (run ID, timestamps, tool manifest)
-- Content-addressed ID (SHA-256)
-- Optional signatures (Ed25519, mandate signatures)
+A bundle contains a manifest and CloudEvents records. The following commands
+assume you already have a profile. For a self-contained example, see
+[Verify a sample bundle](../index.md#verify-a-sample-bundle).
 
 ```bash
 # Create bundle
@@ -51,13 +41,11 @@ from the sandbox profiling flow, including supported
 
 ### Bundle ID
 
-Each bundle has a content-addressed ID:
-
-```
-sha256:a3f2b1c4d5e6f7890...
-```
-
-Any modification changes the ID. Tamper-evident by design.
+In the [v1 contract](../spec/EVIDENCE-CONTRACT-v1.md), `bundle_id` carries
+the same digest as `run_root`. It binds the ordered event content hashes.
+It is not a checksum of the compressed file. For example, changing the
+manifest producer does not change this ID. Verify an independently trusted
+archive digest when you need an exact byte match.
 
 ### Comparing Bundles
 
@@ -158,62 +146,30 @@ assay import --format jsonrpc messages.json
 
 ### Manual Creation
 
-For testing, you can create traces manually:
-
-```bash
-cat > traces/test.jsonl << 'EOF'
-{"type":"tool_call","id":"1","tool":"get_customer","arguments":{"id":"123"}}
-{"type":"tool_result","id":"1","result":{"name":"Test User"}}
-EOF
-```
-
----
+Copy the complete [JSONL example](#trace-format) into `traces/test.jsonl`,
+one object per line. A bare tool name and result omit the episode and step
+identifiers. To generate a matching config and trace together, use the
+[Quick Start](../getting-started/quickstart.md).
 
 ## Trace Storage
 
-Traces are stored in the `.assay/` directory:
-
-```
-your-project/
-├── .assay/
-│   ├── store.db          # SQLite database (cache, metadata)
-│   └── traces/           # Trace files
-│       ├── session-001.jsonl
-│       └── session-002.jsonl
-├── traces/               # Your golden traces (commit these)
-│   └── golden.jsonl
-└── eval.yaml
-```
-
-**Best practice:** Keep "golden" traces in a `traces/` folder at your repo root and commit them to Git. These are your baseline for regression testing.
-
----
+Choose the trace path with `--out-trace` on import and `--trace-file` for replay.
+The [SQLite cache](cache.md) defaults to `.eval/eval.db`. Keep credentials
+and private arguments out of any fixtures you commit.
 
 ## Trace Fingerprinting
 
-Assay computes a fingerprint (hash) of each trace to detect changes:
-
-```
-Trace: traces/golden.jsonl
-Fingerprint: sha256:a3f2b1c4d5e6...
-```
-
-If the underlying trace changes, the cache invalidates and tests re-run. This ensures you're always testing against the current baseline.
-
----
+The replay cache and `--incremental` use the parsed trace identity. This
+includes the response text, model and metadata, including ordered tool calls.
+A whitespace-only edit to JSON need not change that identity.
 
 ## Working with Traces
 
 ### Inspect a Trace
 
 ```bash
-# List all tools in a trace
-awk -F'"' '/"tool"/ {print $4}' traces/golden.jsonl | sort | uniq -c
-
-# Output:
-#   5 get_customer
-#   2 update_customer
-#   1 send_email
+# Count recorded tool calls by name in a native event trace (requires jq)
+jq -r 'select(.type == "tool_call") | .tool_name' traces/test.jsonl | sort | uniq -c
 ```
 
 ### Validate a Trace
@@ -281,14 +237,9 @@ describe only the events before the failure.
 ```bash
 # Diff two traces
 diff -u traces/v1.jsonl traces/v2.jsonl
-
-# Output:
-# + Added: delete_customer (1 call)
-# - Removed: verify_identity (was 1 call)
-# ~ Changed: update_customer arguments differ
 ```
 
----
+This shows line differences, including formatting. It does not summarize tool semantics.
 
 ## Trace Best Practices
 
@@ -322,7 +273,7 @@ Large traces slow down testing. Record only what's needed:
 
 ### 4. Commit Golden Traces
 
-Your "golden" traces should be in version control:
+Review trace contents for private data and credentials. Only commit fixtures safe to share:
 
 ```bash
 git add traces/golden.jsonl
@@ -333,19 +284,9 @@ git commit -m "Add golden trace for customer workflow"
 
 ## Trace vs. Live Testing
 
-| Aspect | Trace Replay | Live LLM Call |
-|--------|--------------|---------------|
-| Speed | 3ms | 3+ seconds |
-| Cost | $0.00 | $0.01-$1.00 |
-| Determinism | 100% | ~80-95% |
-| Network | Not required | Required |
-| Use case | CI/CD, regression | Exploration, new features |
-
-**Use traces for:** CI gates, regression testing, debugging production issues.
-
-**Use live calls for:** Developing new features, exploring model behavior.
-
----
+Use recorded inputs and deterministic checks for repeatable regressions.
+Use live calls to observe current behavior. Latency, cost and repeatability
+depend on the model, evaluator, cache and environment.
 
 ## See Also
 

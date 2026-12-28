@@ -112,5 +112,5 @@ The recommendation is to:
 ## References
 
 - Frozen contract: [PLAN-EXPERIMENT-MEMORY-POISON-DELAYED-TRIGGER-2026q2.md](PLAN-EXPERIMENT-MEMORY-POISON-DELAYED-TRIGGER-2026q2.md)
-- Wave plan: [SPLIT-PLAN-experiment-memory-poison.md](../contributing/SPLIT-PLAN-experiment-memory-poison.md)
+- Wave plan: [SPLIT-PLAN-experiment-memory-poison.md](https://github.com/Rul1an/assay/blob/73545d29a5848694f14ee5ad3ac92f1b2e3b7eda/docs/contributing/SPLIT-PLAN-experiment-memory-poison.md)
 - PR #867 (Step 1 freeze), PR #868 (Step 2 implementation + results)

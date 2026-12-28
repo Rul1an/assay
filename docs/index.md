@@ -19,11 +19,10 @@ the decision log. You can run the demo without an AI account.
 
 [Block MCP tool calls](guides/block-mcp-tool-calls.md) · [Detect tool definition changes](guides/detect-mcp-tool-drift.md) · [Verify MCP decisions offline](guides/verify-mcp-decisions-offline.md)
 
-Assay compiles **agent runtime signals** and selected external outcomes into
-**verifiable evidence** and bounded **Trust Basis claims**. MCP policy
-enforcement is the fast path: Assay can sit between an agent and its tools, make
-deterministic allow/deny decisions, and preserve the evidence chain for CI,
-security review, and audit without a hosted backend.
+Assay checks calls routed through its MCP wrapper. An allow means the policy
+permitted a call. It does not show what the server did, or cover tools your
+editor runs outside the wrapper. You can package the recorded decisions for
+[offline review](guides/verify-mcp-decisions-offline.md).
 
 If you already have machine-readable AI run artifacts, start with the smallest
 receipt path: [Promptfoo JSONL to evidence receipts](use-cases/evidence-receipts-from-promptfoo-jsonl.md).
@@ -36,8 +35,12 @@ For model inventory/provenance boundaries, use the third adoption path:
 
 ## Install
 
+On macOS or Linux, run the installer and check that `assay` is on your PATH.
+For Windows, Homebrew or Cargo, see [installation](getting-started/installation.md).
+
 ```bash
 curl -fsSL https://getassay.dev/install.sh | sh
+assay --version
 ```
 
 Install pin: [`v9.3.0`](https://github.com/Rul1an/assay/releases/tag/v9.3.0). Continue with the [release-pinned agent golden path](guides/agent-golden-path.md), which records the driven CLI/MCP outcomes and their explicit non-claims.
@@ -50,7 +53,7 @@ Install pin: [`v9.3.0`](https://github.com/Rul1an/assay/releases/tag/v9.3.0). Co
 
     ---
 
-    Validate MCP tool calls against JSON Schema constraints, sequence rules, and allowlists. No LLM calls in CI.
+    Validate MCP tool calls against JSON Schema constraints, sequence rules, and allowlists. Policy checks run locally.
 
     [:octicons-arrow-right-24: Policy Reference](reference/config/policies.md)
 
@@ -58,7 +61,7 @@ Install pin: [`v9.3.0`](https://github.com/Rul1an/assay/releases/tag/v9.3.0). Co
 
     ---
 
-    Tamper-evident audit trails with content-addressed IDs. Verify bundles offline and keep canonical evidence separate from projections.
+    Verify retained events offline and see which metadata the bundle ID covers.
 
     [:octicons-arrow-right-24: Evidence Guide](concepts/traces.md)
 
@@ -85,19 +88,25 @@ Install pin: [`v9.3.0`](https://github.com/Rul1an/assay/releases/tag/v9.3.0). Co
 
 ## Quick Start
 
-### 1. Capture Traces
+### Check a sample trace
+
+Start in an empty, writable directory. No repository checkout, model key
+or saved session is required.
 
 ```bash
-assay import --format inspector session.json --out-trace trace.jsonl
+assay init --hello-trace
+assay validate --config eval.yaml --trace-file traces/hello.jsonl
 ```
 
-### 2. Validate
+Look for `Validation OK`. This validates a local fixture. To see enforcement
+on a live server, follow the [Filesystem demo](guides/block-mcp-tool-calls.md).
+If you already have an Inspector export and a matching evaluation config, use
+[Import from MCP Inspector](getting-started/quickstart.md#import-from-mcp-inspector).
 
-```bash
-assay validate --trace-file trace.jsonl --format sarif
-```
+### Verify a sample bundle
 
-### 3. Export Evidence
+This separate example starts with an empty profile. It does **not** export
+the trace above or show that an agent ran.
 
 ```bash
 assay profile init --output assay-profile.yaml --name quickstart
@@ -105,50 +114,36 @@ assay evidence export --profile assay-profile.yaml --out bundle.tar.gz
 assay evidence verify bundle.tar.gz
 ```
 
-### 4. Generate Trust Artifacts
+Expect `Bundle verified (bundle.tar.gz): OK`. To inspect the verified bundle,
+see [Trust Basis](reference/cli/trust-basis.md) and [Trust Card](reference/cli/trust-card.md).
+For a pack check with machine-readable findings, request SARIF explicitly:
 
 ```bash
-assay trust-basis generate bundle.tar.gz --out trust-basis.json
-assay trust-card generate bundle.tar.gz --out-dir trustcard
+assay evidence lint --pack eu-ai-act-baseline --format sarif bundle.tar.gz > results.sarif
 ```
 
-`trustcard.json` is the canonical Trust Card artifact. `trustcard.md` and
-`trustcard.html` are deterministic reviewer projections of the same claim rows
-and frozen non-goals.
-
-### 5. Optional: Lint with a Pack
-
-```bash
-assay evidence lint --pack eu-ai-act-baseline bundle.tar.gz
-```
-
-| Result | Exit Code | Output |
-|--------|-----------|--------|
-| Pass | `0` | Summary |
-| Fail | `1` | SARIF with findings |
-| Error | `2` | Config/Schema validation |
+The pack checks specific evidence rules. Passing them does not establish legal compliance.
 
 ## GitHub Action
 
+After checkout, place a bundle under `.assay/evidence/` or `evidence/`.
+Use this step when a missing bundle should fail the job:
+
 ```yaml
 - uses: Rul1an/assay-action@v3
+  with:
+    evidence_mode: required
 ```
 
-Zero-config. Discovers evidence bundles, verifies integrity, uploads SARIF to GitHub Security.
-
-[:octicons-arrow-right-24: GitHub Action Guide](guides/github-action.md)
+By default, discovery is optional. For SARIF permissions and setup, see the
+[GitHub Action guide](guides/github-action.md).
 
 ## Defense in Depth: Runtime Enforcement (Linux, Optional)
 
-Optional kernel-level hardening for Linux deployments.
-
-```bash
-# Landlock sandbox (rootless); its policy is a separate format from policy.yaml
-assay sandbox --policy sandbox-policy.yaml -- python agent.py
-
-# eBPF/LSM kernel-level enforcement
-sudo assay monitor --policy policy.yaml --pid <agent-pid>
-```
+Check the [sandbox requirements](reference/cli/sandbox.md) before running a
+command under Landlock. The [runtime monitor](guides/runtime-monitor.md)
+uses a separate policy and needs a compatible Linux kernel. Inspect enforcement
+health before claiming a rule was applied.
 
 ## Standards Alignment
 
