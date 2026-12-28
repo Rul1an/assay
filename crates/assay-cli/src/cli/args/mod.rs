@@ -44,6 +44,7 @@ pub use trust_card::*;
 #[command(
     name = "assay",
     version,
+    help_template = "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}",
     before_help = "Start here
   assay demo                            Create and check files in assay-demo/
   assay init --preset dev --hello-trace  Write a starter config and trace here
