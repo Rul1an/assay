@@ -147,6 +147,9 @@ server. A real server can act on a forwarded call.
 
 ## Try the Filesystem server with Claude Code
 
+[Preview the list-only policy](https://getassay.dev/playground/?example=list-new) without installing anything.
+The playground shows an argument check. The recipe below also pins the tool definition and records the wrapper’s decisions.
+
 Use a POSIX shell, Node.js 24 with npm and the
 [Assay 9.3.0 CLI](https://github.com/Rul1an/assay/releases/tag/v9.3.0) on
 `PATH`. For the interactive route, sign in to Claude Code. The model-free
