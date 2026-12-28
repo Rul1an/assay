@@ -4,7 +4,9 @@ use crate::mcp::audit::{AuditEvent, AuditLog};
 use crate::mcp::decision::{reason_codes, Decision, DecisionEmitter, ObligationOutcome};
 use crate::mcp::era::RequestMetadata;
 use crate::mcp::jsonrpc::{CallToolParams, JsonRpcRequest};
-use crate::mcp::policy::{make_wrap_deny_response, PolicyDecision, PolicyMatchMetadata};
+use crate::mcp::policy::{
+    make_wrap_deny_response, wrap_denial_text, PolicyDecision, PolicyMatchMetadata,
+};
 use crate::mcp::tool_definition::ToolDefinitionBinding;
 use std::{io, sync::Arc};
 
@@ -178,7 +180,7 @@ where
     let id = ctx.req.id.clone().unwrap_or(serde_json::Value::Null);
     let response_json = make_wrap_deny_response(
         id,
-        "Content blocked by policy",
+        &wrap_denial_text(&code, &contract),
         contract,
         ctx.request_metadata.requires_result_type(),
         ctx.has_output_schema,
@@ -325,6 +327,45 @@ mod tests {
     }
 
     #[test]
+    fn denial_text_does_not_echo_diagnostics_or_guess_redacted_drift() {
+        for (code, expected) in [
+            (
+                "E_ARG_SCHEMA",
+                "Content blocked by policy: E_ARG_SCHEMA. Arguments do not match the policy schema.",
+            ),
+            (
+                "E_TOOL_DRIFT",
+                "Content blocked by policy: E_TOOL_DRIFT. Tool identity differs from the pin.",
+            ),
+            ("unknown-private-code", "Content blocked by policy"),
+        ] {
+            with_branch_context(false, |context, _, response| {
+                let mut contract = json!({"status": "deny", "error_code": code});
+                if code != "E_TOOL_DRIFT" {
+                    contract["violations"] = json!([{"path": "/private-key", "message": "private-value"}]);
+                }
+                handle_policy_decision(
+                    PolicyDecision::Deny {
+                        tool: "private-name".into(),
+                        code: code.into(),
+                        reason: "private-detail --label".into(),
+                        contract: contract.clone(),
+                    },
+                    context,
+                    |line| {
+                        response.push_str(line);
+                        Ok(())
+                    },
+                )?;
+                let reply: serde_json::Value = serde_json::from_str(response)?;
+                assert_eq!(reply["result"]["structuredContent"], contract);
+                assert_eq!(reply["result"]["content"][0]["text"], expected);
+                Ok(())
+            }).unwrap();
+        }
+    }
+
+    #[test]
     fn proxy_contract_client_branch_deny_emits_deny_and_blocks() {
         with_branch_context(false, |context, emitter, deny_response| {
             let outcome = handle_policy_decision(
@@ -342,7 +383,11 @@ mod tests {
             )?;
 
             assert_eq!(outcome, BranchOutcome::Blocked);
-            assert!(deny_response.contains("Content blocked by policy"));
+            let reply: serde_json::Value = serde_json::from_str(deny_response)?;
+            assert_eq!(
+                reply["result"]["content"][0]["text"],
+                "Content blocked by policy: E_TOOL_DENIED. Tool is explicitly denied."
+            );
             let events = emitter.events();
             assert_eq!(events.len(), 1);
             assert_eq!(events[0].data.decision, Decision::Deny);

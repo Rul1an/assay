@@ -27,6 +27,14 @@ The engine returns one of:
 ## Deny response structure
 
 For a policy denial from `assay mcp wrap`, check `result.isError` first.
+Clients that show only `result.content` get a short explanation for known
+denials, for example `Content blocked by policy: E_TOOL_NOT_ALLOWED. Tool is not in the allowlist.`
+The wrapper uses fixed text here so it does not repeat arguments or schema
+errors that may quote them. When redaction removes the cause of pin drift,
+the message says only that the identity differs. Use the structured contract
+for automation. Its error code can differ from the decision log's reason
+code (for example, `E_TOOL_DRIFT` and `P_TOOL_DRIFT`).
+
 Since Assay 9.3.0, if the wrapper has observed an `outputSchema` for the
 tool, it puts the denial contract in `result._meta["dev.assay/denial"]`.
 This keeps the client from validating a policy denial as tool output.
