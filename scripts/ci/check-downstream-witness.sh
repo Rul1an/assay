@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Type-check the #3176 downstream witness against this tree's assay-core.
-#
-# The witness depends on jsonschema 0.55.1 directly and passes and receives jsonschema::Validator
-# through assay-core's public API (policy_engine::evaluate_schema and
-# McpPolicy::try_compile_all_schemas). If assay-core's jsonschema moves to an incompatible 0.x
-# minor, the witness stops type-checking with E0308: the downstream break this guards.
+# Type-check one external consumer against this tree. Its dependency requirement
+# represents a public API contract, independent of the current Assay dependency.
 #
 # The checked-in fixture is never modified. Each run copies it into a run-owned directory, resolves
 # a lockfile there, and keeps the resolution, duplicate report and check log on success and on
@@ -13,18 +9,27 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-fixture="$ROOT/tests/downstream/jsonschema-public-type"
-fixture_path_line='assay-core = { path = "../../../crates/assay-core" }'
-# The published public type this witness holds assay-core to. A change here is a compatibility
-# decision (#3176), not a dependency update; moving the fixture pin alone fails below.
-expected_pin='jsonschema = { version = "=0.55.1", default-features = false }'
+dependency="${1:-}"
+case "$dependency" in
+  jsonschema)
+    crate=assay-core
+    expected_pin='jsonschema = { version = "=0.55.1", default-features = false }'
+    ;;
+  jsonwebtoken)
+    crate=assay-mcp-server
+    expected_pin='jsonwebtoken = { version = "11", default-features = false }'
+    ;;
+  *) echo "usage: $0 jsonschema|jsonwebtoken" >&2; exit 2 ;;
+esac
+fixture="$ROOT/tests/downstream/$dependency-public-type"
+fixture_path_line="$crate = { path = \"../../../crates/$crate\" }"
 
 grep -qxF -- "$expected_pin" "$fixture/Cargo.toml" || {
-  echo "fixture no longer pins the published jsonschema type: expected '$expected_pin'" >&2
+  echo "fixture no longer pins the published $dependency type: expected '$expected_pin'" >&2
   exit 2
 }
 grep -qxF -- "$fixture_path_line" "$fixture/Cargo.toml" || {
-  echo "fixture assay-core path line changed; expected '$fixture_path_line'" >&2
+  echo "fixture $crate path line changed; expected '$fixture_path_line'" >&2
   exit 2
 }
 
@@ -39,13 +44,13 @@ mkdir -p "$run_dir/witness/src"
 cp "$fixture/src/main.rs" "$run_dir/witness/src/main.rs"
 while IFS= read -r line; do
   if [ "$line" = "$fixture_path_line" ]; then
-    printf 'assay-core = { path = "%s" }\n' "$ROOT/crates/assay-core"
+    printf '%s = { path = "%s" }\n' "$crate" "$ROOT/crates/$crate"
   else
     printf '%s\n' "$line"
   fi
 done < "$fixture/Cargo.toml" > "$run_dir/witness/Cargo.toml"
 
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target/downstream-jsonschema-witness}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target/downstream-witness}"
 cd "$run_dir/witness"
 
 # Deliberate resolution, retained, then a locked check against exactly what was resolved.
@@ -61,7 +66,7 @@ fi
 set -e
 
 printf 'resolve_exit=%s\ncheck_exit=%s\n' "$resolve_status" "$check_status" >"$run_dir/status"
-echo "downstream jsonschema witness: resolve_exit=$resolve_status check_exit=$check_status (retained in $run_dir)"
+echo "downstream $dependency witness: resolve_exit=$resolve_status check_exit=$check_status (retained in $run_dir)"
 if [ "$resolve_status" -ne 0 ]; then
   tail -n 40 "$run_dir/resolve.log" >&2
   exit "$resolve_status"

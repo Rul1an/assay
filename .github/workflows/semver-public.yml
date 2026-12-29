@@ -108,9 +108,9 @@ jobs:
             global_changed=false
           fi
 
-          # The gate's own definition, its wiring self-test and the downstream witness (#3176) run
+          # The gate's own definition, its wiring self-test and both downstream witnesses run
           # the gate: an edit to any of them must not skip the job that would notice it.
-          if grep -Eq '^(\.github/workflows/semver-public\.yml|scripts/ci/test-semver-gate\.sh|scripts/ci/check-downstream-jsonschema-witness\.sh|tests/downstream/jsonschema-public-type/)' "$changed_file"; then
+          if grep -Eq '^(\.github/workflows/semver-public\.yml|scripts/ci/test-semver-gate\.sh|scripts/ci/check-downstream-witness\.sh|tests/downstream/)' "$changed_file"; then
             semver_gate_changed=true
           else
             semver_gate_changed=false
@@ -318,7 +318,10 @@ jobs:
       # Why the tool did not report it was not established. This step type-checks that crate against
       # this tree's assay-core.
       - name: Downstream public-dependency witness (jsonschema)
-        run: bash scripts/ci/check-downstream-jsonschema-witness.sh
+        run: bash scripts/ci/check-downstream-witness.sh jsonschema
+      # JwksProvider::get_key exposes the consumer's DecodingKey type in 9.x (#3782).
+      - name: Downstream public-dependency witness (jsonwebtoken)
+        run: bash scripts/ci/check-downstream-witness.sh jsonwebtoken
 
   conclude:
     name: Conclude semver checks
