@@ -103,14 +103,14 @@ fn read_promptfoo_jsonl_events(
     ));
     let mut hasher = Sha256::new();
     let mut events = Vec::new();
-    let mut line = String::new();
+    let mut bytes = Vec::new();
 
     for line_number in 1_usize.. {
-        line.clear();
+        bytes.clear();
         let n = reader
             .by_ref()
             .take(limits.max_line_bytes as u64 + 1)
-            .read_line(&mut line)
+            .read_until(b'\n', &mut bytes)
             .with_context(|| format!("failed to read line {line_number}"))?;
         if n == 0 {
             break;
@@ -118,12 +118,14 @@ fn read_promptfoo_jsonl_events(
         if n > limits.max_line_bytes {
             bail!("line {line_number} exceeds {} bytes", limits.max_line_bytes);
         }
-        // Hash before skipping whitespace. read_line preserves LF, CRLF and a missing final LF.
-        hasher.update(line.as_bytes());
+        // Check the byte limit before decoding. The extra byte can split a UTF-8 character.
+        hasher.update(&bytes);
+        let line = std::str::from_utf8(&bytes)
+            .with_context(|| format!("failed to read line {line_number}"))?;
         if line.trim().is_empty() {
             continue;
         }
-        let row: Value = serde_json::from_str(&line)
+        let row: Value = serde_json::from_str(line)
             .with_context(|| format!("invalid JSONL object at line {line_number}"))?;
         let components = row
             .pointer("/gradingResult/componentResults")

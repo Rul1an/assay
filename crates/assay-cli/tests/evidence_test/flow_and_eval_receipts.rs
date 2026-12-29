@@ -285,10 +285,15 @@ fn promptfoo_rejects_an_oversized_line_instead_of_importing_a_prefix() {
     fs::write(&input, &padded).unwrap();
     command.assert().success();
     fs::remove_file(&bundle).unwrap();
-    fs::write(&input, format!("{row}\n{padded}\n")).unwrap();
-    command
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("line 2 exceeds"));
-    assert!(!bundle.exists());
+    // The limit + 1 probe can end halfway through an otherwise valid UTF-8 character.
+    let prefix = r#"{"note":""#;
+    let split = format!(r#"{}{}é"}}"#, " ".repeat(limit - prefix.len()), prefix);
+    for oversized in [format!("{padded}\n"), split] {
+        fs::write(&input, format!("{row}\n{oversized}")).unwrap();
+        command
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("line 2 exceeds"));
+        assert!(!bundle.exists());
+    }
 }
