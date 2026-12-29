@@ -181,6 +181,10 @@ Recommended defaults for security-sensitive tools:
 
 If a call violates the schema, Assay denies it with `E_ARG_SCHEMA`.
 
+[Try a path constraint in the MCP policy playground](https://getassay.dev/playground/?example=scope-note).
+Compare writes to `note.txt` and `new.txt`. The schema matches the exact argument string.
+It does not resolve filesystem paths or prevent overwriting `new.txt`.
+
 ## Shared Definitions With `$defs`
 
 Assay supports local shared definitions via `$defs`.
