@@ -835,7 +835,8 @@ differ. Compared with `00`, draft `01`:
 - accepts `catalogue_digest_algorithm` and `withheld_digest_algorithm`, which
   `00` refuses as unknown members. Their value can be any string and is not
   checked;
-- accepts a count written with a zero fraction, such as `6.0`.
+- accepts a count written with a zero fraction, such as `6.0`. Numbers are read
+  as 64-bit floats first, so a fraction too small for one is lost.
 
 Incident packages always use draft `00`.
 

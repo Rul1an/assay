@@ -99,7 +99,7 @@ impl Cap1Draft {
 /// What a conforming document says about itself, and the draft it conforms to.
 ///
 /// This is not a [`Cap1Document`], so it cannot be handed to the relying-party gate. That gate
-/// reads a document under -00; draft -01 says a withheld digest covers a secret value as well.
+/// reads a document under -00; draft -01 defines a withheld digest over a secret value followed by the bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Cap1Conformance {

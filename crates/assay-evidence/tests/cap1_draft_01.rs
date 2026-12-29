@@ -294,4 +294,31 @@ fn counts_are_accepted_up_to_the_exact_integer_bound() {
         d["strata"][0]["examined"] = json!(9_007_199_254_740_989_u64);
     });
     assert_eq!(outcome(&at_bound, Cap1Draft::Draft01), "accept");
+
+    // The float spelling is held to the same bounds before it is converted.
+    let text = String::from_utf8(at_bound).expect("UTF-8");
+    let bound = r#""eligible":9007199254740991"#;
+    assert!(text.contains(bound));
+    for (count, accepted) in [
+        ("9007199254740991.0", true),
+        ("9007199254740992.0", false),
+        ("1e400", false),
+        ("-1.0", false),
+    ] {
+        let doc = text.replace(bound, &format!(r#""eligible":{count}"#));
+        let got = check(doc.as_bytes(), Cap1Draft::Draft01);
+        assert_eq!(got.is_ok(), accepted, "{count}: {got:?}");
+    }
+
+    let zero = |count: &str| {
+        format!(
+            r#"{{"profile":"cap/1","subject":{{"kind":"k","ref":"r"}},"strata":[{{"id":"a",
+            "population":"p","basis":{{"kind":"declared"}},"eligible":0,"examined":{count},
+            "unexamined":[]}}],"integrity":{{"complete":true,"statement":"s"}}}}"#
+        )
+    };
+    assert_eq!(
+        outcome(zero("-0.0").as_bytes(), Cap1Draft::Draft01),
+        "accept"
+    );
 }
