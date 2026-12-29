@@ -833,7 +833,9 @@ differ. Compared with `00`, draft `01`:
   non-empty `supports` entry (R8);
 - refuses a count above 9007199254740991;
 - accepts `catalogue_digest_algorithm` and `withheld_digest_algorithm`, which
-  `00` refuses as unknown members.
+  `00` refuses as unknown members. Their value can be any string and is not
+  checked;
+- accepts a count written with a zero fraction, such as `6.0`.
 
 Incident packages always use draft `00`.
 

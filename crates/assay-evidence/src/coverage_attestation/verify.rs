@@ -99,7 +99,7 @@ impl Cap1Draft {
 /// What a conforming document says about itself, and the draft it conforms to.
 ///
 /// This is not a [`Cap1Document`], so it cannot be handed to the relying-party gate. That gate
-/// reads a document under -00; draft -01 changes how a withheld digest is computed.
+/// reads a document under -00; draft -01 says a withheld digest covers a secret value as well.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Cap1Conformance {
@@ -309,7 +309,7 @@ fn check_document(
         });
     }
     if draft == Cap1Draft::Draft01 {
-        drop_digest_algorithm_names(&mut instance);
+        into_draft_00_shape(&mut instance);
     }
     let doc: Cap1Document = serde_json::from_value(instance).map_err(|_| Cap1Refusal::Schema {
         instance_path: String::new(),
@@ -320,14 +320,23 @@ fn check_document(
     Ok(doc)
 }
 
-/// Remove the two members draft -01 adds, after its schema has checked them.
+/// Bring a schema-valid draft -01 instance into the shape [`Cap1Document`] can hold.
 ///
-/// [`Cap1Document`] is the -00 shape and a public struct, so it has no field for them. No rule
-/// reads either name, and the document stays inside this module: [`Cap1Conformance`] does not
-/// carry the digests, so a digest cannot leave here without its algorithm.
-fn drop_digest_algorithm_names(instance: &mut Value) {
+/// That struct is the -00 shape and public, so it has no field for the two members -01 adds and
+/// reads only integer literals as counts. The digest-algorithm names are dropped: no rule reads
+/// them, and the document stays inside this module ([`Cap1Conformance`] does not carry the
+/// digests), so a digest cannot leave here without its algorithm. A count such as `6.0` becomes
+/// `6`: the schema has already accepted it as an integer within the exact range.
+fn into_draft_00_shape(instance: &mut Value) {
     let strata = instance.get_mut("strata").and_then(Value::as_array_mut);
     for stratum in strata.into_iter().flatten() {
+        for count in ["eligible", "examined"] {
+            if let Some(value) = stratum.get_mut(count) {
+                if let Some(whole) = value.as_f64().filter(|_| !value.is_u64()) {
+                    *value = Value::from(whole as u64);
+                }
+            }
+        }
         if let Some(basis) = stratum.get_mut("basis").and_then(Value::as_object_mut) {
             basis.remove("catalogue_digest_algorithm");
         }

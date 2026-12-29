@@ -146,11 +146,20 @@ fn the_table_names_every_vendored_vector_and_the_bytes_are_pinned() {
 
 #[test]
 fn each_draft_names_its_own_pinned_schema() {
-    for draft in [Cap1Draft::Draft00, Cap1Draft::Draft01] {
-        assert_eq!(
-            hex::encode(Sha256::digest(draft.schema_json().as_bytes())),
-            draft.schema_sha256()
-        );
+    // Literals, as the two NOTICE files state them: the constants cannot vouch for themselves.
+    for (draft, sha256) in [
+        (
+            Cap1Draft::Draft00,
+            "4453f216089543780bfecc4295cc4a61462fdc585b88d1e35b7d1aba79716b4a",
+        ),
+        (
+            Cap1Draft::Draft01,
+            "dee8c8b2d302cd1e535affde64f3b276f840d7d8211e3349c417457d25c71aa2",
+        ),
+    ] {
+        let digest = hex::encode(Sha256::digest(draft.schema_json().as_bytes()));
+        assert_eq!(digest, sha256);
+        assert_eq!(draft.schema_sha256(), sha256);
         assert!(!draft.schema_json().contains("$ref"));
     }
     assert_ne!(
@@ -218,13 +227,48 @@ fn r1_compares_unit_names_exactly_and_per_stratum() {
 }
 
 #[test]
-fn r7_accepts_unsupported_input_when_the_run_is_declared_incomplete() {
-    let doc = edited(|d| {
-        d["strata"][0]["unexamined"][0]["disposition"] = json!("unsupported_input");
-        d["integrity"]["complete"] = json!(false);
-        d["integrity"]["capped_to"] = json!("indeterminate");
-    });
-    assert_eq!(outcome(&doc, Cap1Draft::Draft01), "accept");
+fn r7_ties_unsupported_input_to_the_declared_completeness() {
+    let doc = |complete: bool| {
+        edited(|d| {
+            d["strata"][0]["unexamined"][0]["disposition"] = json!("unsupported_input");
+            d["integrity"]["complete"] = json!(complete);
+            d["integrity"]["capped_to"] = json!("indeterminate");
+        })
+    };
+    assert_eq!(outcome(&doc(true), Cap1Draft::Draft01), R7);
+    assert_eq!(outcome(&doc(false), Cap1Draft::Draft01), "accept");
+}
+
+#[test]
+fn a_count_written_with_a_zero_fraction_is_an_integer_in_draft_01() {
+    // JSON Schema 2020-12 and both upstream verifiers read 6.0 and 60e-1 as the integer 6.
+    for (eligible, examined) in [("6.0", "4"), ("6", "4.0"), ("60e-1", "0.4e1")] {
+        let doc = format!(
+            r#"{{"profile":"cap/1","subject":{{"kind":"k","ref":"r"}},"strata":[{{"id":"a",
+            "population":"p","basis":{{"kind":"declared"}},"eligible":{eligible},
+            "examined":{examined},"unexamined":[
+            {{"unit":"x","disposition":"not_applicable"}},
+            {{"unit":"y","disposition":"not_applicable"}}]}}],
+            "integrity":{{"complete":true,"statement":"s"}}}}"#
+        );
+        assert_eq!(
+            outcome(doc.as_bytes(), Cap1Draft::Draft01),
+            "accept",
+            "{doc}"
+        );
+        // -00 keeps its exact-integer count domain.
+        assert_eq!(
+            outcome(doc.as_bytes(), Cap1Draft::Draft00),
+            "schema",
+            "{doc}"
+        );
+
+        // The value is still counted, and a real fraction is still refused.
+        let short = doc.replace(r#""y""#, r#""x""#);
+        assert_eq!(outcome(short.as_bytes(), Cap1Draft::Draft01), R1);
+        let fraction = doc.replace(&format!(r#""examined":{examined}"#), r#""examined":4.5"#);
+        assert_eq!(outcome(fraction.as_bytes(), Cap1Draft::Draft01), "schema");
+    }
 }
 
 #[test]
