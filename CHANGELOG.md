@@ -16,6 +16,12 @@ All notable changes to this project will be documented in this file.
   of known policy denials, so clients that omit `_meta` can still show the cause.
   The structured denial, decision log and enforcement rules are unchanged.
 
+### Fixed
+
+- `assay evidence import promptfoo-jsonl` now hashes and parses the same input
+  stream. It rejects inputs over 1 GiB, lines over 1 MiB including the line
+  ending, or more than 100,000 components before writing a bundle.
+
 ## [9.3.0] - 2026-12-27
 
 ### Added
