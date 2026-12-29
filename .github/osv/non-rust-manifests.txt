@@ -14,7 +14,6 @@ examples/mcp-compliance/package-lock.json
 examples/openai-agents-trace-evidence/requirements.txt
 examples/openfeature-evaluation-details-evidence/requirements.txt
 examples/phoenix-span-annotation-evidence/requirements.txt
-examples/promptfoo-assertion-grading-result-evidence/package-lock.json
 examples/pydantic-ai-eval-report-evidence/requirements.txt
 runner-fixtures/gemini-google-genai/requirements.txt
 runner-fixtures/openai-agents/package-lock.json
