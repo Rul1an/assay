@@ -50,7 +50,7 @@ repos:
             # fuzz seeds are exact byte inputs; a newline changes what they exercise (#2931)
             |fuzz/corpus/.+
             # CAP-1 vectors are verbatim upstream bytes pinned by SHA256SUMS (#2493)
-            |crates/assay-evidence/tests/fixtures/cap1/normative/(PV|NC)-\d+\.json
+            |crates/assay-evidence/tests/fixtures/cap1/normative(-01)?/(PV|NC)-\d+\.json
             # CAP-1 duplicate-name probes, verbatim upstream bytes pinned by SHA256SUMS
             |crates/assay-evidence/tests/fixtures/cap1/probes/S1\d_[a-z_]+\.json
           )$
@@ -65,7 +65,7 @@ repos:
             # fuzz seeds are exact byte inputs; a newline changes what they exercise (#2931)
             |fuzz/corpus/.+
             # CAP-1 vectors are verbatim upstream bytes pinned by SHA256SUMS (#2493)
-            |crates/assay-evidence/tests/fixtures/cap1/normative/(PV|NC)-\d+\.json
+            |crates/assay-evidence/tests/fixtures/cap1/normative(-01)?/(PV|NC)-\d+\.json
             |crates/assay-evidence/tests/fixtures/cap1/probes/S1\d_[a-z_]+\.json
           )$
 

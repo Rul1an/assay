@@ -807,6 +807,7 @@ activity. See the [v1 predicate contract](../../attestation/evidence-bundle/v1.m
 
 ```bash
 assay evidence verify-coverage-attestation --document coverage.json
+assay evidence verify-coverage-attestation --document coverage.json --draft 01
 ```
 
 The command admits one local CAP-1 document under the existing byte ceiling
@@ -820,9 +821,25 @@ Stdout `outcome` is `cap1_conforms`, `cap1_refused`, or
 refusal (`E_EVIDENCE_CONTRACT`) or an unreadable input
 (`E_EVIDENCE_UNREADABLE`). A stdout write or flush failure exits 3.
 
+`--draft` selects the revision of
+[draft-hillier-coverage-attestation](https://datatracker.ietf.org/doc/draft-hillier-coverage-attestation/)
+to check against: `00` (default) or `01`. A document does not say which one it
+was written for, because both use the profile `cap/1`, and the result can
+differ. Compared with `00`, draft `01`:
+
+- refuses a stratum that lists the same unit twice (R1);
+- refuses `integrity.complete: true` when a unit is `unsupported_input` (R7);
+- refuses an absence assertion on a stratum with no examined unit, or with no
+  non-empty `supports` entry (R8);
+- refuses a count above 9007199254740991;
+- accepts `catalogue_digest_algorithm` and `withheld_digest_algorithm`, which
+  `00` refuses as unknown members.
+
+Incident packages always use draft `00`.
+
 `input_sha256` is the SHA-256 of the complete raw bytes, or null when those
-bytes were not completely read. `schema_pin` names the embedded CAP-1 schema
-and its digest. `document` carries profile, stratum count, `integrity.complete`
+bytes were not completely read. `schema_pin` names the draft, the embedded
+CAP-1 schema and its digest. Keep it with the outcome. `document` carries profile, stratum count, `integrity.complete`
 as `integrity_complete`, and the absence-assertion count; it is null when the
 document did not conform. `claim_gate` is always `not_evaluated`.
 
