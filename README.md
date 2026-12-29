@@ -23,6 +23,8 @@
 
 **Open-source MCP policy enforcement and verifiable evidence** for Claude Code, Codex, Cursor and other local stdio clients.
 
+[Try the MCP policy playground](https://getassay.dev/playground/) before installing Assay. Compare four policies, copy the YAML and replay a check locally. The browser shows precomputed decisions without running any tools.
+
 [Block MCP tool calls](docs/guides/block-mcp-tool-calls.md) · [Detect tool definition changes](docs/guides/detect-mcp-tool-drift.md) · [Verify MCP decisions offline](docs/guides/verify-mcp-decisions-offline.md)
 
 ```text
