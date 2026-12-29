@@ -851,6 +851,22 @@ assay evidence prepare-incident-package \
 assay evidence verify-incident-package incident.tar > fresh-verify.json
 ```
 
+For a readable preview in a source build after v9.3.0, run
+`assay evidence verify-incident-package incident.tar --format human`.
+The default and `--format json` still produce the full verification report.
+
+The preview shows the first 20 examined proxy decisions in assessment order
+and the total number of those decisions. It omits withheld units, arguments
+and free-text reasons. Cells are sanitized and limited to 80 characters.
+Tool names, rules and call IDs can still be sensitive. Use the original
+records for exact identifiers.
+
+**Policy** shows the recorded `typed_decision` or `unknown` when absent.
+**Forwarding** shows `decision`. For example, a dry run can record a policy
+denial and allow forwarding. These fields alone establish neither the
+session mode nor a server effect. A refusal or unavailable verification
+prints the reason without decision rows and exits 2.
+
 The decision log is required. Additional files are admitted only when
 [SPEC-Incident-Package-v1](../../architecture/SPEC-Incident-Package-v1.md) section 3 names
 their format, passed as `--input FORMAT=PATH`. **Added in the v6.22.0 source line:**

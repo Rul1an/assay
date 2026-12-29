@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `assay evidence verify-incident-package --format human` previews examined
+  proxy decisions after verification, separating policy from forwarding.
+  JSON remains the default.
+
 ### Changed
 
 - `assay mcp wrap` now includes the error code and a short explanation in the text
