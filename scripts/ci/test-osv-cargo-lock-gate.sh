@@ -123,7 +123,7 @@ import sys
 path = Path(sys.argv[1])
 text = path.read_text()
 text = text.replace(
-    "32d3cd482bdadfb38b186c0ad1b031902d55d932",
+    "a2b667c3c1f146327c5e3ec33cc24173895ae77e",
     "0000000000000000000000000000000000000000",
 )
 path.write_text(text)

@@ -775,7 +775,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(prepare['id'], 'prepare')
         self.assertEqual(prepare['env'], {'GH_READ_TOKEN': '${{ github.token }}'})
         self.assertEqual(set(mint), {'name', 'if', 'id', 'uses', 'with'})
-        self.assertEqual(mint['uses'], 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc')
+        self.assertEqual(mint['uses'], 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e')
         self.assertEqual(mint['id'], 'app-token')
         self.assertEqual(mint['with'], {'client-id': '${{ vars.DEPENDABOT_APP_CLIENT_ID }}',
             'private-key': '${{ secrets.DEPENDABOT_APP_PRIVATE_KEY }}', 'owner': 'Rul1an', 'repositories': 'assay',
