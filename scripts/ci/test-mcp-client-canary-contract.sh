@@ -95,6 +95,11 @@ pr_paths = on.dig('pull_request', 'paths') || []
 ['scripts/ci/mcp-client-canary/**', 'examples/remote-mcp-server/**', 'crates/assay-core/src/mcp/**', 'crates/assay-mcp-server/src/**', 'tests/fixtures/mcp/**', 'docs/guides/editor-mcp-recipe.md', 'docs/guides/print-tool-pin.mjs', 'docs/guides/own-server-pins.md'].each do |p|
   fail!("pull_request paths must include #{p}") unless pr_paths.include?(p)
 end
+%w[docs/getting-started/quickstart.md docs/guides/filesystem-replay.py docs/guides/verify-mcp-decisions-offline.md crates/assay-evidence/src/incident_package/**].each do |path|
+  %w[pull_request push].each do |event|
+    fail!("#{event} paths must include #{path}") unless on.dig(event, 'paths').include?(path)
+  end
+end
 updates = Psych.safe_load_file(dependabot_path, aliases: false).fetch('updates')
 npm = updates.select { |u| u['package-ecosystem'] == 'npm' && u['directory'] == '/scripts/ci/mcp-client-canary' }
 fail!('expected one npm Dependabot entry for /scripts/ci/mcp-client-canary') unless npm.length == 1
@@ -132,7 +137,9 @@ open(out, 'w').write(text.replace(old, new))
 PY
   printf '%s' "${out}"
 }
+mutations=0
 expect_fail() {
+  mutations=$((mutations + 1))
   local label="$1" workflow="$2" dependabot="${3:-${DEPENDABOT}}"
   # A mutation whose anchor was not found writes no file; refusing it here keeps a missing file
   # from reading as a caught mutation.
@@ -145,6 +152,8 @@ expect_fail() {
     exit 1
   fi
 }
+sed '/filesystem-replay[.]py/d' "$WORKFLOW" > "$tmp/omit-replay"
+expect_fail 'replay changes omitted' "$tmp/omit-replay"
 expect_fail 'exit code swallowed' "$(mutate swallow "run: ${canary_run}" "run: ${canary_run} || true")"
 expect_fail 'step commented out' "$(mutate comment "run: ${canary_run}" "run: echo skipped # ${canary_run}")"
 expect_fail 'step if false' "$(mutate step-if "      - name: Run the canary
@@ -236,4 +245,4 @@ validate "$(mutate job-default-shell '    timeout-minutes: 45
       run:
         shell: echo {0}
 ')" "${DEPENDABOT}" "${FIXTURE}"
-echo "mcp-client-canary contract: ok (28 mutations caught, 2 shell-precedence controls passed)"
+echo "mcp-client-canary contract: ok ($mutations mutations caught, 2 shell-precedence controls passed)"

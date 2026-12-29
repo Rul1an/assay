@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { filesystemProof } from './filesystem-proof.mjs';
 import { remoteCases, stageExample } from './remote.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -96,15 +97,20 @@ function scratch(name) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `assay-canary-${name}-`)));
 }
 
+function wrapCommand({ assay, dir, label, eventSource, wrapArgs = [], serverArgv }) {
+  const args = ['mcp', 'wrap', '--policy', path.join(dir, 'policy.yaml'), '--label', label,
+    '--event-source', eventSource, '--decision-log', path.join(dir, 'decisions.ndjson'),
+    '--decision-log-new', ...wrapArgs, '--', process.execPath, ...serverArgv];
+  return { command: assay, args };
+}
+
 // One client session through wrap, or with `direct` straight to the server command as a control.
 // Server frames are recorded as received, before the SDK's schema parsing removes members it does
 // not model, such as wrap's `tool_identity`.
 async function session({ assay, mode, dir, label, serverArgv, roots, direct = false, env = {}, wrapArgs = [],
   eventSource = 'assay://ci/mcp-client-canary' }) {
-  const args = ['mcp', 'wrap', '--policy', path.join(dir, 'policy.yaml'), '--label', label,
-    '--event-source', eventSource, '--decision-log', path.join(dir, 'decisions.ndjson'),
-    '--decision-log-new', ...wrapArgs, '--', process.execPath, ...serverArgv];
-  const command = direct ? { command: process.execPath, args: serverArgv } : { command: assay, args };
+  const command = direct ? { command: process.execPath, args: serverArgv }
+    : wrapCommand({ assay, dir, label, eventSource, wrapArgs, serverArgv });
   const transport = new StdioClientTransport({ ...command, env, cwd: dir, stderr: 'pipe' });
   const stderr = [];
   transport.stderr?.on('data', (chunk) => stderr.push(chunk));
@@ -180,8 +186,7 @@ function rowsAre(failures, label, rows, expected) {
     `decisions ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`);
 }
 
-async function recipePins(bin, recipe, mode, failures) {
-  const label = `${bin.label}: recipe-pins/${mode}`;
+function recipeFixture(recipe) {
   const dir = scratch('recipe');
   const files = path.join(dir, 'files');
   fs.mkdirSync(files);
@@ -189,6 +194,12 @@ async function recipePins(bin, recipe, mode, failures) {
   fs.writeFileSync(path.join(dir, 'policy.yaml'), recipe.policy);
   const server = path.join(HERE, 'node_modules/@modelcontextprotocol/server-filesystem/dist/index.js');
   const serverArgv = [server, ...recipe.serverArgs.map((a) => (a.files ? fs.realpathSync(files) : a.literal))];
+  return { dir, files, serverArgv };
+}
+
+async function recipePins(bin, recipe, mode, failures) {
+  const label = `${bin.label}: recipe-pins/${mode}`;
+  const { dir, files, serverArgv } = recipeFixture(recipe);
   const s = await session({ assay: bin.path, mode, dir, label: recipe.label, serverArgv, roots: dir });
   negotiated(failures, label, s, mode);
   // Before the client lists, a pinned tool has no observed definition: the recipe's pin must refuse it.
@@ -297,6 +308,14 @@ async function main() {
       const reported = execFileSync(bin.path, ['version'], { encoding: 'utf8' }).trim();
       expect(failures, 'release', reported === recipe.release,
         `the installed binary reports ${reported}, the recipe names ${recipe.release}`);
+    }
+    const { dir, serverArgv } = recipeFixture(recipe);
+    try {
+      filesystemProof(path.join(ROOT, 'docs'), bin, dir, wrapCommand({
+        assay: bin.path, dir, label: recipe.label, eventSource: 'assay://demo/filesystem', serverArgv,
+      }));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
     const digests = {};
     for (const mode of MODES) digests[mode] = await recipePins(bin, recipe, mode, failures);
