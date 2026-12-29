@@ -48,10 +48,9 @@ to both commands.
 
 ## Read the four decisions
 
-**Assay 9.3.0** supports JSON only. Keep the report above and skip to
-[the damaged copy](#check-that-a-damaged-copy-fails). If your
-`assay evidence verify-incident-package --help` lists `human` under `--format`
-(available on main after 9.3.0), try this in the same shell:
+With Assay 9.4.0 or later, run the following command in the same shell.
+If your CLI only supports JSON (including 9.3.0), keep the report above
+and skip to [the damaged copy](#check-that-a-damaged-copy-fails).
 
 ```sh
 (cd "$receiver" && assay evidence verify-incident-package incident.tar --format human)

@@ -855,7 +855,7 @@ assay evidence prepare-incident-package \
 assay evidence verify-incident-package incident.tar > fresh-verify.json
 ```
 
-For a readable preview in a source build after v9.3.0, run
+For a readable preview with Assay 9.4.0 or later, run
 `assay evidence verify-incident-package incident.tar --format human`.
 The default and `--format json` still produce the full verification report.
 

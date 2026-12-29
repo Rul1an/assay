@@ -4,17 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [9.4.0] - 2026-12-29
+
 ### Added
 
 - `assay evidence verify-incident-package --format human` previews examined
   proxy decisions after verification, separating policy from forwarding.
-  JSON remains the default.
+  JSON remains the default. The Filesystem walkthrough shows how to verify
+  the four decisions offline and check that a damaged copy is refused.
+- The Promptfoo example now imports two recorded results using the Assay CLI
+  without installing Node.js or Python or contacting a model.
 
 ### Changed
 
 - `assay mcp wrap` now includes the error code and a short explanation in the text
   of known policy denials, so clients that omit `_meta` can still show the cause.
   The structured denial, decision log and enforcement rules are unchanged.
+- `assay mcp wrap --dry-run` warns that a denied call can still reach the server.
+  CLI hints help locate a missing policy, evaluation config or trace file.
+- `assay demo` refuses to overwrite an existing demo configuration or trace.
+  Use `assay demo --out <new-directory>` to create a fresh example.
 
 ### Fixed
 
