@@ -27,9 +27,12 @@ Look for `Bundle verified` and two events. In each event, read `data.result`.
 | First | true | 1 | Assertion passed |
 | Second | false | 0 | Omitted because the original message contains the compared text |
 
-The receipts bind to the exact input file through `source_artifact_digest`.
-They exclude the raw prompt, expected value and model output. Keep your own
-source files private and choose a reference that is safe to share.
+For this sample, both events report the SHA-256 of `results.jsonl` in
+`source_artifact_digest`. Neither event contains the compared text.
+
+When using your own data, keep the input unchanged during import. Assay reads
+it once to compute the digest and again to extract the results. Review the
+receipts before sharing, especially passing reasons and source references.
 
 ## What can a reviewer establish?
 
