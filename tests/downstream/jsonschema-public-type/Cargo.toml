@@ -1,6 +1,6 @@
 # Downstream witness for #3176: an external crate that uses jsonschema 0.55 directly and passes and
 # receives jsonschema::Validator through assay-core's public API. It is not a workspace member (own
-# [workspace] table) and has no committed lockfile. scripts/ci/check-downstream-jsonschema-witness.sh
+# [workspace] table) and has no committed lockfile. scripts/ci/check-downstream-witness.sh jsonschema
 # builds a run-owned copy of it against this tree's assay-core; it must type-check while assay-core
 # keeps the 0.55 Validator contract.
 [package]

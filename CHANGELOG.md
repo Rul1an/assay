@@ -12,6 +12,9 @@ All notable changes to this project will be documented in this file.
   `-00` refuses. The default stays `00`, and the report now names the draft in
   `schema_pin.draft`. Incident packages still use `-00`. Rust callers can use
   `assay_evidence::verify_cap1_conformance` with `Cap1Draft`.
+- `assay evidence verify-incident-package --format human` previews examined
+  proxy decisions after verification, separating policy from forwarding.
+  JSON remains the default.
 
 ### Changed
 

@@ -211,3 +211,71 @@ fn invalid_inventory_disclosure_refuses_without_success_fields() {
     assert!(report["counts"].is_null());
     assert!(report["artifact_sha256"].is_null());
 }
+
+#[test]
+fn human_view_keeps_missing_policy_distinct_from_forwarding_and_preserves_json() {
+    for (name, code, expected) in [
+        (
+            "valid_five_surfaces",
+            0,
+            "read_file | unknown | allow | unknown | allowed",
+        ),
+        ("valid_present_empty", 0, "No examined proxy decisions"),
+        ("refusal_p11_stale_assessment", 2, "stale_assessment"),
+        ("missing", 2, "io_unavailable"),
+    ] {
+        let run = |args: &[&str]| {
+            Command::cargo_bin("assay")
+                .unwrap()
+                .args(["evidence", "verify-incident-package"])
+                .arg(format!("{FIXTURES_DIR}/{name}.tar"))
+                .args(args)
+                .assert()
+                .code(code)
+                .get_output()
+                .stdout
+                .clone()
+        };
+        let default = run(&[]);
+        assert_eq!(default, run(&["--format", "json"]));
+        let human = String::from_utf8(run(&["--format", "human"])).unwrap();
+        assert!(human.contains(expected), "{human}");
+        if code == 0 {
+            let report: serde_json::Value = serde_json::from_slice(&default).unwrap();
+            assert!(human.contains(report["artifact_sha256"].as_str().unwrap()));
+        } else {
+            assert!(!human.contains("Package verified"));
+        }
+    }
+}
+
+#[test]
+fn human_view_withholds_rows_until_external_expectations_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("context.json");
+    let mut context = assay_evidence::ContextInput::default();
+    context
+        .expectations
+        .push(assay_evidence::ContextExpectation {
+            input_id: "missing".into(),
+            sha256: "0".repeat(64),
+            require_disclosure: true,
+        });
+    std::fs::write(&path, serde_json::to_vec(&context).unwrap()).unwrap();
+    let output = Command::cargo_bin("assay")
+        .unwrap()
+        .args([
+            "evidence",
+            "verify-incident-package",
+            "--format",
+            "human",
+            "--context",
+        ])
+        .arg(path)
+        .arg(format!("{FIXTURES_DIR}/valid_five_surfaces.tar"))
+        .assert()
+        .code(2);
+    let human = std::str::from_utf8(&output.get_output().stdout).unwrap();
+    assert!(human.contains("expectation_mismatch"), "{human}");
+    assert!(!human.contains("read_file"));
+}
