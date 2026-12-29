@@ -4875,3 +4875,42 @@ fn inventory_unavailable_disclosure_retains_and_checks_optional_references() {
         Some(IncidentReason::Locator)
     );
 }
+
+#[test]
+fn verified_decision_view_skips_withheld_units_even_when_source_is_present() {
+    use assay_evidence::incident_package::verify::verify_incident_package_file_with_decisions;
+    use std::io::Write;
+
+    let original = read_fixture("valid_five_surfaces.tar");
+    let withheld = mutate_assessment(&original, |assessment| {
+        let unit = &mut assessment["units"][0];
+        let digest = hex::encode(Sha256::digest(
+            assay_canonical::jcs::to_vec(&unit["result"]["value"]).unwrap(),
+        ));
+        unit["disposition"] = "withheld".into();
+        unit["result"] = serde_json::Value::Null;
+        unit["withheld_digest"] = digest.clone().into();
+        let hidden = serde_json::json!([{
+            "disposition": "withheld", "unit": unit["id"], "withheld_digest": digest
+        }]);
+        let stratum = &mut assessment["cap1"]["strata"][0];
+        stratum["examined"] = 0.into();
+        stratum["unexamined"] = hidden;
+    });
+    for (bytes, expected) in [(original, 1), (withheld, 0)] {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&bytes).unwrap();
+        let mut seen = 0;
+        let report = verify_incident_package_file_with_decisions(
+            file,
+            &ContextInput::default(),
+            Some(&mut |_| seen += 1),
+        );
+        assert_eq!(
+            report.outcome,
+            IncidentOutcome::PackageVerified,
+            "{report:?}"
+        );
+        assert_eq!(seen, expected);
+    }
+}

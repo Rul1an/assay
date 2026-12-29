@@ -3134,8 +3134,19 @@ struct AssessmentDocument {
 /// The caller must open without blocking on nonregular inputs (e.g. O_NONBLOCK on Unix).
 /// Verification starts at byte zero, regardless of the file's incoming position.
 pub fn verify_incident_package_file(
+    file: std::fs::File,
+    context: &ContextInput,
+) -> IncidentVerifyReport {
+    verify_incident_package_file_with_decisions(file, context, None)
+}
+
+/// Like [verify_incident_package_file], optionally visiting examined proxy decision
+/// events in assessment order only after all checks pass. The original fields are
+/// untrusted and may contain sensitive data. This does not establish execution.
+pub fn verify_incident_package_file_with_decisions(
     mut file: std::fs::File,
     context: &ContextInput,
+    visit: Option<&mut dyn FnMut(&serde_json::Value)>,
 ) -> IncidentVerifyReport {
     if let Err(reason) = validate_context_input(context) {
         return IncidentVerifyReport::refusal(reason);
@@ -3155,7 +3166,7 @@ pub fn verify_incident_package_file(
         return report;
     }
     match read_package_source(file, context) {
-        Ok(bytes) => verify_incident_package(&bytes, context),
+        Ok(bytes) => verify_inner(&bytes, context, visit),
         Err(report) => *report,
     }
 }
@@ -3540,6 +3551,14 @@ fn admit_metadata(
 /// Implements the 11 ordered phases of SPEC-Incident-Package-v1 section 10,
 /// composing the container reader and CAP-1 verifier.
 pub fn verify_incident_package(bytes: &[u8], context: &ContextInput) -> IncidentVerifyReport {
+    verify_inner(bytes, context, None)
+}
+
+fn verify_inner(
+    bytes: &[u8],
+    context: &ContextInput,
+    visit: Option<&mut dyn FnMut(&serde_json::Value)>,
+) -> IncidentVerifyReport {
     // Phase 1: trust_input (context validation)
     if let Err(reason) = validate_context_input(context) {
         return IncidentVerifyReport::refusal(reason);
@@ -4567,7 +4586,19 @@ pub fn verify_incident_package(bytes: &[u8], context: &ContextInput) -> Incident
         }
     }
 
-    // Terminal Success
+    // Terminal Success. Use the same admitted records, never reopen the archive.
+    if let Some(visit) = visit {
+        for unit in &assessment.units {
+            if unit.disposition == "examined" {
+                let record = record_index
+                    .get(&unit.source)
+                    .expect("unit locator verified");
+                if record.operation == "proxy-decision-ndjson" {
+                    visit(&record.value);
+                }
+            }
+        }
+    }
     let examined_count = assessment
         .units
         .iter()

@@ -105,6 +105,10 @@ fn write_line(stdin: &mut impl Write, value: &Value) {
 }
 
 fn wrap_cmd(dir: &Path, event_source: &str) -> StdCommand {
+    wrap_mode(dir, event_source, false)
+}
+
+fn wrap_mode(dir: &Path, event_source: &str, dry_run: bool) -> StdCommand {
     let mut cmd = StdCommand::new(env!("CARGO_BIN_EXE_assay"));
     cmd.current_dir(dir)
         .stdin(Stdio::piped())
@@ -123,11 +127,11 @@ fn wrap_cmd(dir: &Path, event_source: &str) -> StdCommand {
             "receipts",
             "--audit-log",
             "audit",
-            "--",
-            python(),
-            "-I",
-            "server.py",
         ]);
+    if dry_run {
+        cmd.arg("--dry-run");
+    }
+    cmd.args(["--", python(), "-I", "server.py"]);
     cmd
 }
 
@@ -674,4 +678,65 @@ fn input_shape_without_an_attestation_input_prints_no_binding_hint() {
             .contains("binds an attestation"),
         "the hint is only for selections with an attestation input"
     );
+}
+
+#[test]
+fn human_view_separates_policy_from_forwarding_without_inferring_mode() {
+    for dry_run in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("server.py"), SERVER).unwrap();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mcp-quickstart/policy.yaml"),
+            root.join("policy.yaml"),
+        )
+        .unwrap();
+        let mut child = wrap_mode(root, "assay://human", dry_run).spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        write_line(&mut stdin, &Wire::Legacy.initialize());
+        for (id, name) in [(2, "read_file"), (3, "write_file")] {
+            write_line(
+                &mut stdin,
+                &Wire::Legacy.call(id, name, json!({"path":"/tmp/assay-demo/secret-path"})),
+            );
+        }
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let package = root.join("incident.tar");
+        prepare_and_verify(&root.join("decisions"), &package);
+        let run = |code: i32| {
+            let output = Command::cargo_bin("assay")
+                .unwrap()
+                .args(["evidence", "verify-incident-package"])
+                .arg(&package)
+                .args(["--format", "human"])
+                .assert()
+                .code(code);
+            String::from_utf8(output.get_output().stdout.clone()).unwrap()
+        };
+        let human = run(0);
+        assert!(
+            human.contains("read_file | allow | allow | tools.allow | P_POLICY_ALLOW"),
+            "{human}"
+        );
+        let forwarding = if dry_run { "allow" } else { "deny" };
+        assert!(
+            human.contains(&format!(
+                "write_file | deny | {forwarding} | tools.deny | P_TOOL_DENIED"
+            )),
+            "{human}"
+        );
+        assert!(human.contains("Enforcement mode: not established"));
+        assert!(human.contains("External effect: not established"));
+        assert!(!human.contains("secret-path"));
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&package)
+            .unwrap()
+            .set_len(512)
+            .unwrap();
+        let refused = run(2);
+        assert!(refused.contains("input_shape") && !refused.contains("write_file"));
+    }
 }
