@@ -1,6 +1,7 @@
 use crate::exit_codes;
 use anyhow::{bail, Context, Result};
-use assay_evidence::bundle::BundleWriter;
+use assay_common::limits::{LimitKind, LimitReader};
+use assay_evidence::bundle::{BundleWriter, VerifyLimits};
 use assay_evidence::types::{EvidenceEvent, ProducerMeta};
 use chrono::{DateTime, SecondsFormat, Utc};
 use clap::Args;
@@ -49,11 +50,6 @@ pub fn cmd_promptfoo_jsonl(args: PromptfooJsonlArgs) -> Result<i32> {
         .unwrap_or_else(|| default_source_artifact_ref(&args.input));
     // Match the receipt schema's boundedRef; claim eligibility is narrower.
     super::source_artifact_ref::validate_source_artifact_ref(&source_artifact_ref)?;
-    // Deliberately digest the full source artifact bytes before parsing. The
-    // receipt provenance binds to the exact JSONL artifact, independent of the
-    // reduced component payloads we choose to import.
-    let source_artifact_digest = sha256_file(&args.input)
-        .with_context(|| format!("failed to digest input {}", args.input.display()))?;
     let producer = ProducerMeta {
         name: "assay-cli".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -63,7 +59,6 @@ pub fn cmd_promptfoo_jsonl(args: PromptfooJsonlArgs) -> Result<i32> {
     let events = read_promptfoo_jsonl_events(
         &args.input,
         &source_artifact_ref,
-        &source_artifact_digest,
         &args.run_id,
         import_time,
         &producer,
@@ -90,7 +85,6 @@ pub fn cmd_promptfoo_jsonl(args: PromptfooJsonlArgs) -> Result<i32> {
 fn read_promptfoo_jsonl_events(
     input: &Path,
     source_artifact_ref: &str,
-    source_artifact_digest: &str,
     run_id: &str,
     import_time: DateTime<Utc>,
     producer: &ProducerMeta,
@@ -101,17 +95,34 @@ fn read_promptfoo_jsonl_events(
 
     let file =
         File::open(input).with_context(|| format!("failed to open input {}", input.display()))?;
-    let reader = BufReader::new(file);
+    let limits = VerifyLimits::default();
+    let mut reader = BufReader::new(LimitReader::new(
+        file,
+        limits.max_decode_bytes,
+        LimitKind::SourceBytes,
+    ));
+    let mut hasher = Sha256::new();
     let mut events = Vec::new();
-    let mut saw_jsonl_row = false;
+    let mut line = String::new();
 
-    for (line_index, line_result) in reader.lines().enumerate() {
-        let line_number = line_index + 1;
-        let line = line_result.with_context(|| format!("failed to read line {line_number}"))?;
+    for line_number in 1_usize.. {
+        line.clear();
+        let n = reader
+            .by_ref()
+            .take(limits.max_line_bytes as u64 + 1)
+            .read_line(&mut line)
+            .with_context(|| format!("failed to read line {line_number}"))?;
+        if n == 0 {
+            break;
+        }
+        if n > limits.max_line_bytes {
+            bail!("line {line_number} exceeds {} bytes", limits.max_line_bytes);
+        }
+        // Hash before skipping whitespace. read_line preserves LF, CRLF and a missing final LF.
+        hasher.update(line.as_bytes());
         if line.trim().is_empty() {
             continue;
         }
-        saw_jsonl_row = true;
         let row: Value = serde_json::from_str(&line)
             .with_context(|| format!("invalid JSONL object at line {line_number}"))?;
         let components = row
@@ -124,6 +135,12 @@ fn read_promptfoo_jsonl_events(
             bail!("line {line_number} has empty gradingResult.componentResults[]");
         }
 
+        if components.len() > limits.max_events - events.len() {
+            bail!(
+                "line {line_number} exceeds the limit of {} components",
+                limits.max_events
+            );
+        }
         for (component_index, component) in components.iter().enumerate() {
             let seq = events.len() as u64;
             let payload = reduce_component_result(
@@ -131,7 +148,6 @@ fn read_promptfoo_jsonl_events(
                 component,
                 component_index,
                 source_artifact_ref,
-                source_artifact_digest,
                 import_time,
                 line_number,
             )?;
@@ -142,10 +158,14 @@ fn read_promptfoo_jsonl_events(
         }
     }
 
-    if !saw_jsonl_row {
+    if events.is_empty() {
         bail!("input contains no JSONL rows");
     }
 
+    let digest = format!("sha256:{}", hex::encode(hasher.finalize()));
+    for event in &mut events {
+        event.payload["source_artifact_digest"] = Value::String(digest.clone());
+    }
     Ok(events)
 }
 
@@ -154,7 +174,6 @@ fn reduce_component_result(
     component: &Value,
     component_index: usize,
     source_artifact_ref: &str,
-    source_artifact_digest: &str,
     import_time: DateTime<Utc>,
     line_number: usize,
 ) -> Result<Value> {
@@ -184,7 +203,6 @@ fn reduce_component_result(
         "source_system": SOURCE_SYSTEM,
         "source_surface": SOURCE_SURFACE,
         "source_artifact_ref": source_artifact_ref,
-        "source_artifact_digest": source_artifact_digest,
         "reducer_version": REDUCER_VERSION,
         "imported_at": import_time.to_rfc3339_opts(SecondsFormat::Secs, true),
         "assertion_type": assertion_type,
@@ -274,21 +292,6 @@ fn default_source_artifact_ref(input: &Path) -> String {
         .filter(|name| !name.is_empty())
         .unwrap_or("promptfoo-results.jsonl")
         .to_string()
-}
-
-fn sha256_file(path: &Path) -> Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
-    let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 8192];
-    loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("sha256:{}", hex::encode(hasher.finalize())))
 }
 
 #[cfg(test)]

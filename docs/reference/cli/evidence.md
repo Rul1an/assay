@@ -559,9 +559,13 @@ The importer is intentionally strict in v1:
 - component scores must be binary (`0` or `1`)
 - raw prompt, output, expected value, vars, and full JSONL rows are excluded
 
-The importer first computes `source_artifact_digest` over the full JSONL file,
-then parses and reduces assertion components. That two-pass flow is intentional:
-receipts stay small while still binding back to the exact source artifact bytes.
+Assay reads the input once. Each receipt carries the same `source_artifact_digest`,
+the SHA-256 of the bytes read, including blank lines and original line endings.
+Use a completed export. Reading once does not freeze a file being edited.
+
+The importer accepts up to 1 GiB of input, 1 MiB per line including its line
+ending, and 100,000 assertion components in total. If any limit is exceeded,
+the import stops before opening the output bundle.
 
 `result.reason` is optional and bounded. For v1, failure reasons are omitted
 when they would leak raw compared values. Passing reasons are included only

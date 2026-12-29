@@ -30,9 +30,8 @@ Look for `Bundle verified` and two events. In each event, read `data.result`.
 For this sample, both events report the SHA-256 of `results.jsonl` in
 `source_artifact_digest`. Neither event contains the compared text.
 
-When using your own data, keep the input unchanged during import. Assay reads
-it once to compute the digest and again to extract the results. Review the
-receipts before sharing, especially passing reasons and source references.
+Use a completed export when importing your own data. Review the receipts
+before sharing, especially passing reasons and source references.
 
 ## What can a reviewer establish?
 
