@@ -36,8 +36,8 @@ DENY_TOML = Path("deny.toml")
 ADVISORY_ID_RE = re.compile(r"^[A-Z]*-")
 IGNORED_VULN_KEYS = frozenset({"id", "reason", "ignoreUntil"})
 JOB_ID = "osv-cargo-lock"
-PIN_SHA = "32d3cd482bdadfb38b186c0ad1b031902d55d932"
-PIN_TAG = "v2.7.1"
+PIN_SHA = "a2b667c3c1f146327c5e3ec33cc24173895ae77e"
+PIN_TAG = "v2.8.0"
 USES = (
     "google/osv-scanner-action/.github/workflows/"
     f"osv-scanner-reusable.yml@{PIN_SHA}"

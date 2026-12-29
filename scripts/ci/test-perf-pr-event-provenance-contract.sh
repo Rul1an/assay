@@ -17,9 +17,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKFLOW="${WORKFLOW:-${ROOT}/.github/workflows/perf_pr.yml}"
 # archive_pr_branch job body on de4ce5fcecb86338487250f844c20483d1ab315f, plus the job-level
 # timeout-minutes: 30 that the workflow hygiene contract requires, plus the bencherdev/bencher pin
-# moved from v0.6.2 to v0.6.17 and then to v0.6.19 with the other three Bencher uses (no other
+# moved from v0.6.2 to v0.6.17, v0.6.19 and v0.6.21 with the other three Bencher uses (no other
 # byte changed).
-ARCHIVE_SHA256_PIN="2b09d8f7edade2c6c89bb4ba55c0302b4d275787eb68263b1f338d9bbf67aec9"
+ARCHIVE_SHA256_PIN="aa4543b88ad73fb80d6cddb9eeaa39bfef7bd970c4fb8a5b7120aec95f843961"
 EVENT_HEAD_REF_LINE='ref: ${{ github.event.pull_request.head.sha }}'
 
 fail() {
