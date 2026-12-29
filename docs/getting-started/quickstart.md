@@ -38,6 +38,10 @@ The replay also asks to list the parent directory. Assay allows the tool call,
 but the Filesystem server refuses that path. The four decisions are in
 `decisions.ndjson` next to `files-mcp.json` in the trial directory.
 
+Keep that terminal open in `files/`. [Verify the four decisions offline](../guides/verify-mcp-decisions-offline.md)
+by copying just the package to an empty directory. Try a damaged copy too.
+You won't need the server or an AI account for verification.
+
 For Windows, use the [tested release archive route](../reference/product-support.md#published-release-golden-path-published-release-golden-path)
 with its bundled fixture server.
 
