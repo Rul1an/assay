@@ -169,11 +169,13 @@ assert_detect_routing_contract() {
   semver="${got%%$'\t'*}"
   [[ "${semver}" == "true" ]] || fail "semver gate self-test file must flip semver_relevant"
 
-  # The downstream witness fixture and its harness run the witness (#3176).
+  # Each downstream fixture and the shared harness must trigger the gate.
   for witness_path in \
     'tests/downstream/jsonschema-public-type/Cargo.toml' \
     'tests/downstream/jsonschema-public-type/src/main.rs' \
-    'scripts/ci/check-downstream-jsonschema-witness.sh'; do
+    'tests/downstream/jsonwebtoken-public-type/Cargo.toml' \
+    'tests/downstream/jsonwebtoken-public-type/src/main.rs' \
+    'scripts/ci/check-downstream-witness.sh'; do
     got="$(run_detect_case "${workflow}" "${witness_path}")"
     semver="${got%%$'\t'*}"
     [[ "${semver}" == "true" ]] || fail "${witness_path} must flip semver_relevant"

@@ -1,0 +1,12 @@
+# External Assay 9.x consumer. Its direct dependency stays on the published API.
+[package]
+name = "assay-downstream-jsonwebtoken-witness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+assay-mcp-server = { path = "../../../crates/assay-mcp-server" }
+jsonwebtoken = { version = "11", default-features = false }
+
+[workspace]
