@@ -12,6 +12,10 @@ a directory while Assay blocks `write_file` before forwarding it.
 This applies only to calls routed through the wrapper. An editor's built-in
 file tools, shell commands and a second unwrapped connection remain separate.
 
+[Preview a blocked write in the MCP policy playground](https://getassay.dev/playground/?example=list-new).
+Switch from **List only** to **List and write any path** to see how the decision changes.
+The playground shows precomputed checks. The walkthrough below runs a real server.
+
 ## See a write get blocked
 
 On macOS or Linux, install the [Assay CLI](../getting-started/installation.md).
