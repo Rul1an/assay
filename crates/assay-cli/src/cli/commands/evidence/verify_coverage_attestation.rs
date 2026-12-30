@@ -1,4 +1,4 @@
-//! First production caller of `assay_evidence::verify_cap1_document`.
+//! First production caller of `assay_evidence::verify_cap1_conformance`.
 //!
 //! Admits one local file under the CAP-1 ceiling, runs the normative verifier, and writes one
 //! closed JSON document. Conformance is internal consistency of that document.
@@ -8,10 +8,10 @@ use crate::output_write::write_stdout_json;
 use anyhow::{anyhow, Result};
 use assay_common::limits::{LimitExceeded, LimitKind, LimitReader};
 use assay_evidence::{
-    verify_cap1_document, Cap1AdmissionLimits, Cap1Document, Cap1Refusal, Cap1Stage,
-    CAP1_SCHEMA_SHA256, CAP1_SCHEMA_SOURCE,
+    verify_cap1_conformance, Cap1AdmissionLimits, Cap1Conformance, Cap1Draft, Cap1Refusal,
+    Cap1Stage,
 };
-use clap::Args;
+use clap::{Args, ValueEnum};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -33,6 +33,27 @@ pub struct VerifyCoverageAttestationArgs {
     /// Selected byte budget. Effective ceiling is min(N, HARD_MAX_BYTES) and never rises.
     #[arg(long)]
     pub max_bytes: Option<u64>,
+    /// Revision of draft-hillier-coverage-attestation to check against. The document does not
+    /// name one: both use the profile `cap/1`.
+    #[arg(long, value_enum, default_value_t = DraftArg::Draft00)]
+    pub draft: DraftArg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum DraftArg {
+    #[value(name = "00")]
+    Draft00,
+    #[value(name = "01")]
+    Draft01,
+}
+
+impl From<DraftArg> for Cap1Draft {
+    fn from(arg: DraftArg) -> Self {
+        match arg {
+            DraftArg::Draft00 => Self::Draft00,
+            DraftArg::Draft01 => Self::Draft01,
+        }
+    }
 }
 
 enum ReadOutcome {
@@ -62,6 +83,7 @@ fn read_bounded(path: &Path, limit: usize) -> ReadOutcome {
 
 #[derive(Serialize)]
 struct SchemaPin {
+    draft: &'static str,
     source: &'static str,
     sha256: &'static str,
 }
@@ -96,21 +118,22 @@ struct Report {
     non_claims: [&'static str; 3],
 }
 
-fn pin() -> SchemaPin {
+fn pin(draft: Cap1Draft) -> SchemaPin {
     SchemaPin {
-        source: CAP1_SCHEMA_SOURCE,
-        sha256: CAP1_SCHEMA_SHA256,
+        draft: draft.name(),
+        source: draft.schema_source(),
+        sha256: draft.schema_sha256(),
     }
 }
 
-fn blank() -> Report {
+fn blank(draft: Cap1Draft) -> Report {
     Report {
         schema: SCHEMA,
         outcome: "verification_unavailable",
         reason: Some("io_unavailable"),
         input_sha256: None,
         input_bytes: None,
-        schema_pin: pin(),
+        schema_pin: pin(draft),
         refusal: None,
         document: None,
         claim_gate: "not_evaluated",
@@ -154,12 +177,12 @@ fn project_refusal(refusal: &Cap1Refusal) -> RefusalView {
     }
 }
 
-fn document_view(doc: &Cap1Document) -> DocumentView {
+fn document_view(conformance: Cap1Conformance) -> DocumentView {
     DocumentView {
-        profile: doc.profile.clone(),
-        strata: doc.strata.len(),
-        integrity_complete: doc.integrity.complete,
-        absence_assertions: doc.absence_assertions.as_ref().map_or(0, Vec::len),
+        profile: conformance.profile,
+        strata: conformance.strata,
+        integrity_complete: conformance.integrity_complete,
+        absence_assertions: conformance.absence_assertions,
     }
 }
 
@@ -173,9 +196,14 @@ fn emit(report: &Report, command_exit: i32) -> Result<i32> {
     Ok(command_exit)
 }
 
-fn emit_refusal(refusal: &Cap1Refusal, effective: usize, complete: Option<&[u8]>) -> Result<i32> {
+fn emit_refusal(
+    refusal: &Cap1Refusal,
+    draft: Cap1Draft,
+    effective: usize,
+    complete: Option<&[u8]>,
+) -> Result<i32> {
     let _ = writeln!(io::stderr().lock(), "{refusal}");
-    let mut report = blank();
+    let mut report = blank(draft);
     report.outcome = "cap1_refused";
     report.reason = Some(reason_token(refusal, effective));
     if !matches!(refusal, Cap1Refusal::Oversized { .. }) {
@@ -189,30 +217,34 @@ fn emit_refusal(refusal: &Cap1Refusal, effective: usize, complete: Option<&[u8]>
 }
 
 pub fn cmd_verify_coverage_attestation(args: VerifyCoverageAttestationArgs) -> Result<i32> {
+    let draft = Cap1Draft::from(args.draft);
     let effective = effective_limit(args.max_bytes);
     let limits = Cap1AdmissionLimits {
         max_bytes: effective,
     };
     match read_bounded(&args.document, effective) {
-        ReadOutcome::Unavailable => emit(&blank(), ReasonCode::EEvidenceUnreadable.exit_code()),
+        ReadOutcome::Unavailable => {
+            emit(&blank(draft), ReasonCode::EEvidenceUnreadable.exit_code())
+        }
         ReadOutcome::Oversized { effective } => emit_refusal(
             &Cap1Refusal::Oversized {
                 max_bytes: effective,
             },
+            draft,
             effective,
             None,
         ),
-        ReadOutcome::Complete(bytes) => match verify_cap1_document(&bytes, &limits) {
-            Ok(doc) => {
-                let mut report = blank();
+        ReadOutcome::Complete(bytes) => match verify_cap1_conformance(&bytes, &limits, draft) {
+            Ok(conformance) => {
+                let mut report = blank(draft);
                 report.outcome = "cap1_conforms";
                 report.reason = None;
                 report.input_sha256 = Some(hex::encode(Sha256::digest(&bytes)));
                 report.input_bytes = Some(bytes.len());
-                report.document = Some(document_view(&doc));
+                report.document = Some(document_view(conformance));
                 emit(&report, EXIT_SUCCESS)
             }
-            Err(refusal) => emit_refusal(&refusal, effective, Some(&bytes)),
+            Err(refusal) => emit_refusal(&refusal, draft, effective, Some(&bytes)),
         },
     }
 }

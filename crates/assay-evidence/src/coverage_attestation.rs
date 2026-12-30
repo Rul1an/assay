@@ -7,6 +7,9 @@
 //! conformance establishes: internal consistency, never truthfulness, and nothing about the
 //! producer. "A conforming document may be entirely false."
 //!
+//! Draft -01 (2026-12-28) keeps the profile string and changes the rules. [`verify_cap1_conformance`]
+//! checks either draft; everything below, the gate included, reads -00.
+//!
 //! This module is the layer those sections scope out. Given a document that already CONFORMS
 //! (the normative stage is [`verify_cap1_document`] in the `verify` submodule: bounded
 //! admission, the pinned schema, then R0–R8 in `rules`; this gate runs none of it) and the
@@ -42,8 +45,9 @@ use sha2::{Digest, Sha256};
 use crate::coding_agent::{CodingAgentClaimKind, CodingAgentGateDecision};
 pub use rules::{verify_cap1_rules, verify_cap1_rules_with, Cap1NormativeRule};
 pub use verify::{
-    verify_cap1_document, Cap1AdmissionLimits, Cap1Refusal, Cap1Stage, Cap1SyntaxFault,
-    CAP1_SCHEMA_JSON, CAP1_SCHEMA_SHA256, CAP1_SCHEMA_SOURCE,
+    verify_cap1_conformance, verify_cap1_document, Cap1AdmissionLimits, Cap1Conformance, Cap1Draft,
+    Cap1Refusal, Cap1Stage, Cap1SyntaxFault, CAP1_SCHEMA_JSON, CAP1_SCHEMA_SHA256,
+    CAP1_SCHEMA_SOURCE,
 };
 
 /// A CAP-1 document, as the normative JSON Schema shapes it (`additionalProperties: false`).

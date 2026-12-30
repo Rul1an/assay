@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `assay evidence verify-coverage-attestation --draft 01` checks a CAP-1 document against
+  `draft-hillier-coverage-attestation-01`, posted 2026-12-28. That revision keeps the profile
+  string `cap/1` but refuses some documents that `-00` accepts, and accepts two members that
+  `-00` refuses. The default stays `00`, and the report now names the draft in
+  `schema_pin.draft`. Incident packages still use `-00`. Rust callers can use
+  `assay_evidence::verify_cap1_conformance` with `Cap1Draft`.
+
 ## [9.4.0] - 2026-12-29
 
 ### Added

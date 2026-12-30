@@ -13,6 +13,7 @@ tests/fixtures/perf/semantic_vcr/cassettes/**/.gitkeep text eol=lf
 # CAP-1 schema and conformance vectors are pinned by SHA-256 (#2493); CRLF checkout would break the pin
 crates/assay-evidence/schemas/cap-1/** text eol=lf
 crates/assay-evidence/tests/fixtures/cap1/normative/** text eol=lf
+crates/assay-evidence/tests/fixtures/cap1/normative-01/** text eol=lf
 crates/assay-evidence/tests/fixtures/cap1/probes/** text eol=lf
 # Original bytes from the 6.27.0 CLI used by the policy-store upgrade test.
 crates/assay-cli/tests/fixtures/policy-store-6.27/** text eol=lf

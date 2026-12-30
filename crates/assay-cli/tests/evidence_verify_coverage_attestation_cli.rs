@@ -3,7 +3,7 @@
 #[allow(dead_code)]
 mod bounded_process;
 
-use assay_evidence::{Cap1AdmissionLimits, CAP1_SCHEMA_SHA256, CAP1_SCHEMA_SOURCE};
+use assay_evidence::{Cap1AdmissionLimits, Cap1Draft, CAP1_SCHEMA_SHA256, CAP1_SCHEMA_SOURCE};
 use bounded_process::{run_bounded, ProcessLimits};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -15,6 +15,13 @@ use std::time::Duration;
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../assay-evidence/tests/fixtures/cap1/normative")
+        .join(name)
+}
+
+/// A vector draft -01 added to the upstream set.
+fn fixture_01(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../assay-evidence/tests/fixtures/cap1/normative-01")
         .join(name)
 }
 
@@ -79,6 +86,7 @@ fn conforms_pv01() {
             "input_sha256": sha256_hex(&bytes),
             "input_bytes": bytes.len(),
             "schema_pin": {
+                "draft": "draft-hillier-coverage-attestation-00",
                 "source": CAP1_SCHEMA_SOURCE,
                 "sha256": CAP1_SCHEMA_SHA256,
             },
@@ -191,4 +199,72 @@ fn conforms_stdout_is_byte_identical_across_runs() {
     assert_eq!(first.status.code(), Some(0));
     let text = String::from_utf8_lossy(&first.stdout);
     assert!(!text.contains(path.to_string_lossy().as_ref()));
+}
+
+#[test]
+fn the_selected_draft_decides_and_is_named_in_every_outcome() {
+    // One unit listed twice: -00 has no rule against it, -01 refuses it under R1.
+    let path = fixture_01("NC-15.json");
+    for (args, code, outcome, draft) in [
+        (&[][..], 0, "cap1_conforms", "00"),
+        (&["--draft", "00"][..], 0, "cap1_conforms", "00"),
+        (&["--draft", "01"][..], 2, "cap1_refused", "01"),
+    ] {
+        let output = run(&path, args);
+        assert_eq!(output.status.code(), Some(code), "{args:?} {output:?}");
+        let v = parse(&output);
+        assert_eq!(v["outcome"], outcome, "{args:?}");
+        assert_eq!(
+            v["schema_pin"]["draft"],
+            format!("draft-hillier-coverage-attestation-{draft}")
+        );
+    }
+
+    let v = parse(&run(&path, &["--draft", "01"]));
+    assert_eq!(v["refusal"]["rule"], "R1-no-silent-remainder");
+    assert_eq!(v["refusal"]["at"], "/strata/0/unexamined/1");
+    assert_eq!(
+        v["schema_pin"]["sha256"],
+        Cap1Draft::Draft01.schema_sha256()
+    );
+    assert_eq!(
+        v["schema_pin"]["source"],
+        Cap1Draft::Draft01.schema_source()
+    );
+
+    let absent = tempfile::tempdir().unwrap().path().join("absent.json");
+    let v = parse(&run(&absent, &["--draft", "01"]));
+    assert_eq!(v["outcome"], "verification_unavailable");
+    assert_eq!(
+        v["schema_pin"]["draft"],
+        "draft-hillier-coverage-attestation-01"
+    );
+}
+
+#[test]
+fn draft_01_accepts_the_members_it_added() {
+    let path = fixture_01("PV-06.json");
+    assert_eq!(parse(&run(&path, &[]))["reason"], "cap1_shape");
+    let output = run(&path, &["--draft", "01"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(parse(&output)["outcome"], "cap1_conforms");
+}
+
+#[test]
+fn draft_01_refuses_fractions_that_round_to_integers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("counts.json");
+    let source = fs::read_to_string(fixture("PV-01.json")).unwrap();
+    for (eligible, examined) in [
+        ("9007199254740991.1", "9007199254740989"),
+        ("6.0000000000000001", "4"),
+    ] {
+        let doc = source
+            .replace("\"eligible\": 6", &format!("\"eligible\": {eligible}"))
+            .replace("\"examined\": 4", &format!("\"examined\": {examined}"));
+        fs::write(&path, doc).unwrap();
+        let output = run(&path, &["--draft", "01"]);
+        assert_eq!(output.status.code(), Some(2), "{eligible}");
+        assert_eq!(parse(&output)["reason"], "cap1_shape");
+    }
 }

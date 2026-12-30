@@ -1,5 +1,9 @@
-//! CAP-1 normative rules R0–R8 (`draft-hillier-coverage-attestation-00` §5), evaluated over
-//! the typed document in numeric order, across all strata, stopping at the first failure.
+//! CAP-1 normative rules R0–R8 (`draft-hillier-coverage-attestation-00` §5, -01 §4), evaluated
+//! over the typed document in numeric order, across all strata, stopping at the first failure.
+//!
+//! Draft -01 adds conditions to R1, R7 and R8 and takes none away. Each addition sits in the rule
+//! it belongs to, behind a check on the draft. Its other changes are in the schema: the bound on
+//! counts (R5), a non-empty unit name (R2) and two optional digest-algorithm members.
 //!
 //! Every rule is stated in full from the draft text even where the pinned schema or the typed
 //! shape already enforces part of it, so that the rule stage has one reading of each rule and
@@ -9,7 +13,7 @@
 
 use std::collections::BTreeSet;
 
-use super::verify::Cap1Refusal;
+use super::verify::{Cap1Draft, Cap1Refusal};
 use super::{Cap1BasisKind, Cap1Disposition, Cap1Document};
 
 /// The nine normative rules, named with the upstream rule ids so run records line up.
@@ -65,12 +69,16 @@ fn is_hex_digest(s: &str) -> bool {
 }
 
 /// Dispositions that mean a unit was dispatched, or should have been, and produced no result.
-/// R7 turns on this set; `out_of_scope` and `disabled_by_policy` are accounted decisions.
-fn is_hard_stop(d: Cap1Disposition) -> bool {
-    matches!(
-        d,
-        Cap1Disposition::Failed | Cap1Disposition::ResourceExhausted | Cap1Disposition::Unavailable
-    )
+/// R7 turns on this set; `out_of_scope` and `disabled_by_policy` are accounted decisions. Draft -01
+/// adds input the examination could not handle.
+fn is_hard_stop(d: Cap1Disposition, draft: Cap1Draft) -> bool {
+    match d {
+        Cap1Disposition::Failed
+        | Cap1Disposition::ResourceExhausted
+        | Cap1Disposition::Unavailable => true,
+        Cap1Disposition::UnsupportedInput => draft == Cap1Draft::Draft01,
+        _ => false,
+    }
 }
 
 fn refuse(rule: Cap1NormativeRule, grounds: &'static str, at: Option<String>) -> Cap1Refusal {
@@ -85,7 +93,7 @@ fn unit_at(i: usize, j: usize) -> Option<String> {
     Some(format!("/strata/{i}/unexamined/{j}"))
 }
 
-/// R0–R8 in numeric order over a typed document; the first failure is returned.
+/// Draft -00 R0–R8 in numeric order over a typed document; the first failure is returned.
 pub fn verify_cap1_rules(doc: &Cap1Document) -> Result<(), Cap1Refusal> {
     verify_cap1_rules_with(doc, &[])
 }
@@ -94,6 +102,15 @@ pub fn verify_cap1_rules(doc: &Cap1Document) -> Result<(), Cap1Refusal> {
 /// whose silence changes no outcome is decoration.
 pub fn verify_cap1_rules_with(
     doc: &Cap1Document,
+    disabled: &[Cap1NormativeRule],
+) -> Result<(), Cap1Refusal> {
+    check_cap1_rules(doc, Cap1Draft::Draft00, disabled)
+}
+
+/// The one statement of R0–R8, for either draft.
+pub(super) fn check_cap1_rules(
+    doc: &Cap1Document,
+    draft: Cap1Draft,
     disabled: &[Cap1NormativeRule],
 ) -> Result<(), Cap1Refusal> {
     use Cap1NormativeRule as R;
@@ -119,7 +136,9 @@ pub fn verify_cap1_rules_with(
         }
     }
 
-    // R1, no silent remainder: eligible == examined + accounted unexamined units.
+    // R1, no silent remainder: eligible == examined + accounted unexamined units. Draft -01 also
+    // counts each unit once: no two entries of a stratum share a name, compared without
+    // normalization.
     if on(R::R1NoSilentRemainder) {
         for (i, s) in doc.strata.iter().enumerate() {
             let accounted = u64::try_from(s.unexamined.len()).ok();
@@ -132,6 +151,18 @@ pub fn verify_cap1_rules_with(
                     "eligible does not equal examined plus accounted unexamined",
                     stratum_at(i),
                 ));
+            }
+            if draft == Cap1Draft::Draft01 {
+                let mut units = BTreeSet::new();
+                for (j, u) in s.unexamined.iter().enumerate() {
+                    if !units.insert(u.unit.as_str()) {
+                        return Err(refuse(
+                            R::R1NoSilentRemainder,
+                            "unit is accounted more than once in the stratum",
+                            unit_at(i, j),
+                        ));
+                    }
+                }
             }
         }
     }
@@ -230,11 +261,18 @@ pub fn verify_cap1_rules_with(
             .strata
             .iter()
             .flat_map(|s| s.unexamined.iter())
-            .any(|u| is_hard_stop(u.disposition));
+            .any(|u| is_hard_stop(u.disposition, draft));
         if any_hard_stop && doc.integrity.complete {
             return Err(refuse(
                 R::R7IncompleteNotClean,
-                "integrity.complete is true while units failed, were exhausted or unavailable",
+                match draft {
+                    Cap1Draft::Draft00 => {
+                        "integrity.complete is true while units failed, were exhausted or unavailable"
+                    }
+                    Cap1Draft::Draft01 => {
+                        "integrity.complete is true while units failed, were exhausted, unavailable or unsupported"
+                    }
+                },
                 Some("/integrity/complete".to_string()),
             ));
         }
@@ -252,12 +290,27 @@ pub fn verify_cap1_rules_with(
         }
     }
 
-    // R8, supports bounds citation: a cited stratum states its supported claim classes.
+    // R8, supports bounds citation: a cited stratum states its supported claim classes. Draft -01
+    // also wants one of them non-empty, and at least one examined unit.
     if on(R::R8SupportsBoundsCitation) {
         let cited: BTreeSet<&str> = assertions.iter().map(|a| a.stratum.as_str()).collect();
         for (i, s) in doc.strata.iter().enumerate() {
-            let states_supports = s.supports.as_deref().is_some_and(|v| !v.is_empty());
-            if cited.contains(s.id.as_str()) && !states_supports {
+            if !cited.contains(s.id.as_str()) {
+                continue;
+            }
+            let supports = s.supports.as_deref().unwrap_or(&[]);
+            let states_supports = match draft {
+                Cap1Draft::Draft00 => !supports.is_empty(),
+                Cap1Draft::Draft01 => supports.iter().any(|class| !class.is_empty()),
+            };
+            if draft == Cap1Draft::Draft01 && s.examined == 0 {
+                return Err(refuse(
+                    R::R8SupportsBoundsCitation,
+                    "stratum is cited by an absence assertion but nothing in it was examined",
+                    stratum_at(i),
+                ));
+            }
+            if !states_supports {
                 return Err(refuse(
                     R::R8SupportsBoundsCitation,
                     "stratum is cited by an absence assertion but states no supported claim classes",
