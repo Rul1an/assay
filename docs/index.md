@@ -43,7 +43,7 @@ curl -fsSL https://getassay.dev/install.sh | sh
 assay --version
 ```
 
-Install pin: [`v9.3.0`](https://github.com/Rul1an/assay/releases/tag/v9.3.0). Continue with the [release-pinned agent golden path](guides/agent-golden-path.md), which records the driven CLI/MCP outcomes and their explicit non-claims.
+Install pin: [`v9.4.0`](https://github.com/Rul1an/assay/releases/tag/v9.4.0). Continue with the [release-pinned agent golden path](guides/agent-golden-path.md), which records the driven CLI/MCP outcomes and their explicit non-claims.
 
 ## Core Capabilities
 
