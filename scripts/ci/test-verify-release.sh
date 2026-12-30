@@ -202,13 +202,13 @@ if printf '%s\n' "$expected_assets" | grep -qxF 'latest.json'; then
 fi
 
 assert_server_installability() {
-  local tag="$1" expected_unix="$2" expected_mcp_installability actual_mcp_installability
+  local tag="$1" expected_server="$2" expected_mcp_installability actual_mcp_installability
   expected_mcp_installability=$(cat <<EOF
-assay-mcp-server	x86_64-unknown-linux-gnu	${expected_unix}	assay-${tag}-x86_64-unknown-linux-gnu.tar.gz
-assay-mcp-server	aarch64-unknown-linux-gnu	${expected_unix}	assay-${tag}-aarch64-unknown-linux-gnu.tar.gz
-assay-mcp-server	x86_64-apple-darwin	${expected_unix}	assay-${tag}-x86_64-apple-darwin.tar.gz
-assay-mcp-server	aarch64-apple-darwin	${expected_unix}	assay-${tag}-aarch64-apple-darwin.tar.gz
-assay-mcp-server	x86_64-pc-windows-msvc	manual_step	assay-${tag}-x86_64-pc-windows-msvc.zip
+assay-mcp-server	x86_64-unknown-linux-gnu	${expected_server}	assay-${tag}-x86_64-unknown-linux-gnu.tar.gz
+assay-mcp-server	aarch64-unknown-linux-gnu	${expected_server}	assay-${tag}-aarch64-unknown-linux-gnu.tar.gz
+assay-mcp-server	x86_64-apple-darwin	${expected_server}	assay-${tag}-x86_64-apple-darwin.tar.gz
+assay-mcp-server	aarch64-apple-darwin	${expected_server}	assay-${tag}-aarch64-apple-darwin.tar.gz
+assay-mcp-server	x86_64-pc-windows-msvc	${expected_server}	assay-${tag}-x86_64-pc-windows-msvc.zip
 EOF
 )
   actual_mcp_installability="$($ORACLE --unit-installability-matrix "$tag" | grep '^assay-mcp-server')"
@@ -217,6 +217,7 @@ EOF
 }
 assert_server_installability v8.1.0 manual_step
 assert_server_installability v8.1.1 installer
+assert_server_installability v9.4.0 installer
 
 release_doc="$ROOT/docs/reference/release.md"
 documented_matrix="$(sed -n \
