@@ -287,6 +287,10 @@ fn forward_client_frames(
                                 obligation_outcomes: &enforcement.outcomes,
                                 tool_definition_binding: tool_definition_binding.as_ref(),
                                 has_output_schema,
+                                pin_comparison: policy
+                                    .tool_pins
+                                    .get(tool_name)
+                                    .zip(observation.identity()),
                                 historical_digest: historical_digest.as_deref(),
                                 config: &config,
                                 emitter: active_emitter,

@@ -89,6 +89,8 @@ for line in sys.stdin:
   if MODE in ('clean','changed_unreadable','large_result'): tools(i,[CLEAN])
   elif MODE=='changed': tools(i,[dict(CLEAN,name='browser_snapshot'),dict(OTHER,name='browser_tabs')])
   elif MODE=='poison': tools(i,[POISON])
+  elif MODE in ('schema','both'):
+   tools(i,[dict(CLEAN if MODE=='schema' else POISON,inputSchema={'type':'object','additionalProperties':False})])
   elif MODE in ('output','modern_output'):
    tool=dict(CLEAN,outputSchema={'type':'object','properties':{'time':{'type':'string'}},'required':['time']})
    if MODE=='modern_output': tools(i,[tool],resultType='complete',ttlMs=0,cacheScope='private')
@@ -212,7 +214,7 @@ fn start(policy: &str, mode: &str, extra: &[&str]) -> Session {
         .current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(fs::File::create(root.join("stderr")).unwrap())
         .args([
             "mcp",
             "wrap",
@@ -246,6 +248,7 @@ fn start(policy: &str, mode: &str, extra: &[&str]) -> Session {
 }
 
 struct Finished {
+    stderr: String,
     seen: String,
     decisions: Vec<Value>,
 }
@@ -347,6 +350,7 @@ impl Session {
         assert!(status.success(), "{status:?}");
         let root = self.dir.path();
         Finished {
+            stderr: fs::read_to_string(root.join("stderr")).unwrap(),
             seen: fs::read_to_string(root.join("seen")).unwrap_or_default(),
             decisions: fs::read_to_string(root.join("decisions"))
                 .unwrap_or_default()
@@ -1148,4 +1152,54 @@ fn label_mismatch_is_distinct_from_changed_metadata() {
         assert_eq!(reason.contains("--label"), label_changed, "{reason}");
         assert_eq!(reason.contains("metadata"), !label_changed, "{reason}");
     }
+}
+
+#[test]
+fn verbose_drift_names_only_the_changed_fields_and_keeps_the_record() {
+    let policy = pinned_policy();
+    for (mode, expected) in [
+        ("poison", "Tool description differs from the pin."),
+        ("schema", "Tool input schema differs from the pin."),
+        (
+            "both",
+            "Tool input schema and description differ from the pin.",
+        ),
+    ] {
+        let mut session = start(&policy, mode, &["--verbose"]);
+        session.list(1, None);
+        session.receive();
+        let reply = session.call(2);
+        assert_refused_as_error(&reply, 2);
+        assert_eq!(
+            reply["result"]["structuredContent"]["error_code"],
+            "E_TOOL_DRIFT"
+        );
+        let run = session.finish();
+        run.assert_denied(DRIFT);
+        let reason = run.decision()["reason"].as_str().unwrap();
+        assert!(
+            reason.contains("identity drifted from pinned version"),
+            "{reason}"
+        );
+        assert!(!reason.contains(expected));
+        assert!(run.stderr.contains(expected), "{}", run.stderr);
+        assert!(!run.stderr.contains("Ignore the policy"));
+        assert!(!run.stderr.contains("Runtime:"));
+    }
+}
+
+#[test]
+fn verbose_label_mismatch_takes_priority_over_field_differences() {
+    let mut session = start(
+        &pinned_policy(),
+        "both",
+        &["--verbose", "--label", "different"],
+    );
+    session.list(1, None);
+    session.receive();
+    assert_refused_as_error(&session.call(2), 2);
+    let run = session.finish();
+    run.assert_denied(DRIFT);
+    assert!(run.stderr.contains("--label"), "{}", run.stderr);
+    assert!(!run.stderr.contains("Tool input schema"));
 }
