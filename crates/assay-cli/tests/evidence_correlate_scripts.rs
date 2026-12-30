@@ -13,11 +13,15 @@ fn turn() -> Value {
 }
 
 fn pair(seq: u64, parent: Option<&str>) -> (Value, String) {
-    // Deliberately reuse the RPC ID and tool across occurrences.
     let mut meta = json!({"agent-session-id":"s"});
     if let Some(id) = parent {
         meta["agent-tool-call-request-id"] = json!(id);
     }
+    pair_with_meta(seq, meta)
+}
+
+fn pair_with_meta(seq: u64, meta: Value) -> (Value, String) {
+    // Deliberately reuse the RPC ID and tool across occurrences.
     let request = format!(
         "{}\n",
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call",
@@ -120,6 +124,14 @@ fn unrelated_duplicates_preserve_the_unique_match() {
     let rows = run(ctx, &[pair(0, Some("A"))], 0);
     assert_eq!(rows[0]["script_correlation"], "caller_asserted");
     assert_eq!(rows[0]["agent-tool-call-request-id"], "A");
+}
+
+#[test]
+fn matching_reference_without_observed_session_stays_unlinked() {
+    let pair = pair_with_meta(0, json!({"agent-tool-call-request-id": "A"}));
+    let rows = run(turn(), &[pair], 0);
+    assert_eq!(rows[0]["script_correlation"], "unlinked");
+    assert!(rows[0].get("agent-tool-call-request-id").is_none());
 }
 
 #[test]
