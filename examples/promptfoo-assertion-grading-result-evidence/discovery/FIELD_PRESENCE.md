@@ -10,8 +10,9 @@ Discovery was run locally on 2026-04-24 with:
 
 The latest Promptfoo CLI available during discovery required a newer local
 Node runtime than this workspace provided, and `promptfoo@0.120.0` hit a local
-Drizzle migration bootstrap failure. The probe therefore pins the newest
-Promptfoo version that worked cleanly in the current environment.
+Drizzle migration bootstrap failure. The original probe used the newest
+Promptfoo version that worked in that environment. The [CLI example](../README.md)
+replays the recorded rows without installing Promptfoo.
 
 ## Captured layers
 

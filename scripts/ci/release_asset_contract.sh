@@ -10,6 +10,7 @@ release_normalize_version() {
 
 # The public 8.1.0 installer still installed only the CLI. This contract
 # describes the installer shipped at the selected tag, not today's script.
+# The shell installer also copies the server on Windows under Git Bash.
 release_unix_server_install_status() {
   local tag
   tag="$(release_normalize_version "$1")" || return 1
@@ -23,9 +24,9 @@ release_unix_server_install_status() {
 }
 
 release_installability_matrix() {
-  local tag unix_server
+  local tag server_status
   tag="$(release_normalize_version "$1")" || return 1
-  unix_server="$(release_unix_server_install_status "$tag")" || return 1
+  server_status="$(release_unix_server_install_status "$tag")" || return 1
 
   printf '%s\t%s\t%s\t%s\n' \
     assay x86_64-unknown-linux-gnu installer "assay-${tag}-x86_64-unknown-linux-gnu.tar.gz" \
@@ -33,11 +34,11 @@ release_installability_matrix() {
     assay x86_64-apple-darwin installer "assay-${tag}-x86_64-apple-darwin.tar.gz" \
     assay aarch64-apple-darwin installer "assay-${tag}-aarch64-apple-darwin.tar.gz" \
     assay x86_64-pc-windows-msvc installer "assay-${tag}-x86_64-pc-windows-msvc.zip" \
-    assay-mcp-server x86_64-unknown-linux-gnu "$unix_server" "assay-${tag}-x86_64-unknown-linux-gnu.tar.gz" \
-    assay-mcp-server aarch64-unknown-linux-gnu "$unix_server" "assay-${tag}-aarch64-unknown-linux-gnu.tar.gz" \
-    assay-mcp-server x86_64-apple-darwin "$unix_server" "assay-${tag}-x86_64-apple-darwin.tar.gz" \
-    assay-mcp-server aarch64-apple-darwin "$unix_server" "assay-${tag}-aarch64-apple-darwin.tar.gz" \
-    assay-mcp-server x86_64-pc-windows-msvc manual_step "assay-${tag}-x86_64-pc-windows-msvc.zip"
+    assay-mcp-server x86_64-unknown-linux-gnu "$server_status" "assay-${tag}-x86_64-unknown-linux-gnu.tar.gz" \
+    assay-mcp-server aarch64-unknown-linux-gnu "$server_status" "assay-${tag}-aarch64-unknown-linux-gnu.tar.gz" \
+    assay-mcp-server x86_64-apple-darwin "$server_status" "assay-${tag}-x86_64-apple-darwin.tar.gz" \
+    assay-mcp-server aarch64-apple-darwin "$server_status" "assay-${tag}-aarch64-apple-darwin.tar.gz" \
+    assay-mcp-server x86_64-pc-windows-msvc "$server_status" "assay-${tag}-x86_64-pc-windows-msvc.zip"
 }
 
 release_checksum_targets() {

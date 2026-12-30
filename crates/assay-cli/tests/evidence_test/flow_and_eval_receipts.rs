@@ -227,3 +227,73 @@ fn test_openfeature_imported_decision_receipts_verify_and_feed_trust_basis_gener
         "OpenFeature decision receipts are not inventory receipts"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn promptfoo_hashes_the_same_stream_it_imports() {
+    use assay_evidence::bundle::BundleReader;
+    use sha2::{Digest, Sha256};
+
+    // Reopening this pipe after EOF cannot replay the bytes from the first read.
+    let input = concat!(
+        r#"{"gradingResult":{"componentResults":[{"pass":true,"score":1,"assertion":{"type":"equals"}}]}}"#,
+        "\r\n \n",
+        r#"{"gradingResult":{"componentResults":[{"pass":false,"score":0,"assertion":{"type":"equals"}}]}}"#,
+    );
+    let dir = tempdir().unwrap();
+    let bundle = dir.path().join("receipts.tar.gz");
+    Command::cargo_bin("assay")
+        .unwrap()
+        .args([
+            "evidence",
+            "import",
+            "promptfoo-jsonl",
+            "--input",
+            "/dev/stdin",
+            "--bundle-out",
+        ])
+        .arg(&bundle)
+        .write_stdin(input)
+        .assert()
+        .success();
+
+    let reader = BundleReader::open(fs::File::open(bundle).unwrap()).unwrap();
+    let events = reader.events().collect::<Result<Vec<_>, _>>().unwrap();
+    let digest = format!("sha256:{}", hex::encode(Sha256::digest(input.as_bytes())));
+    assert_eq!(events.len(), 2);
+    for (event, pass) in events.iter().zip([true, false]) {
+        assert_eq!(event.payload["source_artifact_digest"], digest);
+        assert_eq!(event.payload["result"]["pass"], pass);
+    }
+}
+
+#[test]
+fn promptfoo_rejects_an_oversized_line_instead_of_importing_a_prefix() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("input.jsonl");
+    let bundle = dir.path().join("receipts.tar.gz");
+    let row = r#"{"gradingResult":{"componentResults":[{"pass":true,"score":1,"assertion":{"type":"equals"}}]}}"#;
+    let limit = assay_evidence::VerifyLimits::default().max_line_bytes;
+    let mut command = Command::cargo_bin("assay").unwrap();
+    command
+        .args(["evidence", "import", "promptfoo-jsonl", "--input"])
+        .arg(&input)
+        .arg("--bundle-out")
+        .arg(&bundle);
+
+    let padded = format!("{row}{}", " ".repeat(limit - row.len()));
+    fs::write(&input, &padded).unwrap();
+    command.assert().success();
+    fs::remove_file(&bundle).unwrap();
+    // The limit + 1 probe can end halfway through an otherwise valid UTF-8 character.
+    let prefix = r#"{"note":""#;
+    let split = format!(r#"{}{}é"}}"#, " ".repeat(limit - prefix.len()), prefix);
+    for oversized in [format!("{padded}\n"), split] {
+        fs::write(&input, format!("{row}\n{oversized}")).unwrap();
+        command
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("line 2 exceeds"));
+        assert!(!bundle.exists());
+    }
+}

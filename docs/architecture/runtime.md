@@ -27,7 +27,7 @@ The engine returns one of:
 ## Deny response structure
 
 For a policy denial from `assay mcp wrap`, check `result.isError` first.
-Clients that show only `result.content` get a short explanation for known
+In Assay 9.4.0 and later, clients that show only `result.content` get a short explanation for known
 denials, for example `Content blocked by policy: E_TOOL_NOT_ALLOWED. Tool is not in the allowlist.`
 The wrapper uses fixed text here so it does not repeat arguments or schema
 errors that may quote them. When redaction removes the cause of pin drift,

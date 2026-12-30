@@ -12,15 +12,33 @@ All notable changes to this project will be documented in this file.
   `-00` refuses. The default stays `00`, and the report now names the draft in
   `schema_pin.draft`. Incident packages still use `-00`. Rust callers can use
   `assay_evidence::verify_cap1_conformance` with `Cap1Draft`.
+
+## [9.4.0] - 2026-12-29
+
+### Added
+
 - `assay evidence verify-incident-package --format human` previews examined
   proxy decisions after verification, separating policy from forwarding.
-  JSON remains the default.
+  JSON remains the default. The Filesystem walkthrough shows how to verify
+  the four decisions offline and check that a damaged copy is refused.
+- The Promptfoo example now imports two recorded results using the Assay CLI
+  without installing Node.js or Python or contacting a model.
 
 ### Changed
 
 - `assay mcp wrap` now includes the error code and a short explanation in the text
   of known policy denials, so clients that omit `_meta` can still show the cause.
   The structured denial, decision log and enforcement rules are unchanged.
+- `assay mcp wrap --dry-run` warns that a denied call can still reach the server.
+  CLI hints help locate a missing policy, evaluation config or trace file.
+- `assay demo` refuses to overwrite an existing demo configuration or trace.
+  Use `assay demo --out <new-directory>` to create a fresh example.
+
+### Fixed
+
+- `assay evidence import promptfoo-jsonl` now hashes and parses the same input
+  stream. It rejects inputs over 1 GiB, lines over 1 MiB including the line
+  ending, or more than 100,000 components before writing a bundle.
 
 ## [9.3.0] - 2026-12-27
 

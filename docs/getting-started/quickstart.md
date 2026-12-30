@@ -6,7 +6,7 @@ Neither exercise needs a model or API key.
 ## Install
 
 ```bash
-cargo install assay-cli --version 9.3.0 --locked
+cargo install assay-cli --version 9.4.0 --locked
 ```
 
 For exact stdout, exits, upgrade, and rollback behavior, use the [release-pinned agent golden path](../guides/agent-golden-path.md).
@@ -37,6 +37,10 @@ Look for two successful directory listings with a denied write between them.
 The replay also asks to list the parent directory. Assay allows the tool call,
 but the Filesystem server refuses that path. The four decisions are in
 `decisions.ndjson` next to `files-mcp.json` in the trial directory.
+
+Keep that terminal open in `files/`. [Verify the four decisions offline](../guides/verify-mcp-decisions-offline.md)
+by copying just the package to an empty directory. Try a damaged copy too.
+You won't need the server or an AI account for verification.
 
 For Windows, use the [tested release archive route](../reference/product-support.md#published-release-golden-path-published-release-golden-path)
 with its bundled fixture server.

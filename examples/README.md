@@ -170,12 +170,9 @@ into Assay-shaped external evidence.
 reason, variant, and fallback error code only, no imported provider config,
 targeting, rollout, telemetry, or application correctness truth.
 
-### [Promptfoo Assertion GradingResult Evidence](./promptfoo-assertion-grading-result-evidence)
-Map a tiny artifact derived from Promptfoo's deterministic `equals` assertion
-component result into Assay-shaped external evidence.
-**Focus**: extracted-assertion-result-first seam, bounded pass/score/reason
-only, no imported full eval exports, prompt matrices, provider responses, or
-raw compared values.
+### [Verify Promptfoo results with Assay](./promptfoo-assertion-grading-result-evidence)
+Import two recorded `equals` results with the Assay CLI. Inspect a verified
+bundle containing one passing and one failing assertion, offline.
 
 ### [RAG Grounding](./rag-grounding)
 Evaluate if your RAG pipeline answers strictly based on context.
