@@ -3,6 +3,7 @@ use super::super::ProxyConfig;
 use crate::mcp::audit::{AuditEvent, AuditLog};
 use crate::mcp::decision::{reason_codes, Decision, DecisionEmitter, ObligationOutcome};
 use crate::mcp::era::RequestMetadata;
+use crate::mcp::identity::ToolIdentity;
 use crate::mcp::jsonrpc::{CallToolParams, JsonRpcRequest};
 use crate::mcp::policy::{
     make_wrap_deny_response, wrap_denial_text, PolicyDecision, PolicyMatchMetadata,
@@ -26,6 +27,7 @@ pub(super) struct PolicyBranchContext<'a> {
     pub(super) obligation_outcomes: &'a [ObligationOutcome],
     pub(super) tool_definition_binding: Option<&'a ToolDefinitionBinding>,
     pub(super) has_output_schema: bool,
+    pub(super) pin_comparison: Option<(&'a ToolIdentity, &'a ToolIdentity)>,
     pub(super) historical_digest: Option<&'a str>,
     pub(super) config: &'a ProxyConfig,
     pub(super) emitter: &'a Arc<dyn DecisionEmitter>,
@@ -112,6 +114,23 @@ fn handle_allow_with_warning_branch(
     Ok(BranchOutcome::Forward)
 }
 
+// The short fingerprint only shows the schema hash. Explain the difference on stderr
+// without changing the recorded reason or echoing server-supplied content.
+fn drift_detail((pin, observed): (&ToolIdentity, &ToolIdentity)) -> Option<&'static str> {
+    if pin.server_id != observed.server_id || pin.tool_name != observed.tool_name {
+        return None;
+    }
+    match (
+        pin.schema_hash != observed.schema_hash,
+        pin.meta_hash != observed.meta_hash,
+    ) {
+        (false, true) => Some("Tool description differs from the pin."),
+        (true, false) => Some("Tool input schema differs from the pin."),
+        (true, true) => Some("Tool input schema and description differ from the pin."),
+        (false, false) => None,
+    }
+}
+
 fn handle_deny_branch<F>(
     ctx: PolicyBranchContext<'_>,
     tool: String,
@@ -130,11 +149,16 @@ where
     };
 
     if ctx.config.verbose {
+        let detail = if code == "E_TOOL_DRIFT" {
+            ctx.pin_comparison.and_then(drift_detail)
+        } else {
+            None
+        };
         eprintln!(
             "[assay] {} {} (reason: {})",
             decision_str.to_uppercase(),
             tool,
-            reason
+            detail.unwrap_or(&reason)
         );
     }
 
@@ -269,6 +293,7 @@ mod tests {
             obligation_outcomes: &[],
             tool_definition_binding: None,
             has_output_schema: false,
+            pin_comparison: None,
             historical_digest: None,
             config: &config,
             emitter: &emitter_dyn,
