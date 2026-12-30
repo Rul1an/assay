@@ -68,7 +68,7 @@
     },
     {
       "path": "scripts/ci/release_asset_contract.sh",
-      "sha256": "d0e67e4e931fc9e79214316d23cdae96c0d372f3d79a0d7adff931655085581e"
+      "sha256": "ad9870676942ef4e365ee5dfe32eb192ad195a090dfafa109e2227d3efc9d164"
     },
     {
       "path": "scripts/ci/cosign_release_pin.py",
