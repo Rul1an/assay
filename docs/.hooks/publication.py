@@ -89,6 +89,11 @@ def on_page_markdown(markdown, *, page, config, files):
     # MkDocs constructs a new Markdown parser immediately after this event.
     source = page.file.src_uri
     links.processor = RepositoryLinks(source, config, links)
-    if source.startswith(("archive/", "superpowers/specs/")) or source in HISTORICAL:
+    if (
+        source in HISTORICAL
+        or source.startswith(("archive/", "superpowers/specs/"))
+        or (source.startswith("architecture/PLAN-") and source.endswith(("-2026q1.md", "-2026q2.md")))
+        or (source.startswith("experiments/") and "/publication/" in source and source.endswith("-draft.md"))
+    ):
         page.meta["historical"] = True
         page.meta.setdefault("search", {})["exclude"] = True

@@ -11,6 +11,11 @@ whether containment was weakened.
 reads or writes, which other programs it starts, or which connections it makes. Landlock
 restricts access; it does not report it. An empty list in the output means that nobody looked.
 
+If your agent uses an MCP server, you can also control which tool calls reach it.
+[Try allowing a directory listing](https://getassay.dev/playground/?example=list-folder),
+then select a file write under the same policy. The playground shows precomputed
+MCP decisions, separate from the sandbox restrictions below.
+
 ## What you get
 
 Run any command (including a coding-agent CLI) under the sandbox with profiling on:

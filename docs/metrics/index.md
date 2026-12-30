@@ -16,6 +16,10 @@ into one that cannot fail.
 
 ## Tool Assertions
 
+Want to block a call before it reaches a server? A trace assertion checks what
+was recorded. [Try a list-only MCP policy](https://getassay.dev/playground/?example=list-new)
+to see why it rejects `write_file`, then [run the policy locally](../guides/block-mcp-tool-calls.md).
+
 ### `trace_must_call_tool`
 
 Passes if the trace contains at least `min_calls` calls to the named tool. `min_calls` defaults
