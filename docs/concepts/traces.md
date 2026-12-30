@@ -10,6 +10,11 @@ you evaluate recorded responses without asking a model to generate them again.
 A trace alone cannot establish that every call was captured. Live evaluators
 may still use the network.
 
+[Compare two file writes in the playground](https://getassay.dev/playground/?example=scope-note).
+Switch from `note.txt` to `new.txt` and watch the decision change. These are
+precomputed policy checks. To inspect evidence from a real run,
+[verify an MCP decision log offline](../guides/verify-mcp-decisions-offline.md).
+
 ## Evidence Bundles
 
 A bundle contains a manifest and CloudEvents records. The following commands
