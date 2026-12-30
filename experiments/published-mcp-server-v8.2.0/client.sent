@@ -1,0 +1,16 @@
+{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"legacy-wire","version":"1"}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/list"}
+{"jsonrpc":"2.0","id":100,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":101,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"assay_check_args","arguments":{"tool":"discount_tool","arguments":{"percent":10},"policy":"discount.yaml"}}}
+{"jsonrpc":"2.0","id":116,"method":"tools/call","params":{"name":"assay_check_args","arguments":{"tool":"discount_tool","arguments":{"percent":10},"policy":"discount.yaml"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"assay_check_sequence","arguments":{"history":["verify_identity"],"next_tool":"delete_customer","policy":"sequence.yaml"}}}
+{"jsonrpc":"2.0","id":118,"method":"tools/call","params":{"name":"assay_check_sequence","arguments":{"history":["verify_identity"],"next_tool":"delete_customer","policy":"sequence.yaml"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"assay_policy_decide","arguments":{"tool":"safe_tool","policy":"blocklist.yaml"}}}
+{"jsonrpc":"2.0","id":120,"method":"tools/call","params":{"name":"assay_policy_decide","arguments":{"tool":"safe_tool","policy":"blocklist.yaml"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"assay_check_coverage","arguments":{"policy":"report.yaml","traces":[{"tools":["Search"]}]}}}
+{"jsonrpc":"2.0","id":122,"method":"tools/call","params":{"name":"assay_check_coverage","arguments":{"policy":"report.yaml","traces":[{"tools":["Search"]}]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"assay_explain_trace","arguments":{"policy":"report.yaml","trace":[{"tool":"Search"}]}}}
+{"jsonrpc":"2.0","id":123,"method":"tools/call","params":{"name":"assay_explain_trace","arguments":{"policy":"report.yaml","trace":[{"tool":"Search"}]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"assay_server_identity","arguments":{}}}
+{"jsonrpc":"2.0","id":125,"method":"tools/call","params":{"name":"assay_server_identity","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
