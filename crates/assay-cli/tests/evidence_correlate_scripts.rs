@@ -105,6 +105,24 @@ fn parallel_calls_keep_coordinates_even_when_log_order_differs() {
 }
 
 #[test]
+fn separated_matches_are_ambiguous() {
+    let mut ctx = turn();
+    ctx["script_ids"] = json!(["A", "B", "A"]);
+    let rows = run(ctx, &[pair(0, Some("A"))], 0);
+    assert_eq!(rows[0]["script_correlation"], "ambiguous");
+    assert!(rows[0].get("agent-tool-call-request-id").is_none());
+}
+
+#[test]
+fn unrelated_duplicates_preserve_the_unique_match() {
+    let mut ctx = turn();
+    ctx["script_ids"] = json!(["A", "B", "B"]);
+    let rows = run(ctx, &[pair(0, Some("A"))], 0);
+    assert_eq!(rows[0]["script_correlation"], "caller_asserted");
+    assert_eq!(rows[0]["agent-tool-call-request-id"], "A");
+}
+
+#[test]
 fn never_guess_a_parent() {
     for (field, value, reference, expected) in [
         ("script_ids", json!(["A", "A"]), Some("A"), "ambiguous"),
