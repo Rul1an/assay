@@ -191,7 +191,9 @@ fn conformance_carries_the_draft_and_the_document_summary() {
 }
 
 fn edited(edit: impl FnOnce(&mut Value)) -> Vec<u8> {
-    let mut doc: Value = serde_json::from_slice(&vector("PV-01")).expect("PV-01 parses");
+    let mut doc: Value =
+        serde_json::from_slice(include_bytes!("fixtures/cap1/normative/PV-01.json"))
+            .expect("PV-01 parses");
     edit(&mut doc);
     serde_json::to_vec(&doc).expect("serializes")
 }
