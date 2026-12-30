@@ -309,7 +309,7 @@ fn check_document(
         });
     }
     if draft == Cap1Draft::Draft01 {
-        into_draft_00_shape(&mut instance);
+        into_draft_00_shape(&mut instance, text)?;
     }
     let doc: Cap1Document = serde_json::from_value(instance).map_err(|_| Cap1Refusal::Schema {
         instance_path: String::new(),
@@ -320,22 +320,59 @@ fn check_document(
     Ok(doc)
 }
 
-/// Bring a schema-valid draft -01 instance into the shape [`Cap1Document`] can hold.
-///
-/// That struct is the -00 shape and public, so it has no field for the two members -01 adds and
-/// reads only integer literals as counts. The digest-algorithm names are dropped: no rule reads
-/// them, and the document stays inside this module ([`Cap1Conformance`] does not carry the
-/// digests), so a digest cannot leave here without its algorithm. A count such as `6.0` becomes
-/// `6`: the schema has already accepted it as an integer within the exact range.
-fn into_draft_00_shape(instance: &mut Value) {
-    let strata = instance.get_mut("strata").and_then(Value::as_array_mut);
-    for stratum in strata.into_iter().flatten() {
-        for count in ["eligible", "examined"] {
-            if let Some(value) = stratum.get_mut(count) {
-                if let Some(whole) = value.as_f64().filter(|_| !value.is_u64()) {
-                    *value = Value::from(whole as u64);
-                }
-            }
+/// Parse an already syntax-checked JSON number without rounding. A negative decimal
+/// shift must remove only trailing zeroes. Never expand an attacker-supplied exponent.
+fn exact_count(token: &str) -> Option<u64> {
+    let (mantissa, exponent) = token.split_once(['e', 'E']).unwrap_or((token, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{}{}", whole.trim_start_matches('-'), fraction);
+    let significant = digits.trim_start_matches('0');
+    if significant.is_empty() {
+        return Some(0);
+    }
+    if token.starts_with('-') {
+        return None;
+    }
+    let coefficient = significant.trim_end_matches('0');
+    let zeros = significant.len() - coefficient.len();
+    let shift = exponent
+        .parse::<i64>()
+        .ok()?
+        .checked_sub(fraction.len() as i64)?
+        .checked_add(zeros as i64)?;
+    let scale = 10_u64.checked_pow(shift.try_into().ok()?)?;
+    coefficient.parse::<u64>().ok()?.checked_mul(scale)
+}
+
+/// Project the schema-valid -01 document onto the internal -00 shape. Only the summary
+/// leaves this module, so no digest leaves without its algorithm. Read counts from the
+/// original tokens, since binary64 can turn a fraction into a schema-valid integer.
+fn into_draft_00_shape(instance: &mut Value, text: &str) -> Result<(), Cap1Refusal> {
+    use serde_json::value::RawValue;
+
+    #[derive(serde::Deserialize)]
+    struct Counts<'a> {
+        #[serde(borrow)]
+        eligible: &'a RawValue,
+        #[serde(borrow)]
+        examined: &'a RawValue,
+    }
+    #[derive(serde::Deserialize)]
+    struct Document<'a> {
+        #[serde(borrow)]
+        strata: Vec<Counts<'a>>,
+    }
+
+    let raw: Document<'_> =
+        serde_json::from_str(text).map_err(|_| Cap1Refusal::Syntax(Cap1SyntaxFault::Malformed))?;
+    for (index, counts) in raw.strata.into_iter().enumerate() {
+        let stratum = &mut instance["strata"][index];
+        for (name, token) in [("eligible", counts.eligible), ("examined", counts.examined)] {
+            let count = exact_count(token.get()).ok_or_else(|| Cap1Refusal::Schema {
+                instance_path: format!("/strata/{index}/{name}"),
+                schema_path: format!("/properties/strata/items/properties/{name}/type"),
+            })?;
+            stratum[name] = Value::from(count);
         }
         if let Some(basis) = stratum.get_mut("basis").and_then(Value::as_object_mut) {
             basis.remove("catalogue_digest_algorithm");
@@ -345,4 +382,5 @@ fn into_draft_00_shape(instance: &mut Value) {
             unit.remove("withheld_digest_algorithm");
         }
     }
+    Ok(())
 }

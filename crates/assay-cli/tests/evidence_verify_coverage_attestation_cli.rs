@@ -249,3 +249,22 @@ fn draft_01_accepts_the_members_it_added() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(parse(&output)["outcome"], "cap1_conforms");
 }
+
+#[test]
+fn draft_01_refuses_fractions_that_round_to_integers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("counts.json");
+    let source = fs::read_to_string(fixture("PV-01.json")).unwrap();
+    for (eligible, examined) in [
+        ("9007199254740991.1", "9007199254740989"),
+        ("6.0000000000000001", "4"),
+    ] {
+        let doc = source
+            .replace("\"eligible\": 6", &format!("\"eligible\": {eligible}"))
+            .replace("\"examined\": 4", &format!("\"examined\": {examined}"));
+        fs::write(&path, doc).unwrap();
+        let output = run(&path, &["--draft", "01"]);
+        assert_eq!(output.status.code(), Some(2), "{eligible}");
+        assert_eq!(parse(&output)["reason"], "cap1_shape");
+    }
+}

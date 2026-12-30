@@ -324,3 +324,22 @@ fn counts_are_accepted_up_to_the_exact_integer_bound() {
         "accept"
     );
 }
+
+#[test]
+fn draft_01_refuses_fractions_that_round_to_integers() {
+    let source = include_str!("fixtures/cap1/normative/PV-01.json");
+    for (eligible, examined) in [
+        ("6.0000000000000001", "4"),
+        ("6", "3.99999999999999999"),
+        ("9007199254740991.1", "9007199254740989"),
+    ] {
+        let doc = source
+            .replace("\"eligible\": 6", &format!("\"eligible\": {eligible}"))
+            .replace("\"examined\": 4", &format!("\"examined\": {examined}"));
+        assert_eq!(
+            outcome(doc.as_bytes(), Cap1Draft::Draft01),
+            "schema",
+            "{eligible}/{examined}"
+        );
+    }
+}

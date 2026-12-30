@@ -22,7 +22,7 @@ assay-common = { workspace = true, features = ["std", "closed-doc"] }
 assay-runner-schema = { workspace = true }
 # Core serialization
 serde = { workspace = true, features = ["derive", "std", "alloc"] }
-serde_json = { workspace = true, features = ["preserve_order", "std", "alloc"] }
+serde_json = { workspace = true, features = ["preserve_order", "std", "alloc", "raw_value"] }
 # CRITICAL: Pinned exactly - any change affects mandate_id computation!
 # If upgrading, MUST verify all golden vectors still pass.
 serde_jcs = "=0.2.0"
